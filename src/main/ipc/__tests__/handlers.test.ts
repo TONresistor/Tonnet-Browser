@@ -525,6 +525,25 @@ function resetHandlersTestEnv(): void {
 describe('IPC Handlers', () => {
   beforeEach(resetHandlersTestEnv)
 
+  it('clears TON Connect sessions before tab browsing data', async () => {
+    const session = { clearCache: vi.fn(), clearStorageData: vi.fn() }
+    vi.mocked(mockRegistry.tabManager.sessions.getAllSessions).mockReturnValue([session] as any)
+    await expect(mockHandlers.get('settings:clear-data')!(createMockEvent())).resolves.toEqual({ success: true })
+    expect(mockRegistry.tonConnectService.clearSessions).toHaveBeenCalledOnce()
+    expect(session.clearCache).toHaveBeenCalledOnce()
+    expect(session.clearStorageData).toHaveBeenCalledWith({
+      storages: ['cookies', 'localstorage', 'indexdb', 'serviceworkers', 'cachestorage'],
+    })
+    expect(vi.mocked(mockRegistry.tonConnectService.clearSessions).mock.invocationCallOrder[0]).toBeLessThan(
+      session.clearCache.mock.invocationCallOrder[0]
+    )
+  })
+
+  it('reports TON Connect clear failure instead of claiming success', async () => {
+    vi.mocked(mockRegistry.tonConnectService.clearSessions).mockRejectedValueOnce(new Error('write failed'))
+    expect(await mockHandlers.get('settings:clear-data')!(createMockEvent())).toMatchObject({ ok: false })
+  })
+
   it('routes Stop through navigation ownership instead of stopping a hidden retained view', async () => {
     const stop = vi.fn()
     getActiveView.mockReturnValueOnce({ webContents: { stop } })
