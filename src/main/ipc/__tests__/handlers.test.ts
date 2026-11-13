@@ -108,7 +108,8 @@ vi.mock('../../settings', () => ({
 }))
 
 // Mock windows/main with a factory that returns current mockMainWindow
-vi.mock('../../windows/main', () => ({
+vi.mock('../../windows/main', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../windows/main')>()),
   getMainWindow: () => mockMainWindow,
 }))
 
@@ -490,7 +491,7 @@ function createMockRegistry(): ServiceRegistry {
 // Helper to create a mock IPC event that passes origin verification
 const createMockEvent = () => {
   // Event sender must match mainWindow.webContents for origin check
-  return { sender: mockMainWindow?.webContents } as any
+  return { sender: mockMainWindow?.webContents, senderFrame: mockMainWindow?.webContents.mainFrame } as any
 }
 
 function deferred<T>() {
@@ -510,7 +511,7 @@ function resetHandlersTestEnv(): void {
   mockStorageManager.removeAllListeners()
   _resetHandlersForTesting() // Reset guard to allow re-registration
   mockMainWindow = {
-    webContents: { send: vi.fn() },
+    webContents: { send: vi.fn(), mainFrame: { url: 'app://bundle/index.html' } },
     getBounds: vi.fn(() => ({ x: 0, y: 0, width: 1024, height: 768 })),
     getContentBounds: vi.fn(() => ({ x: 0, y: 0, width: 1024, height: 768 })),
     setTitle: vi.fn(),
@@ -524,6 +525,24 @@ function resetHandlersTestEnv(): void {
 
 describe('IPC Handlers', () => {
   beforeEach(resetHandlersTestEnv)
+
+  it.each([
+    ['missing frame', null],
+    ['subframe', { url: 'app://bundle/index.html' }],
+  ])('rejects privileged IPC from a %s', async (_label, senderFrame) => {
+    const result = await mockHandlers.get(IPC_CHANNELS.RELOAD)!({ ...createMockEvent(), senderFrame })
+    expect(result).toMatchObject({ ok: false })
+    expect(mockRegistry.tabManager.reloadActivePage).not.toHaveBeenCalled()
+  })
+
+  it.each(['https://evil.invalid/', 'app://overlay/index.html', 'app://bundle/other.html', 'about:blank'])(
+    'rejects privileged IPC after main-frame navigation to %s',
+    async (url) => {
+      mockMainWindow.webContents.mainFrame.url = url
+      expect(await mockHandlers.get(IPC_CHANNELS.RELOAD)!(createMockEvent())).toMatchObject({ ok: false })
+      expect(mockRegistry.tabManager.reloadActivePage).not.toHaveBeenCalled()
+    }
+  )
 
   it('clears TON Connect sessions before tab browsing data', async () => {
     const session = { clearCache: vi.fn(), clearStorageData: vi.fn() }

@@ -5,7 +5,7 @@
 import { ipcMain, IpcMainInvokeEvent } from 'electron'
 import { ipcErrorHandler } from '../error-handler'
 import { createLogger } from '../../../shared/logger'
-import { getMainWindow } from '../../windows/main'
+import { getMainWindow, isTrustedRendererUrl } from '../../windows/main'
 import type { IpcFailure } from '../../../shared/ipc-failure'
 import type { IDisposable } from '../../utils/disposable'
 
@@ -36,6 +36,10 @@ export function verifyIpcOrigin(event: IpcMainInvokeEvent): void {
   if (event.sender !== mainWindow.webContents) {
     log.error('Unauthorized IPC call from non-main-window sender')
     throw new Error('Unauthorized: IPC calls must originate from main window')
+  }
+  const frame = event.senderFrame
+  if (!frame || frame !== event.sender.mainFrame || !isTrustedRendererUrl(frame.url)) {
+    throw new Error('Unauthorized: IPC calls must originate from the trusted main frame')
   }
 }
 
