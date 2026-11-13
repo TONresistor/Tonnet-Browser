@@ -4,14 +4,14 @@
 
 Exact immutable commits and build entrypoints live in `scripts/binary-versions.json`.
 
-| Dependency       | Version | Source                        | Purpose                              |
-| ---------------- | ------- | ----------------------------- | ------------------------------------ |
-| Tonutils Proxy   | v1.10.1 | `TONresistor/Tonutils-Proxy`  | TON Site proxy and ADNL/RLDP routing |
-| Tonutils Bridge  | v0.5.1  | `TONresistor/tonutils-bridge` | TON, DHT, ADNL, and Overlay JSON-RPC |
-| Tonutils Storage | v1.5.3  | `xssnick/tonutils-storage`    | TON Storage daemon                   |
-| GoCoon           | v0.3.0  | `TONresistor/gocoon`          | Cocoon wallet and channel operations |
-| Cocoon Runner    | v0.3.0  | `TONresistor/gocoon`          | Local Cocoon runtime                 |
-| Messenger        | v0.4.2 | `TONresistor/tonnet-messenger` | Independent TON QUIC room client |
+| Dependency       | Version | Source                         | Purpose                              |
+| ---------------- | ------- | ------------------------------ | ------------------------------------ |
+| Tonutils Proxy   | v1.11.0 | `TONresistor/Tonutils-Proxy`   | TON Site proxy and ADNL/RLDP routing |
+| Tonutils Bridge  | v0.5.1  | `TONresistor/tonutils-bridge`  | TON, DHT, ADNL, and Overlay JSON-RPC |
+| Tonutils Storage | v1.5.3  | `xssnick/tonutils-storage`     | TON Storage daemon                   |
+| GoCoon           | v0.3.0  | `TONresistor/gocoon`           | Cocoon wallet and channel operations |
+| Cocoon Runner    | v0.3.0  | `TONresistor/gocoon`           | Local Cocoon runtime                 |
+| Messenger        | v0.4.2  | `TONresistor/tonnet-messenger` | Independent TON QUIC room client     |
 
 ## Application packages
 
@@ -39,7 +39,7 @@ Exact immutable commits and build entrypoints live in `scripts/binary-versions.j
 | `remark-gfm`               | ^4.0.1  | GitHub-flavored Markdown                |
 | `tailwind-merge`           | ^3.5.0  | Tailwind class merging                  |
 | `ws`                       | ^8.20.0 | WebSocket client                        |
-| `zod`                      | ^4.3.6  | Runtime schemas and IPC validation      |
+| `zod`                      | ^4.6.7  | Runtime schemas and IPC validation      |
 | `zustand`                  | ^5.0.12 | Renderer state management               |
 
 ## Development and packaging
@@ -56,9 +56,9 @@ Exact immutable commits and build entrypoints live in `scripts/binary-versions.j
 | `@types/react-dom`            | ^19.0.2   | React DOM types                   |
 | `@types/ws`                   | ^8.18.1   | WebSocket types                   |
 | `@vitejs/plugin-react`        | ^4.3.4    | React Vite integration            |
-| `@vitest/coverage-v8`         | ^4.1.5    | Test coverage                     |
+| `@vitest/coverage-v8`         | ^4.1.12   | Test coverage                     |
 | `babel-plugin-react-compiler` | ^1.0.0    | React compiler                    |
-| `electron`                    | ^44.3.0   | Desktop runtime                   |
+| `electron`                    | ^44.10.2  | Desktop runtime                   |
 | `electron-builder`            | ^26.0.12  | Platform packaging                |
 | `electron-vite`               | ^5.0.0    | Electron development and build    |
 | `eslint`                      | ^9.39.4   | Linting                           |
@@ -66,12 +66,12 @@ Exact immutable commits and build entrypoints live in `scripts/binary-versions.j
 | `eslint-plugin-react`         | ^7.37.5   | React lint rules                  |
 | `eslint-plugin-react-hooks`   | ^5.2.0    | React Hooks lint rules            |
 | `globals`                     | ^17.5.0   | Lint environment globals          |
-| `happy-dom`                   | ^20.9.0   | Test DOM environment              |
+| `happy-dom`                   | ^21.0.4   | Test DOM environment              |
 | `husky`                       | ^9.1.7    | Git hooks                         |
 | `lint-staged`                 | ^16.4.0   | Staged-file checks                |
 | `prettier`                    | ^3.8.3    | Formatting                        |
 | `tailwindcss`                 | ^4.2.4    | Styling                           |
 | `typescript`                  | ^5.7.2    | Type checking                     |
 | `typescript-eslint`           | ^8.59.0   | TypeScript linting                |
-| `vite`                        | ^7.3.0    | Bundling                          |
-| `vitest`                      | ^4.0.16   | Tests                             |
+| `vite`                        | ^7.3.7    | Bundling                          |
+| `vitest`                      | ^4.1.12   | Tests                             |

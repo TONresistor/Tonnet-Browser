@@ -48,7 +48,7 @@ The project includes a GitHub Actions workflow that automatically builds binarie
 
 ### Prerequisites
 
-- Go 1.26 or later
+- Go 1.26.10 (exact version pinned in `scripts/binary-versions.json`)
 - Git
 - For macOS universal binaries: Xcode Command Line Tools (provides `lipo`)
 

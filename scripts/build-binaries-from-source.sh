@@ -75,7 +75,13 @@ if ! command -v go &>/dev/null; then
   echo "ERROR: Go is not installed. Required version: $GO_VERSION"
   exit 1
 fi
-echo "Go version: $(go version)"
+ACTUAL_GO_VERSION=$(GOTOOLCHAIN=local go env GOVERSION)
+if [ "$ACTUAL_GO_VERSION" != "go$GO_VERSION" ]; then
+  echo "ERROR: Go $GO_VERSION is required; found $ACTUAL_GO_VERSION"
+  exit 1
+fi
+export GOTOOLCHAIN=local
+echo "Go version: $ACTUAL_GO_VERSION"
 
 # Map platform to GOOS
 case "$PLATFORM" in
