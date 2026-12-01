@@ -6,7 +6,7 @@ Exact immutable commits and build entrypoints live in `scripts/binary-versions.j
 
 | Dependency       | Version | Source                         | Purpose                              |
 | ---------------- | ------- | ------------------------------ | ------------------------------------ |
-| Tonutils Proxy   | v1.11.0 | `TONresistor/Tonutils-Proxy`   | TON Site proxy and ADNL/RLDP routing |
+| Tonutils Proxy   | v1.12.0 | `TONresistor/Tonutils-Proxy`   | TON Site proxy with QUIC and RLDP fallback |
 | Tonutils Bridge  | v0.5.1  | `TONresistor/tonutils-bridge`  | TON, DHT, ADNL, and Overlay JSON-RPC |
 | Tonutils Storage | v1.5.3  | `xssnick/tonutils-storage`     | TON Storage daemon                   |
 | GoCoon           | v0.3.0  | `TONresistor/gocoon`           | Cocoon wallet and channel operations |
