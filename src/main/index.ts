@@ -13,7 +13,7 @@ import { pathToFileURL } from 'url'
 import { electronApp, is } from '@electron-toolkit/utils'
 import { registerIpcHandlers } from './ipc/handlers'
 import { emitContractToRenderer } from './events/renderer-events'
-import { setMainWindow } from './windows/main'
+import { setMainWindow, getMainRendererUrl, guardMainWindowNavigation } from './windows/main'
 import { getSetting } from './settings'
 import { startProxySequence } from './proxy/startup'
 import { createServices, type ServiceRegistry } from './services'
@@ -231,10 +231,12 @@ function createWindow(): void {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      devTools: is.dev,
     },
   })
 
   // Register window with our module for IPC handlers
+  guardMainWindowNavigation(mainWindow)
   setMainWindow(mainWindow)
   windowScope?.dispose()
   const proxyStatus = services.proxyManager.getStatus()
@@ -317,8 +319,7 @@ function createWindow(): void {
   })
 
   // HMR for renderer in development
-  const rendererUrl =
-    is.dev && process.env['ELECTRON_RENDERER_URL'] ? process.env['ELECTRON_RENDERER_URL'] : 'app://bundle/index.html'
+  const rendererUrl = getMainRendererUrl()
   mainWindow.loadURL(rendererEntryUrl(rendererUrl))
 }
 

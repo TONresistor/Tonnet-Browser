@@ -1,6 +1,14 @@
 import { EventEmitter } from 'node:events'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+const { app } = vi.hoisted(() => ({ app: { isPackaged: true } }))
+vi.mock('electron', () => ({ app }))
+
 import { isDevToolsShortcut, resolveDevToolsTarget, toggleDevTools } from '../devtools'
+
+afterEach(() => {
+  app.isPackaged = true
+})
 
 function keyDown(overrides: Partial<Electron.Input> = {}): Electron.Input {
   return {
@@ -61,7 +69,8 @@ describe('DevTools target and toggle', () => {
     expect(open.closeDevTools).toHaveBeenCalledOnce()
   })
 
-  it('targets only an active tab view that is attached and alive', () => {
+  it.each([true, false])('uses the main window fallback only in development (packaged=%s)', (packaged) => {
+    app.isPackaged = packaged
     const mainContents = stubContents()
     const tabContents = stubContents()
     const view = { webContents: tabContents }
@@ -72,11 +81,17 @@ describe('DevTools target and toggle', () => {
 
     expect(resolveDevToolsTarget(window as never, view as never)).toBe(tabContents)
 
+    const fallback = packaged ? null : mainContents
+    expect(resolveDevToolsTarget(window as never, null)).toBe(fallback)
+
     window.contentView.children = []
-    expect(resolveDevToolsTarget(window as never, view as never)).toBe(mainContents)
+    expect(resolveDevToolsTarget(window as never, view as never)).toBe(fallback)
 
     window.contentView.children = [view]
     tabContents.isDestroyed.mockReturnValue(true)
-    expect(resolveDevToolsTarget(window as never, view as never)).toBe(mainContents)
+    expect(resolveDevToolsTarget(window as never, view as never)).toBe(fallback)
+
+    mainContents.isDestroyed.mockReturnValue(true)
+    expect(resolveDevToolsTarget(window as never, view as never)).toBeNull()
   })
 })

@@ -78,7 +78,6 @@ export class TonConnectSessionStore {
   }
 
   async clear(): Promise<void> {
-    if (this.cache.size === 0) return
     this.cache.clear()
     await this.persist()
   }

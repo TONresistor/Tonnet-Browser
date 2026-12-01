@@ -48,9 +48,11 @@ export class BrowserShortcutController {
         return true
       case 'find':
         return this.pageFind.show()
-      case 'devtools':
-        toggleDevTools(resolveDevToolsTarget(this.window, this.tabManager.getActiveView()))
+      case 'devtools': {
+        const target = resolveDevToolsTarget(this.window, this.tabManager.getActiveView())
+        if (target) toggleDevTools(target)
         return true
+      }
       default:
         this.emitRendererCommand(shortcut)
         return true

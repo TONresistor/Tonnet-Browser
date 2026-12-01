@@ -1,4 +1,4 @@
-import type { BrowserWindow, WebContents, WebContentsView } from 'electron'
+import { app, type BrowserWindow, type WebContents, type WebContentsView } from 'electron'
 
 export function isDevToolsShortcut(input: Electron.Input, platform: NodeJS.Platform = process.platform): boolean {
   if (input.type !== 'keyDown' || input.isAutoRepeat || input.isComposing) return false
@@ -24,9 +24,9 @@ export function toggleDevTools(contents: WebContents): boolean {
   }
 }
 
-export function resolveDevToolsTarget(window: BrowserWindow, activeView: WebContentsView | null): WebContents {
+export function resolveDevToolsTarget(window: BrowserWindow, activeView: WebContentsView | null): WebContents | null {
   if (activeView && window.contentView.children.includes(activeView) && !activeView.webContents.isDestroyed()) {
     return activeView.webContents
   }
-  return window.webContents
+  return !app.isPackaged && !window.webContents.isDestroyed() ? window.webContents : null
 }

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, rmdir, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -49,6 +49,22 @@ describe('TonConnectSessionStore', () => {
 
     const persisted = JSON.parse(await readFile(filePath, 'utf8')) as { sessions: StoredTonConnectSession[] }
     expect(persisted.sessions.map((session) => session.domain).sort()).toEqual(['one.example', 'two.example'])
+  })
+
+  it('persists a retried clear after the first write fails', async () => {
+    const { filePath, store } = await fixture()
+    await store.init()
+    await store.set(stored())
+
+    const blockedPath = `${filePath}.tmp`
+    await mkdir(blockedPath)
+    await expect(store.clear()).rejects.toThrow()
+    await rmdir(blockedPath)
+
+    await store.clear()
+    const reopened = new TonConnectSessionStore(filePath)
+    await reopened.init()
+    expect(reopened.list()).toEqual([])
   })
 
   it('persists replay-protection counters before returning success', async () => {

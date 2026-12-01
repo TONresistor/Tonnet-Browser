@@ -47,6 +47,7 @@ function settingsFailure(error: unknown, code: 'SETTINGS_WRITE_FAILED' | 'SETTIN
 export function registerSettingsHandlers(registry: ServiceRegistry): void {
   // ===== Clear Browsing Data =====
   secureContractHandle(clearBrowsingDataContract, async () => {
+    await registry.tonConnectService.clearSessions()
     const sessions = registry.tabManager.sessions.getAllSessions()
     await Promise.all(
       sessions.map(async (ses) => {

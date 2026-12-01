@@ -108,7 +108,8 @@ vi.mock('../../settings', () => ({
 }))
 
 // Mock windows/main with a factory that returns current mockMainWindow
-vi.mock('../../windows/main', () => ({
+vi.mock('../../windows/main', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../windows/main')>()),
   getMainWindow: () => mockMainWindow,
 }))
 
@@ -380,6 +381,7 @@ function createMockRegistry(): ServiceRegistry {
     bridgeInterceptor: { handleRequest: vi.fn(), init: vi.fn(), destroy: vi.fn() } as any,
     bridgePermissionStore: { getAllPermissions: vi.fn(() => []), revokePermission: vi.fn() } as any,
     tonConnectService: {
+      getFeatures: vi.fn(() => [{ name: 'SendTransaction', maxMessages: 4, itemTypes: ['ton', 'jetton', 'nft'] }]),
       init: vi.fn(),
       isAvailable: vi.fn(() => true),
       handleRequest: vi.fn(),
@@ -489,7 +491,7 @@ function createMockRegistry(): ServiceRegistry {
 // Helper to create a mock IPC event that passes origin verification
 const createMockEvent = () => {
   // Event sender must match mainWindow.webContents for origin check
-  return { sender: mockMainWindow?.webContents } as any
+  return { sender: mockMainWindow?.webContents, senderFrame: mockMainWindow?.webContents.mainFrame } as any
 }
 
 function deferred<T>() {
@@ -509,7 +511,7 @@ function resetHandlersTestEnv(): void {
   mockStorageManager.removeAllListeners()
   _resetHandlersForTesting() // Reset guard to allow re-registration
   mockMainWindow = {
-    webContents: { send: vi.fn() },
+    webContents: { send: vi.fn(), mainFrame: { url: 'app://bundle/index.html' } },
     getBounds: vi.fn(() => ({ x: 0, y: 0, width: 1024, height: 768 })),
     getContentBounds: vi.fn(() => ({ x: 0, y: 0, width: 1024, height: 768 })),
     setTitle: vi.fn(),
@@ -523,6 +525,43 @@ function resetHandlersTestEnv(): void {
 
 describe('IPC Handlers', () => {
   beforeEach(resetHandlersTestEnv)
+
+  it.each([
+    ['missing frame', null],
+    ['subframe', { url: 'app://bundle/index.html' }],
+  ])('rejects privileged IPC from a %s', async (_label, senderFrame) => {
+    const result = await mockHandlers.get(IPC_CHANNELS.RELOAD)!({ ...createMockEvent(), senderFrame })
+    expect(result).toMatchObject({ ok: false })
+    expect(mockRegistry.tabManager.reloadActivePage).not.toHaveBeenCalled()
+  })
+
+  it.each(['https://evil.invalid/', 'app://overlay/index.html', 'app://bundle/other.html', 'about:blank'])(
+    'rejects privileged IPC after main-frame navigation to %s',
+    async (url) => {
+      mockMainWindow.webContents.mainFrame.url = url
+      expect(await mockHandlers.get(IPC_CHANNELS.RELOAD)!(createMockEvent())).toMatchObject({ ok: false })
+      expect(mockRegistry.tabManager.reloadActivePage).not.toHaveBeenCalled()
+    }
+  )
+
+  it('clears TON Connect sessions before tab browsing data', async () => {
+    const session = { clearCache: vi.fn(), clearStorageData: vi.fn() }
+    vi.mocked(mockRegistry.tabManager.sessions.getAllSessions).mockReturnValue([session] as any)
+    await expect(mockHandlers.get('settings:clear-data')!(createMockEvent())).resolves.toEqual({ success: true })
+    expect(mockRegistry.tonConnectService.clearSessions).toHaveBeenCalledOnce()
+    expect(session.clearCache).toHaveBeenCalledOnce()
+    expect(session.clearStorageData).toHaveBeenCalledWith({
+      storages: ['cookies', 'localstorage', 'indexdb', 'serviceworkers', 'cachestorage'],
+    })
+    expect(vi.mocked(mockRegistry.tonConnectService.clearSessions).mock.invocationCallOrder[0]).toBeLessThan(
+      session.clearCache.mock.invocationCallOrder[0]
+    )
+  })
+
+  it('reports TON Connect clear failure instead of claiming success', async () => {
+    vi.mocked(mockRegistry.tonConnectService.clearSessions).mockRejectedValueOnce(new Error('write failed'))
+    expect(await mockHandlers.get('settings:clear-data')!(createMockEvent())).toMatchObject({ ok: false })
+  })
 
   it('routes Stop through navigation ownership instead of stopping a hidden retained view', async () => {
     const stop = vi.fn()
@@ -598,6 +637,17 @@ describe('IPC Handlers', () => {
       })
 
       expect(mockRegistry.tonConnectService.handleRequest).toHaveBeenCalledOnce()
+    })
+
+    it('preserves structured item capabilities in the native availability response', async () => {
+      settingsMocks.getSetting.mockImplementation((category: string) =>
+        category === 'advanced' ? { tonConnectEnabled: true } : {}
+      )
+      const availability = mockHandlers.get(IPC_CHANNELS.TONCONNECT_AVAILABILITY)!
+      expect(await availability(tonsiteEvent)).toEqual({
+        enabled: true,
+        features: [{ name: 'SendTransaction', maxMessages: 4, itemTypes: ['ton', 'jetton', 'nft'] }],
+      })
     })
   })
 

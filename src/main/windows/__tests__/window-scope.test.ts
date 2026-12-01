@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const contextMenuDispose = vi.fn()
 
+vi.mock('electron', () => ({ app: { isPackaged: true } }))
+
 vi.mock('../main-context-menu', () => ({
   setupMainContextMenu: vi.fn(() => ({ dispose: contextMenuDispose })),
 }))
@@ -139,7 +141,7 @@ describe('window scope', () => {
 
     window.contentView.children = []
     overlayInput?.({ preventDefault: vi.fn() } as never, input)
-    expect(window.webContents.openDevTools).toHaveBeenCalledOnce()
+    expect(window.webContents.openDevTools).not.toHaveBeenCalled()
 
     expect(window.webContents.listenerCount('before-input-event')).toBe(1)
     scope.dispose()

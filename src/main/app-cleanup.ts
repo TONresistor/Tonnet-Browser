@@ -7,7 +7,6 @@
  */
 import log from '../shared/logger'
 import { app } from 'electron'
-import { existsSync, unlinkSync } from 'fs'
 import { readdir, rm } from 'fs/promises'
 import { join } from 'path'
 import { getSetting, loadSettings } from './settings'
@@ -64,18 +63,6 @@ export async function runCleanup(services: ServiceRegistry): Promise<void> {
       log.error(`Failed to sweep domain partitions: ${String(error)}`)
     }
 
-    // Clear bookmarks file (privacy: leave no browsing trace)
-    try {
-      const { getBookmarksFile } = await import('./bookmarks')
-      const file = getBookmarksFile()
-      if (existsSync(file)) {
-        unlinkSync(file)
-        log.info('Cleared bookmarks file')
-      }
-    } catch (error) {
-      log.error(`Failed to clear bookmarks: ${String(error)}`)
-    }
-
     // Clear domain lists passively accumulated from prompts (permissions,
     // payment policies). User-configured preferences stay untouched.
     try {
@@ -93,6 +80,13 @@ export async function runCleanup(services: ServiceRegistry): Promise<void> {
       }
     } catch (error) {
       log.error(`Failed to clear browsing traces from settings: ${String(error)}`)
+    }
+
+    try {
+      await services.tonConnectService.clearSessions()
+      log.info('Cleared TON Connect sessions')
+    } catch (error) {
+      log.error(`Failed to clear TON Connect sessions: ${String(error)}`)
     }
   }
 
