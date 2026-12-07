@@ -1,6 +1,5 @@
 import { cn } from '@/lib/utils'
 import { useEffect, useId, useRef, type ReactNode } from 'react'
-import { QrCode } from 'lucide-react'
 import { AddressChip } from './AddressChip'
 
 interface BalanceHeroProps {
@@ -48,7 +47,7 @@ function WalletDiamond() {
     <svg
       viewBox="0 0 48 42"
       aria-hidden="true"
-      className="pointer-events-none absolute left-[9.4%] top-[45%] size-[6.1cqw] -translate-1/2 drop-shadow-md"
+      className="pointer-events-none absolute left-[9.4%] top-[45%] size-[6.1cqw] -translate-1/2 drop-shadow-[0_1px_1px_color-mix(in_srgb,var(--color-scrim)_42%,transparent)]"
     >
       <defs>
         <linearGradient id={gradient} x2="0.8" y2="1">
@@ -85,7 +84,7 @@ export function BalanceCard({
 }: BalanceCardProps) {
   const rootRef = useRef<HTMLDivElement>(null)
   const [whole, fraction] = amount.split('.')
-  const displayAddress = address.match(/.{1,4}/g)?.join(' ') ?? address
+  const addressGroups = address.match(/.{1,4}/g) ?? []
 
   useEffect(() => {
     const root = rootRef.current
@@ -147,17 +146,36 @@ export function BalanceCard({
           aria-label={receiveLabel}
           title={receiveLabel}
           onClick={onReceive}
-          className="absolute left-[72.02%] top-[36.1%] grid h-[17.56%] w-[14.29%] place-items-center rounded-[2.4cqw] bg-linear-to-br from-identity-foreground to-settings-slate/80 text-scrim/65 shadow-sm ring-1 ring-inset ring-identity-foreground/45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-identity-foreground"
+          className="absolute left-[72.02%] top-[36.1%] grid h-[19.2%] w-[14.8%] place-items-center rounded-[3.1cqw] bg-linear-to-br from-[color-mix(in_srgb,var(--color-identity-foreground)_84%,var(--color-settings-blue))] to-[color-mix(in_srgb,var(--color-identity-foreground)_53%,var(--color-settings-slate))] text-scrim/45 shadow-[0_2px_4px_color-mix(in_srgb,var(--color-scrim)_26%,transparent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-identity-foreground"
         >
-          <QrCode className="size-[5cqw]" aria-hidden="true" />
+          <svg viewBox="0 0 28 28" className="size-[6.1cqw]" aria-hidden="true">
+            <g fill="none" stroke="currentColor" strokeWidth="1.75">
+              <rect x="4" y="4" width="7" height="7" rx="1.8" />
+              <rect x="17" y="4" width="7" height="7" rx="1.8" />
+              <rect x="4" y="17" width="7" height="7" rx="1.8" />
+            </g>
+            <g fill="currentColor">
+              <circle cx="17.3" cy="17.3" r="1.2" />
+              <circle cx="23.3" cy="17.3" r="1.2" />
+              <circle cx="20.3" cy="20.3" r="1.2" />
+              <circle cx="17.3" cy="23.3" r="1.2" />
+              <circle cx="23.3" cy="23.3" r="1.2" />
+            </g>
+          </svg>
         </button>
 
         <AddressChip
           address={address}
-          displayAddress={displayAddress}
+          displayAddress={
+            <span dir="ltr" className="grid grid-cols-[repeat(6,auto)] justify-between gap-x-1">
+              {addressGroups.map((group, index) => (
+                <span key={index}>{group}</span>
+              ))}
+            </span>
+          }
           label={copyLabel}
           copiedLabel={copiedLabel}
-          className="absolute bottom-[8%] left-[6.5%] max-w-[87%] gap-[1.6cqw] rounded-sm bg-transparent px-0 py-0 text-left text-[clamp(0.625rem,3cqw,0.75rem)] leading-snug text-identity-foreground drop-shadow-sm hover:text-identity-foreground/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-identity-foreground [&>svg]:size-[3.4cqw] [&>svg]:shrink-0"
+          className="absolute bottom-[8%] left-[6.5%] w-[87%] gap-[3cqw] rounded-sm bg-transparent px-0 py-0 text-left text-[clamp(0.625rem,3cqw,0.75rem)] leading-snug text-identity-foreground drop-shadow-sm hover:text-identity-foreground/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-identity-foreground [&>span:first-child]:flex-1 [&>svg]:size-[3.4cqw] [&>svg]:shrink-0"
         />
       </div>
     </div>

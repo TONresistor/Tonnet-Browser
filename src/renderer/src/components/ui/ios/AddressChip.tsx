@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import { Check, Copy } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { truncateAddress } from '@/lib/format'
@@ -9,7 +9,7 @@ interface AddressChipProps {
   startChars?: number
   endChars?: number
   full?: boolean
-  displayAddress?: string
+  displayAddress?: ReactNode
   label?: string
   copiedLabel?: string
   className?: string

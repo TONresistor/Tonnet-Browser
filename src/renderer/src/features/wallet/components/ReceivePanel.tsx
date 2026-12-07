@@ -4,7 +4,6 @@
 
 import { useState, useEffect, useLayoutEffect, useRef, memo, type ReactNode } from 'react'
 import { Copy, Check } from 'lucide-react'
-import { Button } from '@/components/ui/button'
 import { useTranslation } from 'react-i18next'
 import { UI_COPY_FEEDBACK_MS } from '@shared/constants'
 import { createLogger } from '@/logger'
@@ -155,31 +154,28 @@ export const ReceivePanel = memo(function ReceivePanel({ address, compact, revea
 
       <div className="flex w-full max-w-md flex-col items-center">
         <p className="sr-only">{t('receive.addressLabel')}</p>
-        <div className="flex w-fit max-w-full items-center gap-1 rounded-full bg-muted px-2 py-1">
+        <button
+          type="button"
+          className="flex w-fit max-w-full cursor-pointer items-center gap-1 rounded-full bg-muted px-2 py-1 text-left transition-colors select-none hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          onClick={handleCopy}
+          title={address}
+          aria-label={t('receive.copyAria')}
+        >
           <span
-            className="flex min-w-0 items-center whitespace-nowrap font-mono text-[13px] leading-5 text-foreground select-all"
-            title={address}
+            className="flex min-w-0 items-center whitespace-nowrap font-mono text-[13px] leading-5 text-foreground"
             dir="ltr"
           >
             <span className="truncate">{address.slice(0, -6)}</span>
             <span className="shrink-0">{address.slice(-6)}</span>
           </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-7 shrink-0"
-            onClick={handleCopy}
-            title={t('receive.copyTitle')}
-            aria-label={t('receive.copyAria')}
-          >
+          <span className="grid size-7 shrink-0 place-items-center">
             {copied ? (
               <Check className="h-3.5 w-3.5 text-success" aria-hidden="true" />
             ) : (
               <Copy className="h-3.5 w-3.5" aria-hidden="true" />
             )}
-          </Button>
-        </div>
+          </span>
+        </button>
         <span className="sr-only" aria-live="polite">
           {copied ? t('receive.copied') : ''}
         </span>

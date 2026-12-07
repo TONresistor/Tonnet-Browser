@@ -145,6 +145,14 @@ describe('wallet transaction navigation', () => {
       expect(receive.isConnected).toBe(true)
       expect(receive.getAttribute('aria-expanded')).toBe('true')
 
+      const receiveAddress = container.querySelector<HTMLElement>(
+        'button[aria-label="receive.copyAria"] span[dir="ltr"]'
+      )
+      if (!receiveAddress) throw new Error('Expected the address text inside the receive copy button')
+      await act(async () => receiveAddress.click())
+      expect(writeText).toHaveBeenNthCalledWith(2, walletMock.state.address)
+      expect(container.querySelector('[aria-live="polite"]')?.textContent).toBe('receive.copied')
+
       await act(async () => receive.click())
       expect(container.querySelector('canvas[width="200"][height="200"]')).toBeNull()
       expect(container.querySelector('button[aria-label="tabs.receive"]')).not.toBeNull()
