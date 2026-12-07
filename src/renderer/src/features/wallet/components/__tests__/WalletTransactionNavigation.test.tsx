@@ -100,12 +100,71 @@ describe('wallet transaction navigation', () => {
   afterEach(() => {
     act(() => root.unmount())
     container.remove()
+    vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
+
+  it.each(['page', 'sidebar'])(
+    'shows Receive in the %s card slot and keeps the actions and history',
+    async (surface) => {
+      const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
+      if (surface === 'page') {
+        const { WalletPage } = await import('../WalletPage')
+        await act(async () => root.render(<WalletPage />))
+      } else {
+        const { WalletSidebar } = await import('../WalletSidebar')
+        await act(async () => root.render(<WalletSidebar onClose={vi.fn()} />))
+      }
+
+      const address = container.querySelector<HTMLButtonElement>('button[aria-label="receive.copyAria"]')
+      const qr = container.querySelector<HTMLButtonElement>('button[aria-label="tabs.receive"]')
+      if (!address || !qr) throw new Error('Expected balance card actions')
+      const historyRow = Array.from(container.querySelectorAll('button')).find((button) =>
+        button.textContent?.includes('history.types.send')
+      )
+      const send = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === 'tabs.send')
+      const receive = Array.from(container.querySelectorAll('button')).find(
+        (button) => button.textContent === 'tabs.receive'
+      )
+      if (!historyRow || !send || !receive) throw new Error('Expected wallet actions and history')
+      expect(container.textContent).toContain('5 GRAM')
+
+      await act(async () => address.click())
+      expect(writeText).toHaveBeenCalledWith(walletMock.state.address)
+      expect(address.textContent).toContain('receive.copied')
+
+      await act(async () => qr.click())
+      expect(container.querySelector('[role="dialog"]')).toBeNull()
+      expect(container.textContent).toContain('receive.addressLabel')
+      const qrCanvas = container.querySelector('canvas[width="200"][height="200"]')
+      if (!qrCanvas) throw new Error('Expected a receive QR canvas')
+      expect(qrCanvas.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(historyRow.isConnected).toBe(true)
+      expect(qr.isConnected).toBe(false)
+      expect(send.isConnected).toBe(true)
+      expect(receive.isConnected).toBe(true)
+      expect(receive.getAttribute('aria-expanded')).toBe('true')
+
+      const receiveAddress = container.querySelector<HTMLElement>(
+        'button[aria-label="receive.copyAria"] span[dir="ltr"]'
+      )
+      if (!receiveAddress) throw new Error('Expected the address text inside the receive copy button')
+      await act(async () => receiveAddress.click())
+      expect(writeText).toHaveBeenNthCalledWith(2, walletMock.state.address)
+      expect(container.querySelector('[aria-live="polite"]')?.textContent).toBe('receive.copied')
+
+      await act(async () => receive.click())
+      expect(container.querySelector('canvas[width="200"][height="200"]')).toBeNull()
+      expect(container.querySelector('button[aria-label="tabs.receive"]')).not.toBeNull()
+      expect(historyRow.isConnected).toBe(true)
+      expect(receive.getAttribute('aria-expanded')).toBe('false')
+    }
+  )
 
   it('drills into transaction details inside the sidebar and returns to its overview', async () => {
     const { WalletSidebar } = await import('../WalletSidebar')
     await act(async () => root.render(<WalletSidebar onClose={vi.fn()} />))
+    expect(container.querySelector('summary')?.textContent).toBe('reserveKeys.prepare')
 
     const transactionRow = Array.from(container.querySelectorAll('button')).find((button) =>
       button.textContent?.includes('history.types.send')
@@ -120,6 +179,7 @@ describe('wallet transaction navigation', () => {
     await act(async () => back?.click())
 
     expect(container.textContent).toContain('Open full wallet')
+    expect(container.querySelector('summary')?.textContent).toBe('reserveKeys.prepare')
     expect(container.querySelector('section[aria-label="history.types.send"]')).toBeNull()
   })
 

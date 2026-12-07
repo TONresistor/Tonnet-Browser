@@ -248,6 +248,7 @@ function renderApproval(content, animate = true) {
 
   const card = document.createElement('div')
   card.className = 'tc-card' + (content.passwordLabel ? ' tc-unlock' : '') + (animate ? '' : ' tc-card-static')
+  if (content.wide) card.classList.add('tc-card-wide')
   card.addEventListener('click', (e) => e.stopPropagation())
   let actionPending = false
   let passwordInput = null
@@ -342,7 +343,7 @@ function renderApproval(content, animate = true) {
     rows.className = 'tc-rows'
     for (const r of content.rows) {
       const row = document.createElement('div')
-      row.className = 'tc-row'
+      row.className = r.stacked ? 'tc-row tc-row-stacked' : 'tc-row'
       const label = document.createElement('span')
       label.className = 'tc-row-label'
       label.textContent = r.label || ''

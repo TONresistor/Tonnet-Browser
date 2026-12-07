@@ -1,7 +1,6 @@
 /**
  * Compact wallet sidebar for the right panel.
  * Shows balance, address, quick actions, and recent transactions.
- * Send and Receive views are inline, no page navigation.
  */
 
 import { useEffect, useRef, useState, useCallback } from 'react'
@@ -26,15 +25,14 @@ import type { WalletTransaction } from '@shared/types'
 import { useOpenOrSwitchBrowserTab } from '@/features/browser/navigation'
 import { TransactionList } from '@/features/wallet/components/TransactionList'
 import { SendForm } from '@/features/wallet/components/SendForm'
-import { ReceivePanel } from '@/features/wallet/components/ReceivePanel'
+import { WalletReceiveTransition } from '@/features/wallet/components/ReceivePanel'
 import { TransactionDetailView } from '@/features/wallet/components/TransactionDetailView'
 import { useWalletContentView } from '@/features/wallet/components/wallet-view-state'
 import { ActionButton } from '@/components/ui/ios/ActionButton'
 import { ActionTile } from '@/components/ui/ios/ActionTile'
-import { BalanceHero } from '@/components/ui/ios/BalanceHero'
+import { BalanceCard } from '@/components/ui/ios/BalanceHero'
 import { InsetGroup } from '@/components/ui/ios/InsetGroup'
 import { EmptyState } from '@/components/ui/ios/EmptyState'
-import { AddressChip } from '@/components/ui/ios/AddressChip'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { TON_WALLET_PAGE, UI_COPY_FEEDBACK_MS } from '@shared/constants'
@@ -44,6 +42,7 @@ import { WalletForgotPasswordScreen } from './WalletForgotPasswordScreen'
 import { errorMessage } from '@shared/errors'
 import { openWalletRecoverySettings } from '@/features/settings/public'
 import { WalletSystemStorageGate } from './WalletSystemStorageGate'
+import { WalletReserveKeys } from './WalletReserveKeys'
 
 interface WalletSidebarProps {
   onClose: () => void
@@ -62,6 +61,7 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
     systemStorageBlocked,
     isLocked,
     needsPasswordSetup,
+    passwordProtected,
     backupVerified,
     init,
     send,
@@ -82,6 +82,7 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
       systemStorageBlocked: s.systemStorageBlocked,
       isLocked: s.isLocked,
       needsPasswordSetup: s.needsPasswordSetup,
+      passwordProtected: s.passwordProtected,
       backupVerified: s.backupVerified,
       init: s.init,
       send: s.send,
@@ -103,7 +104,7 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
   const [securityPending, setSecurityPending] = useState(false)
   const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false)
   const mnemonicTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const { view, selectedTransaction, showOverview, showSend, showReceive, showTransaction } = useWalletContentView(
+  const { view, selectedTransaction, showOverview, showSend, toggleReceive, showTransaction } = useWalletContentView(
     transactions,
     isCreated && !isLocked && !needsPasswordSetup && backupVerified
   )
@@ -337,12 +338,14 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
     )
   }
 
+  const showingOverview = view.kind === 'overview' || view.kind === 'receive'
+
   return (
     <div className="flex flex-col h-full bg-[hsl(var(--elevation-1))]">
       {/* Header */}
       <div className="px-4 py-3 border-b border-border flex items-center justify-between">
         <div className="flex items-center gap-2">
-          {view.kind !== 'overview' ? (
+          {!showingOverview ? (
             <Button
               variant="ghost"
               size="icon"
@@ -357,19 +360,17 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
             <AppIcon name="wallet" className="h-4 w-4 text-icon" />
           )}
           <span className="text-sm font-semibold text-heading">
-            {view.kind === 'overview'
+            {showingOverview
               ? t('page.title')
               : view.kind === 'send'
                 ? t('tabs.send')
-                : view.kind === 'receive'
-                  ? t('tabs.receive')
-                  : selectedTransaction
-                    ? t(`history.types.${selectedTransaction.type}`)
-                    : t('page.title')}
+                : selectedTransaction
+                  ? t(`history.types.${selectedTransaction.type}`)
+                  : t('page.title')}
           </span>
         </div>
         <div className="flex items-center gap-1">
-          {view.kind === 'overview' && (
+          {showingOverview && (
             <Button
               variant="ghost"
               size="icon"
@@ -394,14 +395,16 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
         </div>
       </div>
 
-      {view.kind === 'overview' && (
+      {showingOverview && (
         <>
           <SidebarOverviewBody
             balance={balance}
             address={address}
+            receiving={view.kind === 'receive'}
             onSend={showSend}
-            onReceive={showReceive}
+            onReceive={toggleReceive}
             transactions={transactions}
+            passwordProtected={passwordProtected}
             onSelect={showTransaction}
             t={t}
           />
@@ -427,12 +430,6 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
         </div>
       )}
 
-      {view.kind === 'receive' && (
-        <div className="flex-1 overflow-auto p-4">
-          <ReceivePanel address={address} />
-        </div>
-      )}
-
       {view.kind === 'transaction' && selectedTransaction && (
         <div className="min-h-0 flex-1 overflow-auto p-4">
           <TransactionDetailView
@@ -450,9 +447,11 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
 interface SidebarOverviewBodyProps {
   balance: string
   address: string
+  receiving: boolean
   onSend: () => void
   onReceive: () => void
   transactions: WalletTransaction[]
+  passwordProtected: boolean
   onSelect: (tx: WalletTransaction) => void
   t: ReturnType<typeof useTranslation>['t']
 }
@@ -460,30 +459,53 @@ interface SidebarOverviewBodyProps {
 function SidebarOverviewBody({
   balance,
   address,
+  receiving,
   onSend,
   onReceive,
   transactions,
+  passwordProtected,
   onSelect,
   t,
 }: SidebarOverviewBodyProps) {
+  const receiveAction = useRef<HTMLButtonElement>(null)
+
   return (
     <>
-      <div className="px-4 pb-4 pt-4">
-        <BalanceHero amount={formatTonAmount(balance)} unit="GRAM" size="lg">
-          <AddressChip address={address} startChars={8} endChars={6} />
-        </BalanceHero>
+      <div className="px-4 py-4">
+        <WalletReceiveTransition
+          address={address}
+          receiving={receiving}
+          compact
+          card={
+            <BalanceCard
+              amount={formatTonAmount(balance)}
+              address={address}
+              copyLabel={t('receive.copyAria')}
+              copiedLabel={t('receive.copied')}
+              receiveLabel={t('tabs.receive')}
+              onReceive={() => {
+                receiveAction.current?.focus({ preventScroll: true })
+                onReceive()
+              }}
+              compact
+            />
+          }
+        />
       </div>
 
       <div className="flex justify-center gap-3 px-4 pb-4">
         <ActionTile icon={<ArrowUp className="h-6 w-6" strokeWidth={2.5} />} label={t('tabs.send')} onClick={onSend} />
         <ActionTile
+          ref={receiveAction}
           icon={<ArrowDown className="h-6 w-6" strokeWidth={2.5} />}
           label={t('tabs.receive')}
+          aria-expanded={receiving}
           onClick={onReceive}
         />
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto px-3 pb-3">
+        <WalletReserveKeys key={address} passwordProtected={passwordProtected} transactions={transactions} />
         <InsetGroup title={t('overview.recent')} bodyClassName="py-1">
           <TransactionList transactions={transactions} onSelect={onSelect} compact />
         </InsetGroup>

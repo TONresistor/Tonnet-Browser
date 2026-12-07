@@ -7,6 +7,7 @@ import { mnemonicNew, keyPairFromSeed } from '@ton/crypto'
 import { Address, Cell, loadOutList, loadMessage } from '@ton/core'
 import { WalletContractV5R1 } from '@ton/ton'
 import { createEncryptedCommentBody } from '../encrypted-comment'
+import { isReserveKeyMessage } from '../reserve-keys'
 import type { WalletBridgePort } from '../bridge-port'
 import { WalletEngine, type WalletEngineOptions } from '../engine'
 import { deriveWalletAccount } from '../wallet-versions'
@@ -294,6 +295,61 @@ it('rebuilds edited reviews and signs the exact prepared encrypted comment', asy
       if (fields.phase === 'reconciliation') expect(fields.source).toBe('fallback')
     }
     created.mnemonic.fill('')
+  } finally {
+    await s.engine.shutdown()
+  }
+}, 20_000)
+
+it('publishes the reviewed reserve key commitment once, after password and transfer approval', async () => {
+  const s = await fixture(true)
+  const password = 'correct horse battery staple'
+  try {
+    const state = await s.engine.importWallet(await mnemonicNew(24), password)
+    const approve = vi.fn(async () => true)
+    await expect(s.engine.publishReserveKeys('incorrect password', approve)).rejects.toThrow('Invalid wallet password')
+    expect(approve).not.toHaveBeenCalled()
+    await expect(s.engine.publishReserveKeys(password, async () => false)).rejects.toMatchObject({
+      code: 'USER_CANCELLED',
+    })
+    expect(s.provider.sendAndWatch).not.toHaveBeenCalled()
+
+    vi.mocked(s.provider.sendAndWatch).mockImplementation(async (bytes, acknowledge) => {
+      await acknowledge?.(Cell.fromBoc(bytes)[0].hash().toString('hex'))
+      return new Promise(() => {})
+    })
+    const result = await s.engine.publishReserveKeys(password, approve)
+    expect(result).toMatchObject({ status: 'pending', reserveKeyRegistration: true })
+    const operation = s.engine.getOperation(result.id)!
+    const signed = loadMessage(Cell.fromBase64(operation.boc!).beginParse()).body.beginParse()
+    const [action] = loadOutList(signed.skip(128).loadMaybeRef()!.beginParse())
+    if (action.type !== 'sendMsg' || action.outMsg.info.type !== 'internal') throw new Error('Expected self-transfer')
+    const body = action.outMsg.body
+    const destination = action.outMsg.info.dest.toRawString()
+    expect(action.outMsg.info.value.coins).toBe(1_000_000n)
+    expect(
+      isReserveKeyMessage(state.addressRaw, {
+        source: state.addressRaw,
+        destination,
+        body: body.toBoc().toString('base64'),
+      })
+    ).toBe(true)
+    expect(
+      isReserveKeyMessage(state.addressRaw, {
+        source: `0:${'22'.repeat(32)}`,
+        destination,
+        body: body.toBoc().toString('base64'),
+      })
+    ).toBe(false)
+    expect(approve).toHaveBeenCalledWith({
+      address: Address.parse(state.addressRaw).toString({ bounceable: false }),
+      amount: '1000000',
+      estimatedFee: operation.estimatedFee,
+      mlHash: body.beginParse().skip(347).loadBuffer(64).toString('hex'),
+      slhHash: body.refs[0].beginParse().skip(8).loadBuffer(64).toString('hex'),
+    })
+    await expect(s.engine.publishReserveKeys(password, approve)).resolves.toMatchObject({ id: result.id })
+    expect(approve).toHaveBeenCalledOnce()
+    expect(s.provider.sendAndWatch).toHaveBeenCalledOnce()
   } finally {
     await s.engine.shutdown()
   }

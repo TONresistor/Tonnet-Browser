@@ -1,5 +1,5 @@
 import { Address } from '@ton/core'
-import { isEncryptedCommentBody } from '../../wallet-engine'
+import { isEncryptedCommentBody, isReserveKeyMessage } from '../../wallet-engine'
 import { createLogger } from '../../shared/logger'
 import type { WalletTransaction } from '../../shared/types'
 import type { TonIndexerClient, TonIndexerMessage, TonIndexerTransaction } from '../indexer/client'
@@ -30,20 +30,30 @@ function messageComment(message: TonIndexerMessage | null | undefined): string |
   return typeof comment === 'string' && comment ? comment : undefined
 }
 
-function mapTransaction(tx: TonIndexerTransaction): WalletTransaction | null {
+function mapTransaction(tx: TonIndexerTransaction, wallet: string): WalletTransaction | null {
   const outs = tx.out_msgs ?? []
   const inMsg = tx.in_msg
+  const registration = tx.description.aborted
+    ? undefined
+    : outs.find((message) =>
+        isReserveKeyMessage(wallet, {
+          source: message.source,
+          destination: message.destination,
+          body: message.message_content?.body,
+        })
+      )
+  const outgoing = registration ?? outs[0]
 
   let type: 'send' | 'receive' = 'receive'
   let amount = '0'
   let counterparty = ''
   let comment: string | undefined
 
-  if (outs.length > 0) {
+  if (outgoing) {
     type = 'send'
-    amount = outs[0].value ?? '0'
-    counterparty = outs[0].destination ?? ''
-    comment = messageComment(outs[0])
+    amount = outgoing.value ?? '0'
+    counterparty = outgoing.destination ?? ''
+    comment = messageComment(outgoing)
   } else if (inMsg) {
     type = 'receive'
     amount = inMsg.value ?? '0'
@@ -57,7 +67,7 @@ function mapTransaction(tx: TonIndexerTransaction): WalletTransaction | null {
   if (!rawTime || !Number.isFinite(rawTime)) return null
 
   const hash = toHexHash(tx.hash)
-  const message = type === 'send' ? outs[0] : inMsg
+  const message = type === 'send' ? outgoing : inMsg
   const body = message?.message_content?.body
   return {
     id: hash || tx.lt || '',
@@ -70,6 +80,7 @@ function mapTransaction(tx: TonIndexerTransaction): WalletTransaction | null {
     lt: tx.lt || undefined,
     fee: tx.total_fees,
     comment: isEncryptedCommentBody(body ?? undefined) ? undefined : comment || undefined,
+    ...(registration && { reserveKeyRegistration: true }),
     ...(isEncryptedCommentBody(body ?? undefined) && body && message?.source
       ? {
           commentEncrypted: true,
@@ -87,5 +98,5 @@ export async function fetchHistoryViaIndexer(
   if (!address) return []
   const txs = await indexer.getTransactions({ account: address, limit, sort: 'desc' })
   log.info(`Indexer returned ${txs.length} transaction(s)`)
-  return txs.map(mapTransaction).filter((tx): tx is WalletTransaction => tx !== null)
+  return txs.map((tx) => mapTransaction(tx, address)).filter((tx): tx is WalletTransaction => tx !== null)
 }

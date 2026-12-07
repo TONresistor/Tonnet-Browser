@@ -20,6 +20,7 @@ import type {
   walletForgetContract,
   walletExportKeyContract,
   walletExportMnemonicContract,
+  walletPublishReserveKeysContract,
   walletGetBalanceContract,
   walletGetHistoryContract,
   walletGetStateContract,
@@ -361,6 +362,8 @@ const electronAPI = {
       invokeChannel<typeof walletImportContract>(IPC_CHANNELS.WALLET_IMPORT, mnemonic, password, walletVersion),
     exportMnemonic: (password?: string) =>
       invokeChannel<typeof walletExportMnemonicContract>(IPC_CHANNELS.WALLET_EXPORT_MNEMONIC, password),
+    publishReserveKeys: (password?: string) =>
+      invokeChannel<typeof walletPublishReserveKeysContract>(IPC_CHANNELS.WALLET_PUBLISH_RESERVE_KEYS, password),
     deleteWallet: (password: string) =>
       invokeChannel<typeof walletDeleteContract>(IPC_CHANNELS.WALLET_DELETE, password),
     forgetWallet: () => invokeChannel<typeof walletForgetContract>(IPC_CHANNELS.WALLET_FORGET),

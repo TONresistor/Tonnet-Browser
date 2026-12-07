@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import { Check, Copy } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { truncateAddress } from '@/lib/format'
@@ -9,6 +9,7 @@ interface AddressChipProps {
   startChars?: number
   endChars?: number
   full?: boolean
+  displayAddress?: ReactNode
   label?: string
   copiedLabel?: string
   className?: string
@@ -19,6 +20,7 @@ export function AddressChip({
   startChars = 6,
   endChars = 6,
   full,
+  displayAddress,
   label = 'Copy address',
   copiedLabel = 'Address copied',
   className,
@@ -43,7 +45,7 @@ export function AddressChip({
         className
       )}
     >
-      <span>{full ? address : truncateAddress(address, startChars, endChars)}</span>
+      <span>{displayAddress ?? (full ? address : truncateAddress(address, startChars, endChars))}</span>
       {copied ? (
         <Check className="h-3 w-3 text-success" aria-hidden="true" />
       ) : (

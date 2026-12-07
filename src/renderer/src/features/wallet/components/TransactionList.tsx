@@ -69,7 +69,7 @@ export const TransactionList = memo(function TransactionList({
             key={tx.id}
             type="button"
             onClick={() => onSelect?.(tx)}
-            className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-elevation-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            className="flex w-full items-center gap-3 px-4 py-1.5 text-left transition-colors hover:bg-elevation-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
             <div
               className={cn(
@@ -83,7 +83,7 @@ export const TransactionList = memo(function TransactionList({
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-2">
                 <span className="truncate text-[15px] font-medium text-foreground">
-                  {t(`history.types.${tx.type}`)}
+                  {tx.reserveKeyRegistration ? t('reserveKeys.activity') : t(`history.types.${tx.type}`)}
                 </span>
                 <span className={cn('shrink-0 text-[15px] font-semibold tabular-nums', amountColor)}>
                   {amountPrefix}

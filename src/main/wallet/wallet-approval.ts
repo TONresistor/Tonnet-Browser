@@ -1,7 +1,9 @@
 import type { OverlayManager } from '../windows/overlay-manager'
 import { getMainWindow } from '../windows/main'
 import { WALLET_MAX_COMMENT_BYTES } from '../../shared/constants'
+import { getReserveKeyMessages } from '../../shared/reserve-key-messages'
 import { normalizeComment } from './comment'
+import { getSetting } from '../settings'
 
 function formatGram(nano: string): string {
   const value = BigInt(nano)
@@ -26,12 +28,14 @@ export function requestWalletTransferApproval(
     commentEncrypted?: boolean
     estimatedFee: string
     readOnly?: boolean
+    reserveKeys?: { mlHash: string; slhHash: string }
   },
   id = `wallet-transfer-${crypto.randomUUID()}`
 ): Promise<WalletTransferApprovalResult> {
   return new Promise((resolve) => {
     const window = getMainWindow()
     if (!window) return resolve({ action: 'cancel' })
+    const reserveKeysCopy = transfer.reserveKeys && getReserveKeyMessages(getSetting('appearance').language).approval
     const bounds = window.getContentBounds()
     let settled = false
 
@@ -49,8 +53,10 @@ export function requestWalletTransferApproval(
         {
           type: 'approval',
           iconTon: true,
-          title: 'Confirm wallet transfer',
-          subtitle: transfer.domain ? `Resolved from ${transfer.domain}` : 'TON Browser Wallet',
+          wide: Boolean(reserveKeysCopy),
+          title: reserveKeysCopy?.title ?? 'Confirm wallet transfer',
+          subtitle:
+            reserveKeysCopy?.subtitle ?? (transfer.domain ? `Resolved from ${transfer.domain}` : 'TON Browser Wallet'),
           amount: `${formatGram(transfer.amount)} GRAM`,
           rows: [
             ...(transfer.recipients && transfer.recipients.length > 1
@@ -58,25 +64,38 @@ export function requestWalletTransferApproval(
                   label: `To ${index + 1}`,
                   value: `${recipient.address} · ${formatGram(recipient.amount)} GRAM`,
                 }))
-              : [{ label: 'To', value: transfer.address }]),
-            { label: 'Estimated fee', value: `~${formatGram(transfer.estimatedFee)} GRAM` },
-            {
-              label: 'Memo',
-              value: transfer.comment ?? '',
-              action: transfer.readOnly
-                ? undefined
-                : {
-                    id: 'set-memo',
-                    label: 'Edit',
-                    editable: true,
-                    field: 'memo',
-                    value: memoDraft ?? transfer.comment ?? '',
-                    placeholder: 'Add a memo',
-                    maxBytes: WALLET_MAX_COMMENT_BYTES,
-                    error: memoError,
-                    autoEdit: memoDraft !== undefined,
+              : [
+                  {
+                    label: reserveKeysCopy?.recipient ?? 'To',
+                    value: transfer.address,
+                    stacked: Boolean(reserveKeysCopy),
                   },
-            },
+                ]),
+            { label: reserveKeysCopy?.fee ?? 'Estimated fee', value: `~${formatGram(transfer.estimatedFee)} GRAM` },
+            ...(transfer.reserveKeys
+              ? [
+                  { label: 'ML-DSA-44 (SHA-512)', value: transfer.reserveKeys.mlHash, stacked: true },
+                  { label: 'SLH-DSA-SHA2-192s (SHA-512)', value: transfer.reserveKeys.slhHash, stacked: true },
+                ]
+              : [
+                  {
+                    label: 'Memo',
+                    value: transfer.comment ?? '',
+                    action: transfer.readOnly
+                      ? undefined
+                      : {
+                          id: 'set-memo',
+                          label: 'Edit',
+                          editable: true,
+                          field: 'memo',
+                          value: memoDraft ?? transfer.comment ?? '',
+                          placeholder: 'Add a memo',
+                          maxBytes: WALLET_MAX_COMMENT_BYTES,
+                          error: memoError,
+                          autoEdit: memoDraft !== undefined,
+                        },
+                  },
+                ]),
             ...(transfer.comment
               ? [
                   {
@@ -89,8 +108,8 @@ export function requestWalletTransferApproval(
               : []),
           ],
           actions: [
-            { id: 'deny', label: 'Cancel' },
-            { id: 'approve', label: 'Send', primary: true },
+            { id: 'deny', label: reserveKeysCopy?.cancel ?? 'Cancel' },
+            { id: 'approve', label: reserveKeysCopy?.confirm ?? 'Send', primary: true },
           ],
         },
         (actionType, actionData) => {

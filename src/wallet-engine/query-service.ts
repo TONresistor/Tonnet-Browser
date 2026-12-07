@@ -6,6 +6,7 @@ import { decodeCommentBody } from './comment'
 import { isEncryptedCommentBody } from './encrypted-comment'
 import { parseMainnetAddress } from './address-utils'
 import type { BridgeTransaction } from './network-types'
+import { isReserveKeyMessage } from './reserve-keys'
 
 export interface WalletQueryBridge {
   getConnectionRevision?(): number
@@ -56,7 +57,7 @@ export class WalletQueryService {
       try {
         const rawTransactions = await bridge.getTransactions(address, limit)
         return rawTransactions
-          .map((transaction) => this.convertRawTransaction(transaction))
+          .map((transaction) => this.convertRawTransaction(transaction, address))
           .filter((transaction): transaction is WalletTransaction => transaction !== null)
       } catch (error) {
         lastError = error
@@ -138,11 +139,12 @@ export class WalletQueryService {
     return { address, domain: normalized }
   }
 
-  convertRawTransaction(transaction: BridgeTransaction): WalletTransaction | null {
+  convertRawTransaction(transaction: BridgeTransaction, wallet?: string): WalletTransaction | null {
     const inbound = transaction.in_msg
     const outbound = transaction.out_msgs ?? []
     const isSend = outbound.length > 0
-    const message = isSend ? outbound[0] : inbound
+    const registration = wallet ? outbound.find((message) => isReserveKeyMessage(wallet, message)) : undefined
+    const message = isSend ? (registration ?? outbound[0]) : inbound
     const amount = message?.value ?? '0'
     if (amount === '0') return null
 
@@ -160,6 +162,7 @@ export class WalletQueryService {
       lt: transaction.lt || undefined,
       fee: transaction.total_fees,
       comment: decodeCommentBody(message?.body),
+      ...(registration && { reserveKeyRegistration: true }),
       ...(isEncryptedCommentBody(message?.body)
         ? {
             commentEncrypted: true,
