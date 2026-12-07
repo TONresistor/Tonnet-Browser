@@ -151,7 +151,7 @@ export const WalletSection = memo(function WalletSection({ onDirtyChange, sectio
 
       {tonConnectEnabled && <ConnectedAppsPanel />}
 
-      <div className="mt-6">
+      <div className="mt-4">
         <h3 className="mb-2 px-1 text-[13px] font-medium uppercase tracking-wide text-muted-foreground">
           Wallet security
         </h3>
@@ -175,7 +175,7 @@ export const WalletSection = memo(function WalletSection({ onDirtyChange, sectio
         </div>
       </div>
 
-      <div className="mt-6">
+      <div className="mt-4">
         <h3 className="mb-2 px-1 text-[13px] font-medium uppercase tracking-wide text-muted-foreground">
           {t('wallet.historyGroup', { defaultValue: 'Blockchain data' })}
         </h3>

@@ -88,7 +88,7 @@ export const CocoonSection = memo(function CocoonSection({ draft, setDraft }: Se
   }, [])
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div>
         <SectionHeader title={t('cocoon.title')} description={t('cocoon.description')} />
 

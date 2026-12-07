@@ -205,14 +205,14 @@ export function WalletManagementPanel() {
 
   if (systemStorageBlocked) {
     return (
-      <div className="mt-6">
+      <div className="mt-4">
         <WalletSystemStorageGate variant="settings" />
       </div>
     )
   }
 
   return (
-    <div className="mt-6 space-y-6">
+    <div className="mt-4 space-y-4">
       {isCreated && (
         <div>
           <h3 className="mb-2 px-1 text-[13px] font-medium uppercase tracking-wide text-muted-foreground">

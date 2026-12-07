@@ -280,7 +280,7 @@ export const BridgeSection = memo(function BridgeSection({ onDirtyChange, sectio
 
       {/* Restart required banner */}
       {restartRequired && (
-        <div className="mb-6 settings-group px-4 py-3 border border-warning/30 bg-warning/5">
+        <div className="mb-4 settings-group px-4 py-3 border border-warning/30 bg-warning/5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <AlertTriangle className="h-4 w-4 text-warning shrink-0" />
@@ -315,7 +315,7 @@ export const BridgeSection = memo(function BridgeSection({ onDirtyChange, sectio
 
       {/* Namespaces */}
       {draftConfig && (
-        <div className="mt-6 settings-group px-4">
+        <div className="mt-4 settings-group px-4">
           <GroupHeader title={t('bridge.namespaces.title')} description={t('bridge.namespaces.description')} />
 
           {/* Required namespaces */}
@@ -352,7 +352,7 @@ export const BridgeSection = memo(function BridgeSection({ onDirtyChange, sectio
 
       {/* Security */}
       {draftConfig && (
-        <div className="mt-6 settings-group px-4">
+        <div className="mt-4 settings-group px-4">
           <GroupHeader title={t('bridge.security.title')} />
           <SettingRow label={t('bridge.security.ssrfProtection')} description={t('bridge.security.ssrfProtectionDesc')}>
             <Toggle
@@ -373,11 +373,11 @@ export const BridgeSection = memo(function BridgeSection({ onDirtyChange, sectio
 
       {/* Advanced (collapsible) */}
       {draftConfig && (
-        <div className="mt-6 settings-group">
+        <div className="mt-4 settings-group">
           <button
             type="button"
             onClick={() => setAdvancedOpen(!advancedOpen)}
-            className="flex items-center justify-between w-full px-4 py-4 text-left"
+            className="flex items-center justify-between w-full px-4 py-3 text-left"
           >
             <p className="text-foreground font-medium">{t('bridge.advanced.title')}</p>
             <ChevronDown
@@ -423,8 +423,8 @@ export const BridgeSection = memo(function BridgeSection({ onDirtyChange, sectio
       )}
 
       {/* Permissions */}
-      <div className="mt-6">
-        <div className="py-4">
+      <div className="mt-4">
+        <div className="py-3">
           <p className="text-foreground font-medium">{t('bridge.sitePermissions.title')}</p>
           <p className="text-muted-foreground text-sm mt-0.5">{t('bridge.sitePermissions.description')}</p>
         </div>

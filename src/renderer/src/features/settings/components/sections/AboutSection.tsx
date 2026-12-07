@@ -124,7 +124,7 @@ export const AboutSection = memo(function AboutSection() {
   return (
     <div>
       <SectionHeader title={t('about.title')} />
-      <div className="settings-group p-6 text-center">
+      <div className="settings-group px-6 py-4 text-center">
         <div className="w-16 h-16 mx-auto mb-4">
           <img src={tonLogo} alt="TON" className="w-full h-full object-contain" />
         </div>
@@ -134,7 +134,7 @@ export const AboutSection = memo(function AboutSection() {
 
         <div className="mt-4 flex justify-center">{renderUpdateButton()}</div>
 
-        <div className="mt-6 pt-6 border-t border-border">
+        <div className="mt-4 pt-4 border-t border-border">
           <div className="grid grid-cols-3 gap-4 text-sm">
             <div>
               <p className="text-muted-foreground">{t('about.electron')}</p>

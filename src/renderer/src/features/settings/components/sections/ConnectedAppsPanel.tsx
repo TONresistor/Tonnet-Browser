@@ -39,7 +39,7 @@ export const ConnectedAppsPanel = memo(function ConnectedAppsPanel() {
   if (loading) return null
 
   return (
-    <div className="mt-6">
+    <div className="mt-4">
       <h3 className="mb-2 px-1 text-[13px] font-medium uppercase tracking-wide text-muted-foreground">
         {t('wallet.connectedApps', { defaultValue: 'Connected apps' })}
       </h3>

@@ -7,7 +7,7 @@ interface GroupHeaderProps {
 
 export function GroupHeader({ title, description }: GroupHeaderProps) {
   return (
-    <div className="py-4 border-b border-border">
+    <div className="py-3 border-b border-border">
       <p className="text-foreground font-medium">{title}</p>
       {description && <p className="text-muted-foreground text-sm mt-0.5">{description}</p>}
     </div>

@@ -49,7 +49,7 @@ export const GeneralSection = memo(function GeneralSection({ draft, setDraft }: 
       </div>
 
       {/* Settings */}
-      <div className="mt-6 settings-group px-4">
+      <div className="mt-4 settings-group px-4">
         <SettingRow label={t('appearance.language.label')} description={t('appearance.language.description')}>
           <SelectInput
             value={draft.language}

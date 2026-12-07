@@ -88,7 +88,7 @@ export const AdvancedSection = memo(function AdvancedSection({
     <div>
       <SectionHeader title={t('advanced.title')} description={t('advanced.description')} />
       <div className="settings-group px-4">
-        <div className="border-b border-border-subtle py-3.5">
+        <div className="border-b border-border-subtle py-3">
           <p className="text-[13px] font-semibold uppercase tracking-wide text-muted-foreground">
             {t('advanced.diagnostics.title')}
           </p>
@@ -139,8 +139,8 @@ export const AdvancedSection = memo(function AdvancedSection({
         </SettingRow>
       </div>
 
-      <div className="mt-6 settings-group px-4">
-        <div className="border-b border-border-subtle py-3.5">
+      <div className="mt-4 settings-group px-4">
+        <div className="border-b border-border-subtle py-3">
           <p className="text-[13px] font-semibold uppercase tracking-wide text-muted-foreground">
             {t('advanced.experimental.title')}
           </p>
@@ -175,8 +175,8 @@ export const AdvancedSection = memo(function AdvancedSection({
         <Http402ExperimentalPanel onDirtyChange={onHttp402DirtyChange} sectionRef={http402SectionRef} />
       </div>
 
-      <div className="mt-6 settings-group border-destructive/30 bg-destructive/5 px-4">
-        <div className="flex items-center justify-between gap-4 py-4">
+      <div className="mt-4 settings-group border-destructive/30 bg-destructive/5 px-4">
+        <div className="flex items-center justify-between gap-4 py-2.5">
           <div className="min-w-0">
             <p className="text-[15px] font-medium text-destructive">{t('advanced.danger.title')}</p>
             <p className="mt-0.5 text-[13px] leading-snug text-muted-foreground">{t('advanced.danger.description')}</p>
