@@ -31,10 +31,9 @@ import { TransactionDetailView } from '@/features/wallet/components/TransactionD
 import { useWalletContentView } from '@/features/wallet/components/wallet-view-state'
 import { ActionButton } from '@/components/ui/ios/ActionButton'
 import { ActionTile } from '@/components/ui/ios/ActionTile'
-import { BalanceHero } from '@/components/ui/ios/BalanceHero'
+import { BalanceCard } from '@/components/ui/ios/BalanceHero'
 import { InsetGroup } from '@/components/ui/ios/InsetGroup'
 import { EmptyState } from '@/components/ui/ios/EmptyState'
-import { AddressChip } from '@/components/ui/ios/AddressChip'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { TON_WALLET_PAGE, UI_COPY_FEEDBACK_MS } from '@shared/constants'
@@ -475,9 +474,15 @@ function SidebarOverviewBody({
   return (
     <>
       <div className="px-4 pb-4 pt-4">
-        <BalanceHero amount={formatTonAmount(balance)} unit="GRAM" size="lg">
-          <AddressChip address={address} startChars={8} endChars={6} />
-        </BalanceHero>
+        <BalanceCard
+          amount={formatTonAmount(balance)}
+          address={address}
+          copyLabel={t('receive.copyAria')}
+          copiedLabel={t('receive.copied')}
+          receiveLabel={t('tabs.receive')}
+          onReceive={onReceive}
+          compact
+        />
       </div>
 
       <div className="flex justify-center gap-3 px-4 pb-4">

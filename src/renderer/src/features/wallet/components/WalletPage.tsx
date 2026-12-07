@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button'
 import { AppIcon } from '@/components/ui/AppIcon'
 import { useWalletStore } from '@/features/wallet/store'
 import { formatTonAmount } from '@/lib/ton-utils'
+import { cn } from '@/lib/utils'
 import { SendForm } from '@/features/wallet/components/SendForm'
 import { ReceivePanel } from '@/features/wallet/components/ReceivePanel'
 import { TransactionList } from '@/features/wallet/components/TransactionList'
@@ -21,9 +22,8 @@ import { TransactionDetailView } from '@/features/wallet/components/TransactionD
 import { useWalletContentView } from '@/features/wallet/components/wallet-view-state'
 import { ActionButton } from '@/components/ui/ios/ActionButton'
 import { ActionTile } from '@/components/ui/ios/ActionTile'
-import { BalanceHero } from '@/components/ui/ios/BalanceHero'
+import { BalanceCard } from '@/components/ui/ios/BalanceHero'
 import { InsetGroup } from '@/components/ui/ios/InsetGroup'
-import { AddressChip } from '@/components/ui/ios/AddressChip'
 import { UI_COPY_FEEDBACK_MS } from '@shared/constants'
 import { useTranslation } from 'react-i18next'
 import { WalletPasswordFields } from './WalletPasswordFields'
@@ -481,9 +481,9 @@ export function WalletPage() {
 
   return (
     <div className="h-full bg-background-secondary overflow-auto" style={{ fontFamily: 'Inter, sans-serif' }}>
-      <div className="p-5 max-w-4xl mx-auto">
+      <div className={cn('mx-auto max-w-4xl px-5 pb-5', isCreated ? 'pt-3' : 'pt-5')}>
         {/* Header */}
-        <div className="mb-5 flex items-center justify-center gap-2">
+        <div className={cn('flex items-center justify-center gap-2', isCreated ? 'mb-3' : 'mb-5')}>
           <AppIcon name="wallet" className="h-5 w-5 text-icon" />
           <h1 className="text-xl font-semibold text-heading">{t('page.title')}</h1>
           {isCreated && (
@@ -587,16 +587,29 @@ interface AccountPanelProps {
 }
 
 function AccountPanel({ balance, address, onSend, onReceive, t }: AccountPanelProps) {
-  return (
-    <div className="mb-6 space-y-5">
-      <BalanceHero amount={formatTonAmount(balance)} unit="GRAM">
-        <AddressChip address={address} full />
-      </BalanceHero>
+  const actionClassName = 'w-auto min-w-20 gap-1 rounded-xl px-3 py-2'
 
-      <div className="flex justify-center gap-3">
-        <ActionTile icon={<ArrowUp className="h-6 w-6" strokeWidth={2.5} />} label={t('tabs.send')} onClick={onSend} />
+  return (
+    <div className="mb-4 space-y-3">
+      <BalanceCard
+        amount={formatTonAmount(balance)}
+        address={address}
+        copyLabel={t('receive.copyAria')}
+        copiedLabel={t('receive.copied')}
+        receiveLabel={t('tabs.receive')}
+        onReceive={onReceive}
+      />
+
+      <div className="mx-auto grid w-fit grid-cols-2 gap-2">
         <ActionTile
-          icon={<ArrowDown className="h-6 w-6" strokeWidth={2.5} />}
+          className={actionClassName}
+          icon={<ArrowUp className="size-5" strokeWidth={2.5} />}
+          label={t('tabs.send')}
+          onClick={onSend}
+        />
+        <ActionTile
+          className={actionClassName}
+          icon={<ArrowDown className="size-5" strokeWidth={2.5} />}
           label={t('tabs.receive')}
           onClick={onReceive}
         />

@@ -100,8 +100,37 @@ describe('wallet transaction navigation', () => {
   afterEach(() => {
     act(() => root.unmount())
     container.remove()
+    vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
+
+  it.each(['page', 'sidebar'])(
+    'copies the full address and opens Receive from the %s balance card',
+    async (surface) => {
+      const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
+      if (surface === 'page') {
+        const { WalletPage } = await import('../WalletPage')
+        await act(async () => root.render(<WalletPage />))
+      } else {
+        const { WalletSidebar } = await import('../WalletSidebar')
+        await act(async () => root.render(<WalletSidebar onClose={vi.fn()} />))
+      }
+
+      const address = container.querySelector<HTMLButtonElement>('button[aria-label="receive.copyAria"]')
+      const qr = container.querySelector<HTMLButtonElement>('button[aria-label="tabs.receive"]')
+      if (!address || !qr) throw new Error('Expected balance card actions')
+      expect(container.textContent).toContain('5 GRAM')
+
+      await act(async () => address.click())
+      expect(writeText).toHaveBeenCalledWith(walletMock.state.address)
+      expect(address.textContent).toContain('receive.copied')
+
+      await act(async () => qr.click())
+      expect(container.textContent).toContain('receive.addressLabel')
+      expect(container.textContent).toContain(walletMock.state.address)
+      expect(container.querySelector('canvas[width="200"][height="200"]')).not.toBeNull()
+    }
+  )
 
   it('drills into transaction details inside the sidebar and returns to its overview', async () => {
     const { WalletSidebar } = await import('../WalletSidebar')
