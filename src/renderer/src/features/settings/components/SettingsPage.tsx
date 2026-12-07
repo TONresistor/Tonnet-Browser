@@ -15,6 +15,7 @@ import { historyClient } from '@/features/history/client'
 import { settingsClient } from '@/features/settings/client'
 import { useTranslation } from 'react-i18next'
 import { useConfirmAction } from '@/hooks/useConfirmAction'
+import { normalizeHomepage } from '@/lib/url-utils'
 
 const log = createLogger('settings')
 import { SettingsLayout } from '@/features/settings/components/SettingsLayout'
@@ -64,6 +65,7 @@ export function SettingsPage() {
   // Stores
   const {
     draft,
+    saved,
     isLoaded,
     hasChanges: prefsHasChanges,
     isSaving,
@@ -133,6 +135,10 @@ export function SettingsPage() {
   }
 
   const handleSave = async () => {
+    if (draft.homepage !== saved.homepage && normalizeHomepage(draft.homepage) === null) {
+      setActiveSection('general')
+      return
+    }
     try {
       await save()
       if (walletSectionRef.current?.hasChanges) {

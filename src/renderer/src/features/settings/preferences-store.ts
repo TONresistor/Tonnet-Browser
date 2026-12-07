@@ -9,6 +9,7 @@ import type { ThemeType } from '@shared/defaults'
 import type { AppSettings } from '@shared/types'
 import type { SettingsPatch } from '@shared/ipc-contract/settings'
 import { createLogger } from '@/logger'
+import { normalizeHomepage } from '@/lib/url-utils'
 import { settingsClient } from '@/features/settings/client'
 
 const log = createLogger('preferences')
@@ -253,6 +254,8 @@ export const usePreferencesStore = create<PreferencesState>()((set, get) => ({
 
   save: async () => {
     const { draft, saved } = get()
+    const homepage = draft.homepage === saved.homepage ? saved.homepage : normalizeHomepage(draft.homepage)
+    if (homepage === null) throw new Error('Invalid homepage address')
     const submittedDraft = { ...draft }
     set({ isSaving: true })
 
@@ -264,7 +267,8 @@ export const usePreferencesStore = create<PreferencesState>()((set, get) => ({
         if (!categoryUpdates[category]) {
           categoryUpdates[category] = {}
         }
-        categoryUpdates[category][field] = toMain ? toMain(draft[key]) : draft[key]
+        const value = key === 'homepage' ? homepage : draft[key]
+        categoryUpdates[category][field] = toMain ? toMain(value) : value
       }
     }
 

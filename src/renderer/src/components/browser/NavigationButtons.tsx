@@ -15,7 +15,7 @@ export function NavigationButtons() {
   const canGoBack = useBrowserStore((s) => s.canGoBack)
   const canGoForward = useBrowserStore((s) => s.canGoForward)
   const isLoading = useBrowserStore((s) => s.isLoading)
-  const navigateActiveTab = useTabsStore((s) => s.navigateActiveTab)
+  const goHome = useTabsStore((s) => s.goHome)
   const goBack = useTabsStore((s) => s.goBack)
   const goForward = useTabsStore((s) => s.goForward)
 
@@ -33,10 +33,6 @@ export function NavigationButtons() {
     } else {
       browserClient.reload()
     }
-  }
-
-  const handleHome = () => {
-    navigateActiveTab('ton://start')
   }
 
   return (
@@ -82,7 +78,7 @@ export function NavigationButtons() {
       <Button
         variant="ghost"
         size="icon"
-        onClick={handleHome}
+        onClick={goHome}
         className="h-7 w-7 rounded-full text-icon hover:text-icon"
         title={t('navigation.home')}
         aria-label={t('navigation.goHomeAria')}

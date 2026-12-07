@@ -46,6 +46,7 @@ interface TabsState {
   navigateActiveTab: (url: string) => Promise<void>
   openOrSwitchToTab: (url: string) => Promise<void>
   ensureDefaultTab: () => Promise<void>
+  goHome: () => Promise<void>
   goBack: () => Promise<void>
   goForward: () => Promise<void>
   duplicateTab: (id: string) => Promise<void>
@@ -337,6 +338,8 @@ export const useTabsStore = create<TabsState>((set, get) => ({
       await addTab() // Uses homepage from settings
     }
   },
+
+  goHome: () => get().navigateActiveTab(getHomepage()),
 
   goBack: async () => {
     const { activeTabId, tabs } = get()
