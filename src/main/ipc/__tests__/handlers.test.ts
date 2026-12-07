@@ -5,7 +5,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { EventEmitter } from 'events'
 import { mnemonicNew } from '@ton/crypto'
-import { beginCell } from '@ton/core'
+import { Address, beginCell } from '@ton/core'
 import { WalletEngineError } from '../../../wallet-engine'
 
 const tabsMocks = vi.hoisted(() => ({
@@ -1117,12 +1117,28 @@ describe('IPC Handlers', () => {
       status: 'confirmed' as const,
     }
 
-    it('returns successful history reads with the requested limit', async () => {
-      vi.mocked(mockRegistry.walletManager.getHistory).mockResolvedValue([transaction])
+    const address = Address.parseRaw(transaction.address)
+    const displayAddress = address.toString({ bounceable: false })
+    const displayTransaction = { ...transaction, address: displayAddress }
+
+    it.each([
+      ['raw', transaction.address],
+      ['EQ', address.toString({ bounceable: true })],
+      ['UQ', displayAddress],
+    ])('formats %s addresses in history reads and view snapshots', async (_format, inputAddress) => {
+      const source = { ...transaction, address: inputAddress }
+      vi.mocked(mockRegistry.walletManager.getHistory).mockResolvedValue([source])
       const result = await mockHandlers.get(IPC_CHANNELS.WALLET_GET_HISTORY)!(createMockEvent(), 1)
-      expect(result).toEqual([transaction])
+      expect(result).toEqual([displayTransaction])
       expect(mockRegistry.walletManager.getHistory).toHaveBeenCalledWith(1)
       expect(mockRegistry.walletManager.snapshot).not.toHaveBeenCalled()
+
+      const snapshot = mockRegistry.walletManager.snapshot()
+      vi.mocked(mockRegistry.walletManager.snapshot).mockReturnValue({ ...snapshot, transactions: [source] })
+      expect(await mockHandlers.get(IPC_CHANNELS.WALLET_GET_SNAPSHOT)!(createMockEvent())).toMatchObject({
+        transactions: [displayTransaction],
+      })
+      expect(source.address).toBe(inputAddress)
     })
 
     it.each([true, false])(
@@ -1145,7 +1161,7 @@ describe('IPC Handlers', () => {
             transactions: isCreated ? [transaction, { ...transaction, id: 'second' }] : [],
           })
         pending.resolve()
-        expect(await loading).toEqual(isCreated ? [transaction] : [])
+        expect(await loading).toEqual(isCreated ? [displayTransaction] : [])
         expect(mockRegistry.walletManager.snapshot).toHaveBeenCalledOnce()
       }
     )

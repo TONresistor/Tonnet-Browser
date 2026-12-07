@@ -3,6 +3,7 @@
  */
 
 import type { DnsResolveResult, WalletState, WalletTransaction } from '../../../shared/types'
+import { Address } from '@ton/core'
 import { app, systemPreferences } from 'electron'
 import { toError, log } from './shared'
 import { emitContractToRenderer } from '../../events/renderer-events'
@@ -59,6 +60,15 @@ import {
 import { deriveWalletAccount, discoverWalletAccounts } from '../../wallet/wallet-versions'
 import { WalletDecryptionError, WalletEngineError } from '../../../wallet-engine'
 
+function formatHistoryTransaction(transaction: WalletTransaction): WalletTransaction {
+  try {
+    const address = Address.parse(transaction.address).toString({ bounceable: false })
+    return address === transaction.address ? transaction : { ...transaction, address }
+  } catch {
+    return transaction
+  }
+}
+
 export function registerWalletHandlers(registry: ServiceRegistry): void {
   const { walletManager, tonBridgeProviders, paymentInterceptor, overlayManager, tonConnectService } = registry
   const clearAccountScopedState = async (): Promise<void> => {
@@ -69,7 +79,10 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
       }
     }
   }
-  const getViewSnapshot = () => walletGetSnapshotContract.output.parse(walletManager.snapshot())
+  const getViewSnapshot = () => {
+    const snapshot = walletGetSnapshotContract.output.parse(walletManager.snapshot())
+    return { ...snapshot, transactions: snapshot.transactions.map(formatHistoryTransaction) }
+  }
 
   ownIpcEmitterListener(walletManager, 'balance-updated', (balance: string) => {
     emitContractToRenderer(walletBalanceUpdatedContract, balance)
@@ -84,7 +97,7 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
   })
 
   ownIpcEmitterListener(walletManager, 'new-transaction', (tx: WalletTransaction) => {
-    emitContractToRenderer(walletNewTransactionContract, tx)
+    emitContractToRenderer(walletNewTransactionContract, formatHistoryTransaction(tx))
   })
 
   secureContractHandle(walletCreateContract, async ({ password }) => {
@@ -245,7 +258,8 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
   secureContractHandle(walletGetHistoryContract, async (limit?: number) => {
     const safeLimit = typeof limit === 'number' && limit > 0 ? limit : WALLET_HISTORY_DEFAULT_LIMIT
     try {
-      return await walletManager.getHistory(safeLimit)
+      const history = await walletManager.getHistory(safeLimit)
+      return history.map(formatHistoryTransaction)
     } catch (error) {
       if (error instanceof WalletEngineError && error.code === 'SUPERSEDED')
         return getViewSnapshot().transactions.slice(0, safeLimit)
