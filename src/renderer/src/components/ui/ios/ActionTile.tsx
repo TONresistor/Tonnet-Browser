@@ -1,7 +1,7 @@
 import { cn } from '@/lib/utils'
-import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import type { ComponentPropsWithRef, ReactNode } from 'react'
 
-interface ActionTileProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+interface ActionTileProps extends ComponentPropsWithRef<'button'> {
   icon: ReactNode
   label: string
 }

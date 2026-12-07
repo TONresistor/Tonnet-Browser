@@ -16,7 +16,9 @@ export function useWalletContentView(transactions: WalletTransaction[], availabl
 
   const showOverview = useCallback(() => setView({ kind: 'overview' }), [])
   const showSend = useCallback(() => setView({ kind: 'send' }), [])
-  const showReceive = useCallback(() => setView({ kind: 'receive' }), [])
+  const toggleReceive = useCallback(() => {
+    setView((current) => ({ kind: current.kind === 'receive' ? 'overview' : 'receive' }))
+  }, [])
   const showTransaction = useCallback(
     (transaction: WalletTransaction) => setView({ kind: 'transaction', transactionId: transaction.id }),
     []
@@ -27,5 +29,5 @@ export function useWalletContentView(transactions: WalletTransaction[], availabl
     if ((!available || transactionMissing) && view.kind !== 'overview') showOverview()
   }, [available, selectedTransaction, showOverview, transactionId, view.kind])
 
-  return { view, selectedTransaction, showOverview, showSend, showReceive, showTransaction }
+  return { view, selectedTransaction, showOverview, showSend, toggleReceive, showTransaction }
 }

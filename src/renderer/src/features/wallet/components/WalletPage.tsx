@@ -16,7 +16,7 @@ import { useWalletStore } from '@/features/wallet/store'
 import { formatTonAmount } from '@/lib/ton-utils'
 import { cn } from '@/lib/utils'
 import { SendForm } from '@/features/wallet/components/SendForm'
-import { ReceivePanel } from '@/features/wallet/components/ReceivePanel'
+import { WalletReceiveTransition } from '@/features/wallet/components/ReceivePanel'
 import { TransactionList } from '@/features/wallet/components/TransactionList'
 import { TransactionDetailView } from '@/features/wallet/components/TransactionDetailView'
 import { useWalletContentView } from '@/features/wallet/components/wallet-view-state'
@@ -123,7 +123,7 @@ export function WalletPage() {
   const [manualRecovery, setManualRecovery] = useState(false)
   const mnemonicTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingBackupPasswordRef = useRef<string | undefined>(undefined)
-  const { view, selectedTransaction, showOverview, showSend, showReceive, showTransaction } = useWalletContentView(
+  const { view, selectedTransaction, showOverview, showSend, toggleReceive, showTransaction } = useWalletContentView(
     transactions,
     isCreated && !isLocked && !needsPasswordSetup && backupVerified
   )
@@ -455,7 +455,7 @@ export function WalletPage() {
     )
   }
 
-  if (view.kind !== 'overview' && (view.kind !== 'transaction' || selectedTransaction)) {
+  if (view.kind === 'send' || (view.kind === 'transaction' && selectedTransaction)) {
     return (
       <div className="h-full bg-background-secondary overflow-auto" style={{ fontFamily: 'Inter, sans-serif' }}>
         <div className="p-5 max-w-md mx-auto">
@@ -470,7 +470,6 @@ export function WalletPage() {
             </button>
           </div>
           {view.kind === 'send' && <SendForm onSend={send} isSending={isSending} error={error} balance={balance} />}
-          {view.kind === 'receive' && <ReceivePanel address={address} />}
           {view.kind === 'transaction' && selectedTransaction && (
             <TransactionDetailView transaction={selectedTransaction} selfAddress={address} onBack={showOverview} />
           )}
@@ -561,7 +560,14 @@ export function WalletPage() {
               </div>
             )}
 
-            <AccountPanel balance={balance} address={address} onSend={showSend} onReceive={showReceive} t={t} />
+            <AccountPanel
+              balance={balance}
+              address={address}
+              receiving={view.kind === 'receive'}
+              onSend={showSend}
+              onReceive={toggleReceive}
+              t={t}
+            />
 
             <WalletReserveKeys key={address} passwordProtected={passwordProtected} transactions={transactions} />
             <InsetGroup title={t('overview.recent')} bodyClassName="py-1">
@@ -581,23 +587,34 @@ export default memo(WalletPage)
 interface AccountPanelProps {
   balance: string
   address: string
+  receiving: boolean
   onSend: () => void
   onReceive: () => void
   t: ReturnType<typeof useTranslation>['t']
 }
 
-function AccountPanel({ balance, address, onSend, onReceive, t }: AccountPanelProps) {
+function AccountPanel({ balance, address, receiving, onSend, onReceive, t }: AccountPanelProps) {
   const actionClassName = 'w-auto min-w-20 gap-1 rounded-xl px-3 py-2'
+  const receiveAction = useRef<HTMLButtonElement>(null)
 
   return (
     <div className="mb-4 space-y-3">
-      <BalanceCard
-        amount={formatTonAmount(balance)}
+      <WalletReceiveTransition
         address={address}
-        copyLabel={t('receive.copyAria')}
-        copiedLabel={t('receive.copied')}
-        receiveLabel={t('tabs.receive')}
-        onReceive={onReceive}
+        receiving={receiving}
+        card={
+          <BalanceCard
+            amount={formatTonAmount(balance)}
+            address={address}
+            copyLabel={t('receive.copyAria')}
+            copiedLabel={t('receive.copied')}
+            receiveLabel={t('tabs.receive')}
+            onReceive={() => {
+              receiveAction.current?.focus({ preventScroll: true })
+              onReceive()
+            }}
+          />
+        }
       />
 
       <div className="mx-auto grid w-fit grid-cols-2 gap-2">
@@ -608,9 +625,11 @@ function AccountPanel({ balance, address, onSend, onReceive, t }: AccountPanelPr
           onClick={onSend}
         />
         <ActionTile
+          ref={receiveAction}
           className={actionClassName}
           icon={<ArrowDown className="size-5" strokeWidth={2.5} />}
           label={t('tabs.receive')}
+          aria-expanded={receiving}
           onClick={onReceive}
         />
       </div>
