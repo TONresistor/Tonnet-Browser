@@ -14,6 +14,7 @@ export const walletClient = {
   importWallet: (mnemonic: string[], password: string, walletVersion: 'v3R1' | 'v3R2' | 'v4R2' | 'v5R1') =>
     window.electron.wallet.importWallet(mnemonic, password, walletVersion),
   exportMnemonic: (password?: string) => window.electron.wallet.exportMnemonic(password),
+  publishReserveKeys: (password?: string) => window.electron.wallet.publishReserveKeys(password),
   deleteWallet: (password: string) => window.electron.wallet.deleteWallet(password),
   forgetWallet: () => window.electron.wallet.forgetWallet(),
   unlock: (password: string) => window.electron.wallet.unlock(password),

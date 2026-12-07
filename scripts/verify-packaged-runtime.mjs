@@ -9,7 +9,8 @@ import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const visible = process.argv.includes('--visible') && !process.env.CI
-const positional = process.argv.slice(2).filter((value) => value !== '--visible')
+const pqcOnly = process.argv.includes('--pqc-only')
+const positional = process.argv.slice(2).filter((value) => value !== '--visible' && value !== '--pqc-only')
 const platform = positional[0] ?? { darwin: 'mac', win32: 'win', linux: 'linux' }[process.platform]
 const arch = positional[1] ?? process.arch
 const host = { mac: 'darwin', win: 'win32', linux: 'linux' }[platform]
@@ -178,7 +179,7 @@ try {
       { mode: 0o600 }
     )
     await new Promise((resolveClose) => udp.close(resolveClose))
-    for (const phase of ['live']) {
+    for (const phase of pqcOnly ? ['pqc'] : ['pqc', 'live']) {
       const report = join(profile, `${phase}.json`)
       await run(
         executable,
@@ -208,7 +209,9 @@ try {
       if (!visible) for (const check of result.checks) console.log(`  PASS ${phase}: ${check}`)
     }
     artifactResult.ok = true
-    console.log(`PASS ${basename(artifact)}: real TON connection, manifesto.ton navigation and clean disconnect`)
+    console.log(
+      `PASS ${basename(artifact)}: ${pqcOnly ? 'post-quantum reserve keys' : 'post-quantum reserve keys and live TON navigation'}`
+    )
   }
   summary.ok = true
 } finally {

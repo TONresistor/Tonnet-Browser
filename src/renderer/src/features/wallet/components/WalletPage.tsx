@@ -37,6 +37,7 @@ import { WalletBackupPhraseScreen } from './WalletBackupPhraseScreen'
 import { WalletForgotPasswordScreen } from './WalletForgotPasswordScreen'
 import { SecureLockIcon } from '@/components/ui/SecureLockIcon'
 import { WalletSystemStorageGate } from './WalletSystemStorageGate'
+import { WalletReserveKeys } from './WalletReserveKeys'
 import { useNavigateActiveBrowserTab } from '@/features/browser/navigation'
 
 type BackupFlowStep = 'idle' | 'phrase' | 'challenge'
@@ -562,6 +563,7 @@ export function WalletPage() {
 
             <AccountPanel balance={balance} address={address} onSend={showSend} onReceive={showReceive} t={t} />
 
+            <WalletReserveKeys key={address} passwordProtected={passwordProtected} transactions={transactions} />
             <InsetGroup title={t('overview.recent')} bodyClassName="py-1">
               <TransactionList transactions={transactions} onSelect={showTransaction} />
             </InsetGroup>

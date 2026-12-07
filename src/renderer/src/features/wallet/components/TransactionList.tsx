@@ -83,7 +83,7 @@ export const TransactionList = memo(function TransactionList({
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-2">
                 <span className="truncate text-[15px] font-medium text-foreground">
-                  {t(`history.types.${tx.type}`)}
+                  {tx.reserveKeyRegistration ? t('reserveKeys.activity') : t(`history.types.${tx.type}`)}
                 </span>
                 <span className={cn('shrink-0 text-[15px] font-semibold tabular-nums', amountColor)}>
                   {amountPrefix}

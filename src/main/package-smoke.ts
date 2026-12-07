@@ -3,11 +3,12 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, realpathSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { checkReserveKeyRuntime } from '../wallet-engine'
 import type { ServiceRegistry } from './services'
 
 interface PackageSmoke {
   profile: string
-  phase: 'live'
+  phase: 'live' | 'pqc'
   report: string
   url: string
   visible: boolean
@@ -28,7 +29,7 @@ export function preparePackageSmoke(): PackageSmoke | null {
   assert(existsSync(join(profile, '.tonnet-package-smoke')), 'Disposable profile marker missing')
   assert.equal(realpathSync(profile), resolve(profile), 'Profile must not be a symlink')
   const phase = argument('-phase')
-  assert(phase === 'live', 'Invalid package smoke phase')
+  assert(phase === 'live' || phase === 'pqc', 'Invalid package smoke phase')
   const report = argument('-report')
   assert(report && isAbsolute(report) && dirname(report) === profile, 'Report must be inside the disposable profile')
   assert.equal(argument('-version'), app.getVersion(), 'Packaged version does not match the expected release')
@@ -58,6 +59,15 @@ async function until(check: () => Promise<boolean> | boolean, label: string): Pr
   }
 }
 
+async function checkPackagedReserveKeys(window: BrowserWindow, pass: (message: string) => void): Promise<void> {
+  const ipc = await window.webContents.executeJavaScript(`window.electron.wallet.publishReserveKeys()
+    .then(() => null, (error) => error.message)`)
+  assert.match(ipc, /Wallet is not initialized/)
+  pass('reserve key IPC is available and requires a wallet')
+
+  await checkReserveKeyRuntime(pass)
+}
+
 /** Step 1: real connection from the landing screen, then a real TON site. */
 export async function runPackageSmoke(
   config: PackageSmoke,
@@ -67,7 +77,7 @@ export async function runPackageSmoke(
   const checks: string[] = []
   const pass = (message: string): void => {
     checks.push(message)
-    process.stdout.write(`PASS live: ${message}\n`)
+    process.stdout.write(`PASS ${config.phase}: ${message}\n`)
   }
   if (!config.visible)
     window.on('show', () => {
@@ -86,6 +96,21 @@ export async function runPackageSmoke(
     window.focus()
   }
   pass('packaged browser started with a disposable profile')
+  if (config.phase === 'pqc') {
+    await checkPackagedReserveKeys(window, pass)
+    await writeFile(
+      config.report,
+      JSON.stringify({
+        ok: true,
+        packaged: app.isPackaged,
+        version: app.getVersion(),
+        phase: config.phase,
+        checks,
+      })
+    )
+    app.quit()
+    return
+  }
   if (config.visible) await new Promise((resolvePause) => setTimeout(resolvePause, 2000))
   await until(
     () =>

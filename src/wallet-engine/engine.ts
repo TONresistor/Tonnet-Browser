@@ -41,6 +41,9 @@ import { buildWalletState } from './wallet-state'
 import { WalletIdentityTracker, type WalletIdentitySnapshot } from './wallet-identity'
 import { WalletRuntimeState } from './wallet-runtime-state'
 import { wipeKeypair, wipePublicKey } from './key-memory'
+import { deriveReserveKeyBinding, RESERVE_KEY_AMOUNT } from './reserve-keys'
+
+const RESERVE_KEY_CONTEXT = 'reserve-keys'
 
 export interface WalletEngineOptions {
   logger?: WalletLogger
@@ -811,7 +814,7 @@ export class WalletEngine extends EventEmitter {
         this.publishSnapshot()
         this.emit('balance-updated', balance)
       },
-      convertTransaction: (transaction) => this.queryService.convertRawTransaction(transaction),
+      convertTransaction: (transaction) => this.queryService.convertRawTransaction(transaction, address),
       transactionReceived: (transaction) => {
         void this.options.history
           .reconcile([transaction], isCurrent)
@@ -1002,6 +1005,61 @@ export class WalletEngine extends EventEmitter {
   sendTransfer(intent: TransferIntent, authorize?: TransferAuthorization) {
     return this.transfers.sendTransfer(intent, authorize)
   }
+  async publishReserveKeys(
+    password: string | undefined,
+    authorize: (review: {
+      address: string
+      amount: string
+      estimatedFee: string
+      mlHash: string
+      slhHash: string
+    }) => Promise<boolean>
+  ): Promise<WalletTransaction> {
+    this.assertSigningReady()
+    const session = this.sessionRevision
+    const address = this.walletContract!.address
+    const known = this.snapshot().transactions.find(
+      (transaction) => transaction.reserveKeyRegistration && transaction.status === 'confirmed'
+    )
+    if (known) return known
+    const existing = this.journal
+      .list()
+      .filter((operation) => operation.context === RESERVE_KEY_CONTEXT)
+      .map((operation) => this.operationTransaction(operation))
+      .find((transaction) => transaction.status !== 'failed')
+    if (existing) return existing
+    const mnemonic = await this.keyStorage.getMnemonic(password)
+    if (!mnemonic) throw new WalletEngineError('MNEMONIC_UNAVAILABLE', 'This wallet has no TON recovery phrase')
+    let derived: Awaited<ReturnType<typeof deriveReserveKeyBinding>>
+    try {
+      this.assertWalletSession(session)
+      derived = await deriveReserveKeyBinding(mnemonic.mnemonic, address)
+    } finally {
+      mnemonic.mnemonic.fill('')
+    }
+    this.assertWalletSession(session)
+    const destination = address.toString({ bounceable: false })
+    const operation = await this.transfers.sendTransfer(
+      {
+        operationId: randomUUID(),
+        context: RESERVE_KEY_CONTEXT,
+        messages: [
+          { address: destination, amount: RESERVE_KEY_AMOUNT, payload: derived.body.toBoc().toString('base64') },
+        ],
+      },
+      (review) =>
+        authorize({
+          address: destination,
+          amount: RESERVE_KEY_AMOUNT,
+          estimatedFee: review.estimatedFee,
+          mlHash: derived.mlHash,
+          slhHash: derived.slhHash,
+        }),
+      false
+    )
+    this.assertWalletSession(session)
+    return this.operationTransaction(operation)
+  }
   signForRelay(intent: TransferIntent, authorize?: TransferAuthorization) {
     return this.transfers.signForRelay(intent, authorize)
   }
@@ -1148,6 +1206,7 @@ export class WalletEngine extends EventEmitter {
       operationId: op.id,
       operationState: op.phase,
       execution: op.execution,
+      ...(op.context === RESERVE_KEY_CONTEXT && { reserveKeyRegistration: true }),
     }
   }
   async waitForOperation(id: string, timeoutMs = 120_000): Promise<WalletOperation | undefined> {

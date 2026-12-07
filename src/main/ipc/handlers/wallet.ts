@@ -26,6 +26,7 @@ import {
   walletForgetContract,
   walletExportKeyContract,
   walletExportMnemonicContract,
+  walletPublishReserveKeysContract,
   walletGetBalanceContract,
   walletGetHistoryContract,
   walletImportContract,
@@ -46,6 +47,8 @@ import {
   dnsResolveContract,
 } from '../../../shared/ipc-contract/wallet'
 import { WALLET_SYSTEM_STORAGE_RETRY_TOKEN } from '../../../shared/constants'
+import { getReserveKeyMessages } from '../../../shared/reserve-key-messages'
+import { getSetting } from '../../settings'
 import { ipcFailure, ownIpcEmitterListener, secureContractHandle, tonsiteContractHandle } from '../contract-handler'
 import {
   requestWalletDeletionApproval,
@@ -422,6 +425,36 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
       return await walletManager.exportMnemonic(password)
     } catch (error) {
       ipcFailure('MNEMONIC_UNAVAILABLE', 'Mnemonic is unavailable', false, error)
+    }
+  })
+
+  secureContractHandle(walletPublishReserveKeysContract, async (password?: string) => {
+    const { errors } = getReserveKeyMessages(getSetting('appearance').language)
+    const state = walletManager.getState()
+    if (!state.isCreated) ipcFailure('WALLET_UNAVAILABLE', errors.WALLET_UNAVAILABLE)
+    if (state.isLocked || state.needsPasswordSetup) ipcFailure('WALLET_LOCKED', errors.WALLET_LOCKED)
+    if (!state.backupVerified) ipcFailure('WALLET_BACKUP_REQUIRED', errors.WALLET_BACKUP_REQUIRED)
+    if (!tonBridgeProviders.wallet.getBridge()) ipcFailure('BRIDGE_DISCONNECTED', errors.BRIDGE_DISCONNECTED)
+    const approvalId = `wallet-reserve-keys-${crypto.randomUUID()}`
+    try {
+      return await walletManager.publishReserveKeys(
+        password,
+        async ({ address, amount, estimatedFee, mlHash, slhHash }) => {
+          const decision = await requestWalletTransferApproval(
+            overlayManager,
+            { address, amount, estimatedFee, readOnly: true, reserveKeys: { mlHash, slhHash } },
+            approvalId
+          )
+          return decision.action === 'approve'
+        }
+      )
+    } catch (error) {
+      if (error instanceof WalletDecryptionError) ipcFailure('INVALID_PASSWORD', errors.INVALID_PASSWORD)
+      if (error instanceof WalletEngineError && Object.hasOwn(errors, error.code))
+        ipcFailure(error.code, errors[error.code as keyof typeof errors], error.retryable)
+      ipcFailure('RESERVE_KEY_PUBLICATION_FAILED', errors.RESERVE_KEY_PUBLICATION_FAILED)
+    } finally {
+      overlayManager.hide(approvalId)
     }
   })
 

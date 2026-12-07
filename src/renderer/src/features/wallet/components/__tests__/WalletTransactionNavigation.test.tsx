@@ -106,6 +106,7 @@ describe('wallet transaction navigation', () => {
   it('drills into transaction details inside the sidebar and returns to its overview', async () => {
     const { WalletSidebar } = await import('../WalletSidebar')
     await act(async () => root.render(<WalletSidebar onClose={vi.fn()} />))
+    expect(container.querySelector('summary')?.textContent).toBe('reserveKeys.prepare')
 
     const transactionRow = Array.from(container.querySelectorAll('button')).find((button) =>
       button.textContent?.includes('history.types.send')
@@ -120,6 +121,7 @@ describe('wallet transaction navigation', () => {
     await act(async () => back?.click())
 
     expect(container.textContent).toContain('Open full wallet')
+    expect(container.querySelector('summary')?.textContent).toBe('reserveKeys.prepare')
     expect(container.querySelector('section[aria-label="history.types.send"]')).toBeNull()
   })
 

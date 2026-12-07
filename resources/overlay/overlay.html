@@ -338,6 +338,7 @@
       to { opacity: 1; transform: none }
     }
     .tc-card-static { animation: none; }
+    .tc-card-wide { width: 460px; }
 
     .tc-icon {
       width: 56px; height: 56px; border-radius: 16px;
@@ -400,6 +401,8 @@
       font-size: 13px; color: var(--text); margin-left: auto;
       text-align: right; word-break: break-all;
     }
+    .tc-row-stacked { flex-direction: column; align-items: stretch; gap: 4px; }
+    .tc-row-stacked .tc-row-value { margin-left: 0; text-align: left; }
     .tc-row-action {
       padding: 0; border: 0; background: transparent; color: var(--primary);
       font: inherit; font-size: 13px; font-weight: 500; cursor: pointer;

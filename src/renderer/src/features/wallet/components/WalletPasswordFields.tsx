@@ -11,6 +11,7 @@ interface WalletPasswordFieldsProps {
   disabled?: boolean
   autoFocus?: boolean
   passwordInputRef?: Ref<HTMLInputElement>
+  labels?: { password: string; showPassword: string; hidePassword: string }
 }
 
 export function WalletPasswordFields({
@@ -21,6 +22,7 @@ export function WalletPasswordFields({
   disabled,
   autoFocus,
   passwordInputRef,
+  labels,
 }: WalletPasswordFieldsProps) {
   const [visible, setVisible] = useState(false)
   return (
@@ -31,7 +33,7 @@ export function WalletPasswordFields({
           type={visible ? 'text' : 'password'}
           value={password}
           onChange={(event) => onPasswordChange(event.target.value)}
-          placeholder="Wallet password"
+          placeholder={labels?.password ?? 'Wallet password'}
           autoComplete="new-password"
           autoFocus={autoFocus}
           disabled={disabled}
@@ -43,7 +45,11 @@ export function WalletPasswordFields({
           size="icon"
           onClick={() => setVisible((current) => !current)}
           disabled={disabled}
-          aria-label={visible ? 'Hide wallet password' : 'Show wallet password'}
+          aria-label={
+            visible
+              ? (labels?.hidePassword ?? 'Hide wallet password')
+              : (labels?.showPassword ?? 'Show wallet password')
+          }
           className="absolute right-0 top-0 h-9 w-9 text-muted-foreground hover:text-foreground"
         >
           {visible ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}

@@ -7,6 +7,7 @@
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
 import { createLogger } from '@/logger'
+import { getReserveKeyMessages } from '@shared/reserve-key-messages'
 
 const log = createLogger('i18n')
 
@@ -42,7 +43,7 @@ i18n.use(initReactI18next).init({
       settings: settingsEn,
       storage: storageEn,
       pages: pagesEn,
-      wallet: walletEn,
+      wallet: { ...walletEn, reserveKeys: getReserveKeyMessages('en').wallet },
       dns: dnsEn,
     },
   },
@@ -77,7 +78,9 @@ export async function loadLanguage(lang: string): Promise<void> {
         const loader = localeLoaders[`./locales/${lang}/${ns}.json`]
         if (!loader && !OPTIONAL_NS.has(ns)) throw new Error(`Unsupported locale: ${lang}/${ns}`)
         const mod = loader ? await loader() : { default: {} }
-        i18n.addResourceBundle(lang, ns, mod.default)
+        const resource =
+          ns === 'wallet' ? { ...mod.default, reserveKeys: getReserveKeyMessages(lang).wallet } : mod.default
+        i18n.addResourceBundle(lang, ns, resource)
       })
     )
 

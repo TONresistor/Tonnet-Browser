@@ -44,6 +44,7 @@ import { WalletForgotPasswordScreen } from './WalletForgotPasswordScreen'
 import { errorMessage } from '@shared/errors'
 import { openWalletRecoverySettings } from '@/features/settings/public'
 import { WalletSystemStorageGate } from './WalletSystemStorageGate'
+import { WalletReserveKeys } from './WalletReserveKeys'
 
 interface WalletSidebarProps {
   onClose: () => void
@@ -62,6 +63,7 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
     systemStorageBlocked,
     isLocked,
     needsPasswordSetup,
+    passwordProtected,
     backupVerified,
     init,
     send,
@@ -82,6 +84,7 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
       systemStorageBlocked: s.systemStorageBlocked,
       isLocked: s.isLocked,
       needsPasswordSetup: s.needsPasswordSetup,
+      passwordProtected: s.passwordProtected,
       backupVerified: s.backupVerified,
       init: s.init,
       send: s.send,
@@ -402,6 +405,7 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
             onSend={showSend}
             onReceive={showReceive}
             transactions={transactions}
+            passwordProtected={passwordProtected}
             onSelect={showTransaction}
             t={t}
           />
@@ -453,6 +457,7 @@ interface SidebarOverviewBodyProps {
   onSend: () => void
   onReceive: () => void
   transactions: WalletTransaction[]
+  passwordProtected: boolean
   onSelect: (tx: WalletTransaction) => void
   t: ReturnType<typeof useTranslation>['t']
 }
@@ -463,6 +468,7 @@ function SidebarOverviewBody({
   onSend,
   onReceive,
   transactions,
+  passwordProtected,
   onSelect,
   t,
 }: SidebarOverviewBodyProps) {
@@ -484,6 +490,7 @@ function SidebarOverviewBody({
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto px-3 pb-3">
+        <WalletReserveKeys key={address} passwordProtected={passwordProtected} transactions={transactions} />
         <InsetGroup title={t('overview.recent')} bodyClassName="py-1">
           <TransactionList transactions={transactions} onSelect={onSelect} compact />
         </InsetGroup>

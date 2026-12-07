@@ -35,6 +35,10 @@ function contentMatch(a: WalletTransaction, b: WalletTransaction): boolean {
 }
 
 export function carryLocalMetadata(local: WalletTransaction, onChain: WalletTransaction): void {
+  const confirmedRegistration =
+    (local.reserveKeyRegistration && local.status === 'confirmed') ||
+    (onChain.reserveKeyRegistration && onChain.status === 'confirmed')
+  if (local.reserveKeyRegistration) onChain.reserveKeyRegistration = true
   if (local.operationId && local.operationState && !onChain.operationState) {
     onChain.operationId = local.operationId
     onChain.operationState = local.operationState
@@ -50,6 +54,7 @@ export function carryLocalMetadata(local: WalletTransaction, onChain: WalletTran
     onChain.commentEncrypted = true
     onChain.comment ??= local.comment
   }
+  if (confirmedRegistration) onChain.status = 'confirmed'
 }
 
 /**
