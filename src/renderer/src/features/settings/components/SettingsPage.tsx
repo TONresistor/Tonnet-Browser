@@ -35,6 +35,7 @@ import { AppearanceSection } from '@/features/settings/components/sections/Appea
 import { PrivacySection } from '@/features/settings/components/sections/PrivacySection'
 import { NameServicesSection } from '@/features/settings/components/sections/NameServicesSection'
 import { AdvancedSection } from '@/features/settings/components/sections/AdvancedSection'
+import { ExperimentalSection } from '@/features/settings/components/sections/ExperimentalSection'
 import { AboutSection } from '@/features/settings/components/sections/AboutSection'
 import { WalletSection } from '@/features/settings/components/sections/WalletSection'
 import { BridgeSection } from '@/features/settings/components/sections/BridgeSection'
@@ -122,7 +123,7 @@ export function SettingsPage() {
     content.scrollIntoView({ block: 'start' })
     if (!searchTarget.rowLabel) return
 
-    // Wallet and Bridge can render their rows after loading their settings.
+    // Some settings rows render only after their section has loaded.
     const observer = new MutationObserver(() => {
       if (revealRow()) observer.disconnect()
     })
@@ -301,6 +302,14 @@ export function SettingsPage() {
             setDraft={setDraft}
             onResetAll={handleResetAll}
             pendingReset={resetConfirm.isArmed()}
+          />
+        )
+
+      case 'experimental':
+        return (
+          <ExperimentalSection
+            draft={draft}
+            setDraft={setDraft}
             onHttp402DirtyChange={setHttp402Dirty}
             http402SectionRef={http402SectionRef}
           />

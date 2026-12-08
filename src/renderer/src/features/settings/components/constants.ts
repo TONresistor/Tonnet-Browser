@@ -2,7 +2,7 @@
  * Constantes pour les composants Settings
  */
 
-import { AtSign, Globe, HardDrive, Wrench, Info, Cable } from 'lucide-react'
+import { AtSign, Globe, HardDrive, Wrench, Info, Cable, FlaskConical } from 'lucide-react'
 import type { SectionInfo, SettingsSection } from './types'
 import { AppIcon, type AppIconName } from '@/components/ui/AppIcon'
 
@@ -94,6 +94,13 @@ export const SECTIONS: SectionInfo[] = [
     tileClass: 'bg-settings-slate text-identity-foreground',
     group: 2,
   },
+  {
+    id: 'experimental',
+    label: 'Experimental',
+    icon: FlaskConical,
+    tileClass: 'bg-settings-purple text-identity-foreground',
+    group: 2,
+  },
   // Group 3 — Info
   {
     id: 'about',
@@ -134,10 +141,8 @@ const SEARCHABLE_ROWS: Partial<Record<SettingsSection, string[]>> = {
   ],
   bridge: ['bridge.defaultPolicy', 'bridge.security.ssrfProtection', 'bridge.security.dhtWriteAccess'],
   cocoon: ['cocoon.enabled', 'cocoon.autostart'],
-  advanced: [
-    'advanced.proxyVerbosity',
-    'advanced.storageVerbosity',
-    'advanced.diagnosticLogging',
+  advanced: ['advanced.proxyVerbosity', 'advanced.storageVerbosity', 'advanced.diagnosticLogging'],
+  experimental: [
     'advanced.experimental.messenger',
     'advanced.experimental.unicodeDomains',
     'advanced.experimental.tonConnect',
@@ -179,7 +184,9 @@ export function searchSettings(query: string, translate: SettingsTranslator): Se
   return SECTIONS.flatMap((section) => {
     const sectionLabel = getSettingsSectionLabel(section, translate)
     const result = { section: section.id, sectionLabel }
-    const rows: SettingsSearchResult[] = matches(sectionLabel) ? [{ ...result, key: section.id }] : []
+    const sectionTitle = section.id === 'experimental' ? translate('advanced.experimental.title') : sectionLabel
+    const rows: SettingsSearchResult[] =
+      matches(sectionLabel) || matches(sectionTitle) ? [{ ...result, key: section.id }] : []
 
     for (const key of SEARCHABLE_ROWS[section.id] ?? []) {
       const rowLabel = translate(key)

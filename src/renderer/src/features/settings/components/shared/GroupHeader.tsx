@@ -4,12 +4,11 @@ interface GroupHeaderProps {
   title: string
   description?: string
   inset?: boolean
-  className?: string
 }
 
-export function GroupHeader({ title, description, inset, className }: GroupHeaderProps) {
+export function GroupHeader({ title, description, inset }: GroupHeaderProps) {
   return (
-    <div className={cn(inset ? 'border-b border-border py-3' : 'mb-2 px-1', className)}>
+    <div className={inset ? 'border-b border-border py-3' : 'mb-2 px-1'}>
       <h4
         className={cn(
           'font-medium',

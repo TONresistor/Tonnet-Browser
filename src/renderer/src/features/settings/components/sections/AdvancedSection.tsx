@@ -7,19 +7,14 @@ import { RotateCcw } from 'lucide-react'
 import { SectionHeader } from '../shared/SectionHeader'
 import { GroupHeader } from '../shared/GroupHeader'
 import { SettingRow } from '../shared/SettingRow'
-import { Toggle } from '../shared/Toggle'
 import { Segmented } from '@/components/ui/ios/Segmented'
 import type { SectionProps } from '../types'
 import { useTranslation } from 'react-i18next'
-import { Http402ExperimentalPanel } from './Http402ExperimentalPanel'
-import type { Http402SectionHandle } from './Http402ExperimentalPanel'
 import { settingsClient } from '@/features/settings/client'
 
 interface AdvancedSectionProps extends SectionProps {
   onResetAll: () => void
   pendingReset?: boolean
-  onHttp402DirtyChange?: (dirty: boolean) => void
-  http402SectionRef?: React.RefObject<Http402SectionHandle | null>
 }
 
 export const AdvancedSection = memo(function AdvancedSection({
@@ -27,8 +22,6 @@ export const AdvancedSection = memo(function AdvancedSection({
   setDraft,
   onResetAll,
   pendingReset,
-  onHttp402DirtyChange,
-  http402SectionRef,
 }: AdvancedSectionProps) {
   const { t } = useTranslation('settings')
   const [diagnostics, setDiagnostics] = useState<{ enabled: boolean; until: number | null }>({
@@ -134,38 +127,6 @@ export const AdvancedSection = memo(function AdvancedSection({
             </button>
           </div>
         </SettingRow>
-      </div>
-
-      <GroupHeader title={t('advanced.experimental.title')} className="mt-4" />
-      <div className="settings-group px-4">
-        <SettingRow label={t('advanced.experimental.messenger')} description={t('advanced.experimental.messengerDesc')}>
-          <Toggle
-            checked={draft.messengerAutostart}
-            onChange={(v) => setDraft('messengerAutostart', v)}
-            ariaLabel={t('advanced.experimental.messenger')}
-          />
-        </SettingRow>
-        <SettingRow
-          label={t('advanced.experimental.unicodeDomains')}
-          description={t('advanced.experimental.unicodeDomainsDesc')}
-        >
-          <Toggle
-            checked={draft.displayUnicodeDomains}
-            onChange={(v) => setDraft('displayUnicodeDomains', v)}
-            ariaLabel={t('advanced.experimental.unicodeDomains')}
-          />
-        </SettingRow>
-        <SettingRow
-          label={t('advanced.experimental.tonConnect')}
-          description={t('advanced.experimental.tonConnectDesc')}
-        >
-          <Toggle
-            checked={draft.tonConnectEnabled}
-            onChange={(v) => setDraft('tonConnectEnabled', v)}
-            ariaLabel={t('advanced.experimental.tonConnect')}
-          />
-        </SettingRow>
-        <Http402ExperimentalPanel onDirtyChange={onHttp402DirtyChange} sectionRef={http402SectionRef} />
       </div>
 
       <div className="mt-4 settings-group border-destructive/30 bg-destructive/5 px-4">

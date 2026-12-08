@@ -15,6 +15,7 @@ export type SettingsSection =
   | 'appearance'
   | 'privacy'
   | 'advanced'
+  | 'experimental'
   | 'wallet'
   | 'bridge'
   | 'cocoon'
