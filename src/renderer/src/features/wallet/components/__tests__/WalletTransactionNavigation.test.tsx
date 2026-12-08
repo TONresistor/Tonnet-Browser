@@ -4,7 +4,10 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WalletTransaction } from '@shared/types'
 
-const walletMock = vi.hoisted(() => ({ state: {} as Record<string, unknown> }))
+const walletMock = vi.hoisted(() => ({
+  state: {} as Record<string, unknown>,
+  getJettons: vi.fn(),
+}))
 
 vi.mock('zustand/react/shallow', () => ({
   useShallow: <T,>(selector: T) => selector,
@@ -20,6 +23,7 @@ vi.mock('@/features/wallet/client', () => ({
   walletClient: {
     resolveRecipient: vi.fn(),
     setSensitiveDisplay: vi.fn(),
+    getJettons: walletMock.getJettons,
   },
 }))
 
@@ -92,6 +96,7 @@ describe('wallet transaction navigation', () => {
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     walletMock.state = storeState()
+    walletMock.getJettons.mockReset()
     container = document.createElement('div')
     document.body.appendChild(container)
     root = createRoot(container)
@@ -200,8 +205,73 @@ describe('wallet transaction navigation', () => {
     )
     await act(async () => back?.click())
 
-    expect(container.textContent).toContain('overview.recent')
+    expect(container.textContent).toContain('tabs.transactions')
     expect(container.querySelector('section[aria-label="history.types.send"]')).toBeNull()
+  })
+
+  it('shows a received jetton amount in both the transaction list and details', async () => {
+    const { WalletPage } = await import('../WalletPage')
+    walletMock.state.transactions = [
+      {
+        ...transaction,
+        type: 'receive',
+        amount: '1',
+        jetton: {
+          master: `0:${'33'.repeat(32)}`,
+          sender: `0:${'44'.repeat(32)}`,
+          amount: '1000000',
+          symbol: 'USDT',
+          decimals: 6,
+        },
+      } satisfies WalletTransaction,
+    ]
+    await act(async () => root.render(<WalletPage />))
+    const row = Array.from(container.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('+1 USDT')
+    )
+    expect(row).toBeDefined()
+    await act(async () => row?.click())
+    const detail = container.querySelector('section[aria-label="history.types.receive"]')
+    expect(detail?.textContent).toContain('+1USDT')
+  })
+
+  it('loads the active wallet jettons on tab selection and keeps exact balances', async () => {
+    const { WalletPage } = await import('../WalletPage')
+    walletMock.getJettons
+      .mockResolvedValueOnce({
+        status: 'ready',
+        jettons: [
+          {
+            master: `0:${'33'.repeat(32)}`,
+            balance: '9007199254740993123456',
+            decimals: 6,
+            name: 'Tether USD',
+            symbol: 'USDT',
+          },
+        ],
+        nextOffset: 50,
+      })
+      .mockResolvedValueOnce({ status: 'ready', jettons: [], nextOffset: null })
+    await act(async () => root.render(<WalletPage />))
+    expect(walletMock.getJettons).not.toHaveBeenCalled()
+
+    const [transactionsTab, jettonsTab] = container.querySelectorAll<HTMLButtonElement>('button[role="tab"]')
+    expect(transactionsTab.getAttribute('aria-selected')).toBe('true')
+    await act(async () => jettonsTab.click())
+    expect(jettonsTab.getAttribute('aria-selected')).toBe('true')
+    expect(walletMock.getJettons).toHaveBeenCalledWith(0)
+    expect(container.textContent).toContain('9007199254740993.123456 USDT')
+
+    const more = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'jettons.more'
+    )
+    expect(more).toBeDefined()
+    await act(async () => more?.click())
+    expect(walletMock.getJettons).toHaveBeenCalledWith(50)
+    expect(container.textContent).toContain('Tether USD')
+
+    await act(async () => transactionsTab.click())
+    expect(container.textContent).toContain('history.types.send')
   })
 
   it('returns to the sidebar overview when the selected transaction disappears', async () => {
@@ -235,7 +305,7 @@ describe('wallet transaction navigation', () => {
     await act(async () => root.render(<WalletPage />))
     expect(container.querySelector('input[type="password"]')).not.toBeNull()
     expect(container.querySelector('button[aria-label="Lock wallet"]')).toBeNull()
-    expect(container.textContent).not.toContain('overview.recent')
+    expect(container.textContent).not.toContain('tabs.transactions')
   })
 
   it('removes displayed recovery words when the full wallet advances to its backup challenge', async () => {

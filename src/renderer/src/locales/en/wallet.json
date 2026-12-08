@@ -7,9 +7,19 @@
     "createWallet": "Create Wallet"
   },
   "tabs": {
+    "transactions": "Transactions",
+    "jettons": "Jettons",
     "send": "Send",
     "receive": "Receive",
     "history": "History"
+  },
+  "jettons": {
+    "loading": "Loading jettons…",
+    "disabled": "Enable the HTTP indexer in wallet settings to discover jettons.",
+    "error": "Could not load jettons. Refresh to retry.",
+    "empty": "No jettons found.",
+    "more": "Load more",
+    "baseUnits": "{{balance}} base units"
   },
   "send": {
     "recipientLabel": "Recipient Address",

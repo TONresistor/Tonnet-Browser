@@ -54,6 +54,7 @@ export interface WalletEngineOptions {
   history: WalletHistoryManager
   legacyPending?: () => Promise<Record<string, { seqno: number; validUntil: number }>>
   autoLockMinutes?: number
+  enrichHistory?: (address: string, history: WalletTransaction[]) => Promise<WalletTransaction[]>
   fallbackHistory?: (address: string, limit: number) => Promise<WalletTransaction[]>
 }
 export type WalletSnapshot = Readonly<
@@ -563,7 +564,13 @@ export class WalletEngine extends EventEmitter {
     return this.runtime.balance
   }
   async fetchOnChainHistory(limit: number = WALLET_HISTORY_DEFAULT_LIMIT): Promise<WalletTransaction[]> {
-    return this.queryService.fetchOnChainHistory(this.walletContract?.address.toString() ?? null, limit)
+    const address = this.walletContract?.address.toString()
+    const history = await this.queryService.fetchOnChainHistory(address ?? null, limit)
+    return address ? this.enrichHistory(address, history) : history
+  }
+
+  private async enrichHistory(address: string, history: WalletTransaction[]): Promise<WalletTransaction[]> {
+    return (await this.options.enrichHistory?.(address, history).catch(() => history)) ?? history
   }
 
   getTonConnectAccount(): { addressRaw: string; publicKey: string; walletStateInit: string } | null {
@@ -816,8 +823,8 @@ export class WalletEngine extends EventEmitter {
       },
       convertTransaction: (transaction) => this.queryService.convertRawTransaction(transaction, address),
       transactionReceived: (transaction) => {
-        void this.options.history
-          .reconcile([transaction], isCurrent)
+        void this.enrichHistory(address, [transaction])
+          .then((history) => this.options.history.reconcile(history, isCurrent))
           .then((history) => {
             if (isCurrent())
               this.emit(
@@ -1272,7 +1279,7 @@ export class WalletEngine extends EventEmitter {
         try {
           const history = await this.options.fallbackHistory(this.walletContract.address.toString(), limit)
           if (!isCurrent()) throw new WalletEngineError('SUPERSEDED', 'Wallet history request was superseded')
-          if (history.length) return await reconcile(history)
+          if (history.length) return await reconcile(await this.enrichHistory(identity?.addressRaw ?? '', history))
         } catch {
           /* preserve the validated local cache */
         }

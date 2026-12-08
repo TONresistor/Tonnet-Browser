@@ -7,6 +7,8 @@
     "createWallet": "Buat Dompet"
   },
   "tabs": {
+    "transactions": "Transaksi",
+    "jettons": "Jetton",
     "send": "Kirim",
     "receive": "Terima",
     "history": "Riwayat"

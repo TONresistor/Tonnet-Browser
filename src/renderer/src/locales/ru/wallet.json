@@ -7,6 +7,8 @@
     "createWallet": "Создать кошелёк"
   },
   "tabs": {
+    "transactions": "Транзакции",
+    "jettons": "Жетоны",
     "send": "Отправить",
     "receive": "Получить",
     "history": "История"

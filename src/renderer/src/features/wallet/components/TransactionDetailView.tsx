@@ -3,7 +3,7 @@ import { walletClient } from '../client'
 import { useWalletStore } from '../store'
 import { ArrowUp, ArrowDown, Globe } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { formatTonAmount } from '@/lib/ton-utils'
+import { formatJettonBalance, formatTonAmount } from '@/lib/ton-utils'
 import { InsetGroup } from '@/components/ui/ios/InsetGroup'
 import { AddressChip } from '@/components/ui/ios/AddressChip'
 import { useTranslation } from 'react-i18next'
@@ -80,7 +80,8 @@ export function TransactionDetailView({
   const Icon = isX402 ? Globe : isReceive ? ArrowDown : ArrowUp
   const amountColor = isReceive ? 'text-success' : 'text-foreground'
   const amountPrefix = isReceive ? '+' : '-'
-  const from = isReceive ? transaction.address : selfAddress
+  const jetton = transaction.jetton
+  const from = isReceive ? (jetton?.sender ?? transaction.address) : selfAddress
   const to = isReceive ? selfAddress : transaction.address
 
   return (
@@ -110,10 +111,18 @@ export function TransactionDetailView({
           )}
         >
           {amountPrefix}
-          {formatTonAmount(transaction.amount)}
-          <span className={cn('ml-1.5 font-semibold text-muted-foreground', compact ? 'text-base' : 'text-xl')}>
-            GRAM
-          </span>
+          {jetton && jetton.decimals === undefined ? (
+            t('jettons.baseUnits', { balance: jetton.amount })
+          ) : (
+            <>
+              {jetton && jetton.decimals !== undefined
+                ? formatJettonBalance(jetton.amount, jetton.decimals)
+                : formatTonAmount(transaction.amount)}
+              <span className={cn('ml-1.5 font-semibold text-muted-foreground', compact ? 'text-base' : 'text-xl')}>
+                {jetton ? (jetton.symbol ?? t('tabs.jettons')) : 'GRAM'}
+              </span>
+            </>
+          )}
         </p>
       </div>
 

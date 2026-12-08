@@ -23,6 +23,7 @@ import type {
   walletPublishReserveKeysContract,
   walletGetBalanceContract,
   walletGetHistoryContract,
+  walletGetJettonsContract,
   walletGetStateContract,
   walletGetSnapshotContract,
   walletDecryptCommentContract,
@@ -350,6 +351,8 @@ const electronAPI = {
       invokeChannel<typeof walletResolveRecipientContract>(IPC_CHANNELS.WALLET_RESOLVE_RECIPIENT, input),
     getHistory: (limit?: number) =>
       invokeChannel<typeof walletGetHistoryContract>(IPC_CHANNELS.WALLET_GET_HISTORY, limit),
+    getJettons: (offset: number) =>
+      invokeChannel<typeof walletGetJettonsContract>(IPC_CHANNELS.WALLET_GET_JETTONS, offset),
     clearHistory: () => invokeChannel<typeof walletClearHistoryContract>(IPC_CHANNELS.WALLET_CLEAR_HISTORY),
     exportKey: () => invokeChannel<typeof walletExportKeyContract>(IPC_CHANNELS.WALLET_EXPORT_KEY),
     approvePayment: (paymentId: string) =>

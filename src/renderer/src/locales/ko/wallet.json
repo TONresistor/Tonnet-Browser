@@ -7,6 +7,8 @@
     "createWallet": "지갑 만들기"
   },
   "tabs": {
+    "transactions": "거래 내역",
+    "jettons": "제톤",
     "send": "보내기",
     "receive": "받기",
     "history": "내역"

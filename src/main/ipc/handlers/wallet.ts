@@ -30,6 +30,7 @@ import {
   walletPublishReserveKeysContract,
   walletGetBalanceContract,
   walletGetHistoryContract,
+  walletGetJettonsContract,
   walletImportContract,
   walletDiscoverAccountsContract,
   walletPayForXhrContract,
@@ -50,6 +51,8 @@ import {
 import { WALLET_SYSTEM_STORAGE_RETRY_TOKEN } from '../../../shared/constants'
 import { getReserveKeyMessages } from '../../../shared/reserve-key-messages'
 import { getSetting } from '../../settings'
+import { TonConnectManifestLoader } from '../../tonconnect/manifest-loader'
+
 import { ipcFailure, ownIpcEmitterListener, secureContractHandle, tonsiteContractHandle } from '../contract-handler'
 import {
   requestWalletDeletionApproval,
@@ -60,6 +63,16 @@ import {
 import { deriveWalletAccount, discoverWalletAccounts } from '../../wallet/wallet-versions'
 import { WalletDecryptionError, WalletEngineError } from '../../../wallet-engine'
 
+const jettonIconLoader = new TonConnectManifestLoader()
+const jettonIconSession = {
+  fetch: (url: string, { signal }: { signal: AbortSignal }) =>
+    fetch(url, { redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(3_000)]) }),
+}
+
+function loadJettonLogo(url?: string): Promise<string | null> {
+  if (!url || URL.parse(url)?.origin !== 'https://proxy.toncenter.com') return Promise.resolve(null)
+  return jettonIconLoader.loadIcon(jettonIconSession, url)
+}
 function formatHistoryTransaction(transaction: WalletTransaction): WalletTransaction {
   try {
     const address = Address.parse(transaction.address).toString({ bounceable: false })
@@ -265,6 +278,32 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
         return getViewSnapshot().transactions.slice(0, safeLimit)
       ipcFailure('WALLET_HISTORY_FAILED', 'Unable to load wallet history', false, error)
     }
+  })
+
+  secureContractHandle(walletGetJettonsContract, async (offset) => {
+    const { tonIndexerClient } = registry
+    const state = walletManager.getState()
+    if (!state.addressRaw) ipcFailure('WALLET_UNAVAILABLE', 'Wallet is not initialized')
+    if (state.isLocked) ipcFailure('WALLET_LOCKED', 'Unlock the wallet before loading jettons')
+    if (!tonIndexerClient.isEnabled()) return { status: 'disabled' as const }
+
+    const session = walletManager.getSessionRevision()
+    const result = await tonIndexerClient.getJettonWallets(state.addressRaw, offset, 50).catch((error) => {
+      ipcFailure('WALLET_JETTONS_FAILED', 'Unable to load jettons', false, error)
+    })
+    const assertCurrent = () => {
+      if (walletManager.getSessionRevision() !== session)
+        ipcFailure('IDENTITY_CHANGED', 'Wallet session changed while loading jettons')
+    }
+    assertCurrent()
+    const jettons = await Promise.all(
+      result.jettons.map(async ({ logoUrl, ...jetton }) => ({
+        ...jetton,
+        logo: (await loadJettonLogo(logoUrl)) ?? undefined,
+      }))
+    )
+    assertCurrent()
+    return { status: 'ready' as const, jettons, nextOffset: result.nextOffset }
   })
 
   secureContractHandle(walletClearHistoryContract, async () => {

@@ -33,6 +33,7 @@ export const walletClient = {
   retryOperation: (id: string) => window.electron.wallet.retryOperation(id),
   resolveRecipient: (recipient: string) => window.electron.wallet.resolveRecipient(recipient),
   getHistory: (limit?: number) => window.electron.wallet.getHistory(limit),
+  getJettons: (offset: number) => window.electron.wallet.getJettons(offset),
   clearHistory: () => window.electron.wallet.clearHistory(),
   approvePayment: (paymentId: string) => window.electron.wallet.approvePayment(paymentId),
   rejectPayment: (paymentId: string) => window.electron.wallet.rejectPayment(paymentId),

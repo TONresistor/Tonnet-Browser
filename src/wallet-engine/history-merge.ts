@@ -39,6 +39,7 @@ export function carryLocalMetadata(local: WalletTransaction, onChain: WalletTran
     (local.reserveKeyRegistration && local.status === 'confirmed') ||
     (onChain.reserveKeyRegistration && onChain.status === 'confirmed')
   if (local.reserveKeyRegistration) onChain.reserveKeyRegistration = true
+  if (local.hash && local.hash === onChain.hash) onChain.jetton ??= local.jetton
   if (local.operationId && local.operationState && !onChain.operationState) {
     onChain.operationId = local.operationId
     onChain.operationState = local.operationState

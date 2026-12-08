@@ -11,6 +11,7 @@ export const WALLET_CONTRACT_CHANNELS = {
   retryOperation: 'wallet:retry-operation',
   resolveRecipient: 'wallet:resolve-recipient',
   getHistory: 'wallet:get-history',
+  getJettons: 'wallet:get-jettons',
   clearHistory: 'wallet:clear-history',
   exportKey: 'wallet:export-key',
   approvePayment: 'wallet:approve-payment',

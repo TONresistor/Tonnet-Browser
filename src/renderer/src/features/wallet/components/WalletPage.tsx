@@ -17,13 +17,12 @@ import { formatTonAmount } from '@/lib/ton-utils'
 import { cn } from '@/lib/utils'
 import { SendForm } from '@/features/wallet/components/SendForm'
 import { WalletReceiveTransition } from '@/features/wallet/components/ReceivePanel'
-import { TransactionList } from '@/features/wallet/components/TransactionList'
+import { WalletOverviewTabs } from '@/features/wallet/components/TransactionList'
 import { TransactionDetailView } from '@/features/wallet/components/TransactionDetailView'
 import { useWalletContentView } from '@/features/wallet/components/wallet-view-state'
 import { ActionButton } from '@/components/ui/ios/ActionButton'
 import { ActionTile } from '@/components/ui/ios/ActionTile'
 import { BalanceCard } from '@/components/ui/ios/BalanceHero'
-import { InsetGroup } from '@/components/ui/ios/InsetGroup'
 import { UI_COPY_FEEDBACK_MS } from '@shared/constants'
 import { useTranslation } from 'react-i18next'
 import { WalletPasswordFields } from './WalletPasswordFields'
@@ -213,7 +212,9 @@ export function WalletPage() {
     init()
     loadHistory()
   }, [init, loadHistory])
+  const [jettonRefresh, setJettonRefresh] = useState(0)
   const handleRefresh = () => {
+    setJettonRefresh((value) => value + 1)
     refreshBalance()
     loadHistory()
   }
@@ -570,9 +571,12 @@ export function WalletPage() {
             />
 
             <WalletReserveKeys key={address} passwordProtected={passwordProtected} transactions={transactions} />
-            <InsetGroup title={t('overview.recent')} bodyClassName="py-1">
-              <TransactionList transactions={transactions} onSelect={showTransaction} />
-            </InsetGroup>
+            <WalletOverviewTabs
+              key={address}
+              transactions={transactions}
+              onSelect={showTransaction}
+              jettonRefresh={jettonRefresh}
+            />
           </div>
         )}
       </div>

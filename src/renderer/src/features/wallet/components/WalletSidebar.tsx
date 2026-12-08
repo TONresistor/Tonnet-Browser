@@ -23,7 +23,7 @@ import { useWalletStore } from '@/features/wallet/store'
 import { formatTonAmount } from '@/lib/ton-utils'
 import type { WalletTransaction } from '@shared/types'
 import { useOpenOrSwitchBrowserTab } from '@/features/browser/navigation'
-import { TransactionList } from '@/features/wallet/components/TransactionList'
+import { WalletOverviewTabs } from '@/features/wallet/components/TransactionList'
 import { SendForm } from '@/features/wallet/components/SendForm'
 import { WalletReceiveTransition } from '@/features/wallet/components/ReceivePanel'
 import { TransactionDetailView } from '@/features/wallet/components/TransactionDetailView'
@@ -31,7 +31,6 @@ import { useWalletContentView } from '@/features/wallet/components/wallet-view-s
 import { ActionButton } from '@/components/ui/ios/ActionButton'
 import { ActionTile } from '@/components/ui/ios/ActionTile'
 import { BalanceCard } from '@/components/ui/ios/BalanceHero'
-import { InsetGroup } from '@/components/ui/ios/InsetGroup'
 import { EmptyState } from '@/components/ui/ios/EmptyState'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
@@ -137,7 +136,9 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
     loadHistory()
   }, [init, loadHistory])
 
+  const [jettonRefresh, setJettonRefresh] = useState(0)
   const handleRefresh = useCallback(() => {
+    setJettonRefresh((value) => value + 1)
     refreshBalance()
     loadHistory()
   }, [refreshBalance, loadHistory])
@@ -406,6 +407,7 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
             transactions={transactions}
             passwordProtected={passwordProtected}
             onSelect={showTransaction}
+            jettonRefresh={jettonRefresh}
             t={t}
           />
 
@@ -453,6 +455,7 @@ interface SidebarOverviewBodyProps {
   transactions: WalletTransaction[]
   passwordProtected: boolean
   onSelect: (tx: WalletTransaction) => void
+  jettonRefresh: number
   t: ReturnType<typeof useTranslation>['t']
 }
 
@@ -465,6 +468,7 @@ function SidebarOverviewBody({
   transactions,
   passwordProtected,
   onSelect,
+  jettonRefresh,
   t,
 }: SidebarOverviewBodyProps) {
   const receiveAction = useRef<HTMLButtonElement>(null)
@@ -506,9 +510,13 @@ function SidebarOverviewBody({
 
       <div className="min-h-0 flex-1 overflow-auto px-3 pb-3">
         <WalletReserveKeys key={address} passwordProtected={passwordProtected} transactions={transactions} />
-        <InsetGroup title={t('overview.recent')} bodyClassName="py-1">
-          <TransactionList transactions={transactions} onSelect={onSelect} compact />
-        </InsetGroup>
+        <WalletOverviewTabs
+          key={address}
+          transactions={transactions}
+          onSelect={onSelect}
+          jettonRefresh={jettonRefresh}
+          compact
+        />
       </div>
     </>
   )

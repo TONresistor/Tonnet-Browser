@@ -26,6 +26,15 @@ export const WalletTransactionSchema = z.object({
   operationId: z.string().optional(),
   operationState: z.string().optional(),
   reserveKeyRegistration: z.boolean().optional(),
+  jetton: z
+    .object({
+      master: z.string().min(1),
+      sender: z.string().min(1),
+      amount: z.string().regex(/^\d+$/),
+      symbol: z.string().optional(),
+      decimals: z.number().int().min(0).max(255).optional(),
+    })
+    .optional(),
   id: z.string().min(1),
   type: z.enum(['send', 'receive', 'x402']),
   amount: z.string().regex(/^\d+$/),
@@ -207,6 +216,30 @@ export const walletGetHistoryContract = defineRequest({
   input: z.tuple([z.number().int().min(1).max(1_000).optional()]),
   output: z.array(WalletTransactionSchema),
   errors: ['WALLET_HISTORY_FAILED'],
+})
+const WalletJettonSchema = z.object({
+  master: z.string().min(1),
+  balance: z.string().regex(/^\d+$/),
+  name: z.string().optional(),
+  logo: z.string().optional(),
+  symbol: z.string().optional(),
+  decimals: z.number().int().min(0).max(255).optional(),
+})
+export type WalletJetton = z.infer<typeof WalletJettonSchema>
+
+export const walletGetJettonsContract = defineRequest({
+  ...mainBase,
+  channel: WALLET_CONTRACT_CHANNELS.getJettons,
+  input: z.tuple([z.number().int().nonnegative().safe()]),
+  output: z.discriminatedUnion('status', [
+    z.object({ status: z.literal('disabled') }),
+    z.object({
+      status: z.literal('ready'),
+      jettons: z.array(WalletJettonSchema),
+      nextOffset: z.number().int().positive().safe().nullable(),
+    }),
+  ]),
+  errors: ['WALLET_JETTONS_FAILED', 'WALLET_LOCKED', 'WALLET_UNAVAILABLE', 'IDENTITY_CHANGED'],
 })
 export const walletClearHistoryContract = defineRequest({
   ...mainBase,
@@ -475,6 +508,7 @@ export const WALLET_REQUEST_CONTRACTS = [
   walletResolveRecipientContract,
   walletSendContract,
   walletGetHistoryContract,
+  walletGetJettonsContract,
   walletClearHistoryContract,
   walletExportKeyContract,
   walletApprovePaymentContract,

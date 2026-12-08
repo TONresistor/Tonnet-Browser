@@ -7,6 +7,8 @@
     "createWallet": "สร้างกระเป๋าเงิน"
   },
   "tabs": {
+    "transactions": "ธุรกรรม",
+    "jettons": "เจ็ตตัน",
     "send": "ส่ง",
     "receive": "รับ",
     "history": "ประวัติ"

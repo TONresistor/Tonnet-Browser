@@ -22,6 +22,15 @@ export const WalletTransactionSchema = z.object({
   operationId: z.string().optional(),
   operationState: z.string().optional(),
   reserveKeyRegistration: z.boolean().optional(),
+  jetton: z
+    .object({
+      master: z.string().min(1),
+      sender: z.string().min(1),
+      amount: z.string().regex(/^\d+$/),
+      symbol: z.string().optional(),
+      decimals: z.number().int().min(0).max(255).optional(),
+    })
+    .optional(),
   id: z.string().min(1),
   type: z.enum(['send', 'receive', 'x402']),
   amount: z.string().regex(/^\d+$/),

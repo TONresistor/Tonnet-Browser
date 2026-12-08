@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import { TonIndexerClient, TonIndexerDisabledError } from '../client'
+import { enrichReceivedJettons } from '../../wallet/indexer-client'
+import type { WalletTransaction } from '../../../shared/types'
+
+const jettonOwner = `0:${'11'.repeat(32)}`
+const jettonMaster = `0:${'22'.repeat(32)}`
 
 const transaction = {
   hash: Buffer.alloc(32, 7).toString('base64'),
@@ -22,6 +27,7 @@ describe('TonIndexerClient', () => {
     await expect(client.getTransactions({ account: 'EQAccount', limit: 10 })).rejects.toBeInstanceOf(
       TonIndexerDisabledError
     )
+    await expect(client.getJettonWallets(jettonOwner, 0, 50)).rejects.toBeInstanceOf(TonIndexerDisabledError)
     expect(fetchFn).not.toHaveBeenCalled()
   })
 
@@ -43,6 +49,89 @@ describe('TonIndexerClient', () => {
     expect(url.searchParams.get('end_lt')).toBe('41')
     expect(init?.headers).toMatchObject({ 'X-Api-Key': 'secret' })
     expect(result).toHaveLength(1)
+  })
+
+  it('lists nonzero jetton balances for the owner and preserves raw precision', async () => {
+    const fetchFn = vi.fn(async (_url: URL | string) =>
+      Response.json({
+        jetton_wallets: [
+          { owner: jettonOwner, jetton: jettonMaster, balance: '9007199254740993123456' },
+          { owner: jettonMaster, jetton: jettonOwner, balance: '100' },
+        ],
+        metadata: {
+          [jettonMaster]: {
+            token_info: [{ type: 'jetton_masters', valid: true, symbol: 'USDT', extra: { decimals: '6' } }],
+          },
+        },
+      })
+    )
+    const client = new TonIndexerClient(() => ({ enabled: true, endpoint: 'https://indexer.example/api/v3' }), {
+      fetch: fetchFn,
+    })
+
+    await expect(client.getJettonWallets(jettonOwner, 50, 2)).resolves.toEqual({
+      jettons: [{ master: jettonMaster, balance: '9007199254740993123456', symbol: 'USDT', decimals: 6 }],
+      nextOffset: 52,
+    })
+    const url = fetchFn.mock.calls[0][0] as URL
+    expect(url.pathname).toBe('/api/v3/jetton/wallets')
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      owner_address: jettonOwner,
+      exclude_zero_balance: 'true',
+      offset: '50',
+      limit: '2',
+    })
+  })
+
+  it('enriches the matching jetton notification without duplicating or changing the native fee', async () => {
+    const sender = `0:${'33'.repeat(32)}`
+    const receiverJettonWallet = `0:${'44'.repeat(32)}`
+    const hex = Buffer.from(transaction.hash, 'base64').toString('hex')
+    const notice: WalletTransaction = {
+      id: hex,
+      hash: hex,
+      address: receiverJettonWallet,
+      type: 'receive',
+      amount: '1',
+      fee: '2901',
+      status: 'confirmed',
+      timestamp: 1000,
+    }
+    const otherReceipt = { ...notice, address: sender, id: 'other' }
+    const details = {
+      asset: jettonMaster,
+      sender,
+      receiver: jettonOwner,
+      receiver_jetton_wallet: receiverJettonWallet,
+      amount: '1000000',
+    }
+    const client = new TonIndexerClient(() => ({ enabled: true, endpoint: 'https://indexer.example/api/v3' }), {
+      fetch: vi.fn(async () =>
+        Response.json({
+          actions: [
+            {
+              type: 'jetton_transfer',
+              success: false,
+              details: { ...details, amount: '9000000' },
+              transactions: [transaction.hash],
+            },
+            { type: 'jetton_transfer', success: true, details, transactions: [transaction.hash] },
+          ],
+          metadata: {
+            [jettonMaster]: { token_info: [{ type: 'jetton_masters', symbol: 'USDT', extra: { decimals: '6' } }] },
+          },
+        })
+      ),
+    })
+
+    const result = await enrichReceivedJettons(client, jettonOwner, [notice, otherReceipt])
+    expect(result).toHaveLength(2)
+    expect(result[0]).toMatchObject({
+      id: hex,
+      fee: '2901',
+      jetton: { master: jettonMaster, amount: '1000000', symbol: 'USDT', decimals: 6 },
+    })
+    expect(result[1]).toEqual(otherReceipt)
   })
 
   it('rejects remote HTTP endpoints while allowing local HTTP endpoints', async () => {

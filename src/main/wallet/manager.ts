@@ -20,7 +20,11 @@ export class WalletManager extends WalletEngine {
     storage: ISecureStorage = new ElectronSafeStorageAdapter(),
     bridge: BridgeProvider<WalletBridgePort> = { getBridge: () => null, onBridgeChanged: () => () => {} },
     history = new WalletHistoryManager(),
-    fallbackHistory?: (address: string, limit: number) => Promise<import('../../shared/types').WalletTransaction[]>
+    fallbackHistory?: (address: string, limit: number) => Promise<import('../../shared/types').WalletTransaction[]>,
+    enrichHistory?: (
+      address: string,
+      history: import('../../shared/types').WalletTransaction[]
+    ) => Promise<import('../../shared/types').WalletTransaction[]>
   ) {
     const legacyLeases = new SafeStorageWrapper('wallet-seqno-leases', {
       version: 1,
@@ -42,6 +46,7 @@ export class WalletManager extends WalletEngine {
       bridge,
       history,
       fallbackHistory,
+      enrichHistory,
       autoLockMinutes: getSetting('wallet').autoLockMinutes,
       vault: {
         filePath: join(app.getPath('userData'), 'wallet-key.dat'),

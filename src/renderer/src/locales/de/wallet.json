@@ -7,6 +7,8 @@
     "createWallet": "Geldbörse erstellen"
   },
   "tabs": {
+    "transactions": "Transaktionen",
+    "jettons": "Jettons",
     "send": "Senden",
     "receive": "Empfangen",
     "history": "Verlauf"

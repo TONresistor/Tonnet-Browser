@@ -7,9 +7,19 @@
     "createWallet": "Créer un portefeuille"
   },
   "tabs": {
+    "transactions": "Transactions",
+    "jettons": "Jettons",
     "send": "Envoyer",
     "receive": "Recevoir",
     "history": "Historique"
+  },
+  "jettons": {
+    "loading": "Chargement des jettons…",
+    "disabled": "Activez l’indexeur HTTP dans les réglages du portefeuille pour découvrir vos jettons.",
+    "error": "Impossible de charger les jettons. Actualisez pour réessayer.",
+    "empty": "Aucun jetton trouvé.",
+    "more": "Afficher plus",
+    "baseUnits": "{{balance}} unités de base"
   },
   "send": {
     "recipientLabel": "Adresse du destinataire",

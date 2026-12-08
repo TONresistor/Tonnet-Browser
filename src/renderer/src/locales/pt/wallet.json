@@ -7,6 +7,8 @@
     "createWallet": "Criar carteira"
   },
   "tabs": {
+    "transactions": "Transações",
+    "jettons": "Jettons",
     "send": "Enviar",
     "receive": "Receber",
     "history": "Histórico"

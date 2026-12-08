@@ -90,6 +90,57 @@ function mapTransaction(tx: TonIndexerTransaction, wallet: string): WalletTransa
   }
 }
 
+export async function enrichReceivedJettons(
+  indexer: TonIndexerClient,
+  address: string,
+  history: WalletTransaction[],
+  includeUnmatched = true
+): Promise<WalletTransaction[]> {
+  if (!indexer.isEnabled() || (!includeUnmatched && !history.some((tx) => tx.type === 'receive' && tx.hash)))
+    return history
+  const actions = await indexer.getReceivedJettonActions(address, Math.min(1000, Math.max(50, history.length)))
+  const byHash = new Map<string, typeof actions>()
+  for (const action of actions) {
+    for (const hash of action.transactions) {
+      const key = toHexHash(hash)
+      const matches = byHash.get(key) ?? []
+      matches.push(action)
+      byHash.set(key, matches)
+    }
+  }
+  const matched = new Set<string>()
+  const enriched = history.map((tx) => {
+    if (tx.type !== 'receive' || !tx.hash) return tx
+    const hash = toHexHash(tx.hash)
+    const matches = byHash.get(hash)
+    if (!matches || !tx.address) return tx
+    const source = Address.parse(tx.address)
+    const match = matches.find((action) => action.wallet.equals(source))
+    if (!match) return tx
+    matched.add(hash)
+    return { ...tx, jetton: match.jetton }
+  })
+  if (includeUnmatched) {
+    for (const { receipt, wallet, jetton } of actions) {
+      if (!receipt) continue
+      const hash = toHexHash(receipt.hash)
+      if (matched.has(hash)) continue
+      matched.add(hash)
+      enriched.push({
+        id: hash,
+        hash,
+        type: 'receive',
+        amount: '0',
+        address: wallet.toString(),
+        status: 'confirmed',
+        timestamp: receipt.timestamp,
+        jetton,
+      })
+    }
+  }
+  return enriched
+}
+
 export async function fetchHistoryViaIndexer(
   indexer: TonIndexerClient,
   address: string,

@@ -74,3 +74,11 @@ export function isValidTonAddress(addr: string): boolean {
 export function isValidRecipientInput(s: string): boolean {
   return isValidTonAddress(s) || isTonDomain(s)
 }
+
+export function formatJettonBalance(balance: string, decimals: number): string {
+  if (decimals === 0) return balance
+  const units = balance.padStart(decimals + 1, '0')
+  const whole = units.slice(0, -decimals)
+  const fraction = units.slice(-decimals).replace(/0+$/, '')
+  return fraction ? `${whole}.${fraction}` : whole
+}

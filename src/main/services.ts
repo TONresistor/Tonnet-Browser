@@ -8,7 +8,7 @@
 import { ElectronSafeStorageAdapter } from './adapters/electron-secure-storage'
 import { ProxyManager } from './proxy/manager'
 import { StorageManager } from './storage/daemon'
-import { fetchHistoryViaIndexer } from './wallet/indexer-client'
+import { enrichReceivedJettons, fetchHistoryViaIndexer } from './wallet/indexer-client'
 import { WalletManager } from './wallet/manager'
 import { WalletHistoryManager } from './wallet/history'
 import { PaymentInterceptor } from './wallet/payment-interceptor'
@@ -126,7 +126,8 @@ export function createServices(): ServiceRegistry {
     tonBridgeProviders.wallet,
     walletHistoryManager,
     async (address, limit) =>
-      tonIndexerClient.isEnabled() ? fetchHistoryViaIndexer(tonIndexerClient, address, limit) : []
+      tonIndexerClient.isEnabled() ? fetchHistoryViaIndexer(tonIndexerClient, address, limit) : [],
+    (address, history) => enrichReceivedJettons(tonIndexerClient, address, history)
   )
   lifecycleRegistrations.add(
     onEmitter(walletManager, 'journal-opened', (operations: import('../wallet-engine').WalletOperation[]) => {
