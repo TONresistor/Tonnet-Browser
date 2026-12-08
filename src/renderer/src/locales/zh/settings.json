@@ -1,5 +1,10 @@
 {
   "title": "设置",
+  "search": {
+    "placeholder": "搜索设置",
+    "results": "搜索结果",
+    "noResults": "没有匹配的设置。"
+  },
   "sections": {
     "general": "常规",
     "network": "网络",

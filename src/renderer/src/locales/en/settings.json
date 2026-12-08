@@ -1,5 +1,10 @@
 {
   "title": "Settings",
+  "search": {
+    "placeholder": "Search settings",
+    "results": "Search results",
+    "noResults": "No matching settings."
+  },
   "sections": {
     "general": "General",
     "network": "Network & Daemons",

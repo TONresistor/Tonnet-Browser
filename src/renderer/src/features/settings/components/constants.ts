@@ -3,7 +3,7 @@
  */
 
 import { AtSign, Globe, HardDrive, Wrench, Info, Cable } from 'lucide-react'
-import type { SectionInfo } from './types'
+import type { SectionInfo, SettingsSection } from './types'
 import { AppIcon, type AppIconName } from '@/components/ui/AppIcon'
 
 // SVG icon component using asset (no JSX in .ts, use createElement)
@@ -103,3 +103,91 @@ export const SECTIONS: SectionInfo[] = [
     group: 3,
   },
 ]
+
+const SEARCHABLE_ROWS: Partial<Record<SettingsSection, string[]>> = {
+  general: ['general.anonymousMode', 'appearance.language.label', 'general.homepage', 'bookmarks.savedBookmarks'],
+  appearance: [
+    'appearance.theme.label',
+    'appearance.zoom.default',
+    'appearance.ui.tabOrientation',
+    'appearance.ui.showBookmarksBar',
+    'appearance.ui.showStatusBar',
+  ],
+  privacy: [
+    'privacy.clearData',
+    'privacy.clearOnExit',
+    'privacy.disableCache',
+    'privacy.firstPartyIsolation',
+    'privacy.cookieAutoDelete',
+    'history.historyMode',
+    'history.maxEntries',
+    'history.viewHistory',
+  ],
+  network: ['network.autoConnect', 'network.proxyPort', 'network.storageApiPort', 'network.connectionTimeout'],
+  nameServices: ['nameServices.resolveEth', 'nameServices.resolveSol'],
+  storage: [
+    'storage.seedingEnabled',
+    'storage.downloadSpeedLimit',
+    'storage.uploadSpeedLimit',
+    'storage.downloadFolder',
+    'storage.updateInterval',
+  ],
+  bridge: ['bridge.defaultPolicy', 'bridge.security.ssrfProtection', 'bridge.security.dhtWriteAccess'],
+  cocoon: ['cocoon.enabled', 'cocoon.autostart'],
+  advanced: [
+    'advanced.proxyVerbosity',
+    'advanced.storageVerbosity',
+    'advanced.diagnosticLogging',
+    'advanced.experimental.messenger',
+    'advanced.experimental.unicodeDomains',
+    'advanced.experimental.tonConnect',
+    'advanced.experimental.http402',
+  ],
+}
+
+type SettingsTranslator = (key: string, options?: { defaultValue: string }) => string
+
+export interface SettingsSearchResult {
+  key: string
+  section: SettingsSection
+  sectionLabel: string
+  rowLabel?: string
+}
+
+export function getSettingsSectionLabel(section: SectionInfo, translate: SettingsTranslator): string {
+  return translate(`sections.${section.id}`, { defaultValue: section.label })
+}
+
+function normalizeSearch(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase()
+    .trim()
+}
+
+export function searchSettings(query: string, translate: SettingsTranslator): SettingsSearchResult[] {
+  const search = normalizeSearch(query)
+  if (!search) return []
+
+  const terms = search.split(/\s+/)
+  const matches = (label: string) => {
+    const text = normalizeSearch(label)
+    return terms.every((term) => text.includes(term))
+  }
+
+  return SECTIONS.flatMap((section) => {
+    const sectionLabel = getSettingsSectionLabel(section, translate)
+    const result = { section: section.id, sectionLabel }
+    const rows: SettingsSearchResult[] = matches(sectionLabel) ? [{ ...result, key: section.id }] : []
+
+    for (const key of SEARCHABLE_ROWS[section.id] ?? []) {
+      const rowLabel = translate(key)
+      const alias = key === 'general.homepage' ? translate('general.customHomepage') : ''
+      if (rowLabel !== key && matches(`${rowLabel} ${alias}`)) {
+        rows.push({ ...result, key, rowLabel })
+      }
+    }
+    return rows
+  })
+}

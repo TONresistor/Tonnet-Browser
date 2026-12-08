@@ -1,5 +1,10 @@
 {
   "title": "Pengaturan",
+  "search": {
+    "placeholder": "Cari pengaturan",
+    "results": "Hasil pencarian",
+    "noResults": "Tidak ada pengaturan yang cocok."
+  },
   "sections": {
     "general": "Umum",
     "network": "Jaringan",

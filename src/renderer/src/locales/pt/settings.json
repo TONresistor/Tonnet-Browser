@@ -1,5 +1,10 @@
 {
   "title": "Configurações",
+  "search": {
+    "placeholder": "Pesquisar configurações",
+    "results": "Resultados da pesquisa",
+    "noResults": "Nenhuma configuração encontrada."
+  },
   "sections": {
     "general": "Geral",
     "network": "Rede",

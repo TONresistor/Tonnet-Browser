@@ -8,27 +8,30 @@
  */
 
 import { useRef } from 'react'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, Search } from 'lucide-react'
 import { AppIcon } from '@/components/ui/AppIcon'
 import { cn } from '@/lib/utils'
-import { SECTIONS } from './constants'
+import { getSettingsSectionLabel, SECTIONS } from './constants'
 import type { SectionInfo, SettingsSection } from './types'
 import { useTranslation } from 'react-i18next'
 
 interface SettingsSidebarProps {
   activeSection: SettingsSection
   onSectionChange: (section: SettingsSection) => void
+  search: string
+  onSearchChange: (search: string) => void
+  onSearchSubmit: () => void
 }
 
-export function SettingsSidebar({ activeSection, onSectionChange }: SettingsSidebarProps) {
+export function SettingsSidebar({
+  activeSection,
+  onSectionChange,
+  search,
+  onSearchChange,
+  onSearchSubmit,
+}: SettingsSidebarProps) {
   const { t } = useTranslation('settings')
   const navRef = useRef<HTMLDivElement>(null)
-
-  const getSectionLabel = (section: SectionInfo): string => {
-    // kebab-case id -> camelCase i18n key
-    const key = section.id.replace(/-([a-z])/g, (g) => g[1].toUpperCase())
-    return t(`sections.${key}`, { defaultValue: section.label })
-  }
 
   // Bucket the sections into their ordered inset groups.
   const groups: SectionInfo[][] = []
@@ -56,6 +59,29 @@ export function SettingsSidebar({ activeSection, onSectionChange }: SettingsSide
           <AppIcon name="settings" className="h-5 w-5 shrink-0" />
           {t('title')}
         </h2>
+      </div>
+
+      <div className="relative mx-3 mb-3 shrink-0">
+        <Search
+          aria-hidden="true"
+          className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+        />
+        <input
+          type="search"
+          value={search}
+          onChange={(event) => onSearchChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return
+            if (event.key === 'Enter') onSearchSubmit()
+            if (event.key === 'Escape' && search) {
+              event.preventDefault()
+              onSearchChange('')
+            }
+          }}
+          placeholder={t('search.placeholder')}
+          aria-label={t('search.placeholder')}
+          className="h-8 w-full rounded-field border border-border-subtle bg-elevation-2 pl-8 pr-2 text-sm text-foreground outline-hidden placeholder:text-muted-foreground focus:border-muted-foreground"
+        />
       </div>
 
       {/* Grouped inset list */}
@@ -115,7 +141,7 @@ export function SettingsSidebar({ activeSection, onSectionChange }: SettingsSide
                     )}
                   >
                     <span className="flex-1 truncate text-[15px] font-medium text-foreground">
-                      {getSectionLabel(section)}
+                      {getSettingsSectionLabel(section, t)}
                     </span>
                     <ChevronRight className={cn('h-4 w-4 shrink-0', isActive ? 'text-icon/40' : 'text-icon/30')} />
                   </span>

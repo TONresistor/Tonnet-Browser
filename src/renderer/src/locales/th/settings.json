@@ -1,5 +1,10 @@
 {
   "title": "การตั้งค่า",
+  "search": {
+    "placeholder": "ค้นหาการตั้งค่า",
+    "results": "ผลการค้นหา",
+    "noResults": "ไม่พบการตั้งค่าที่ตรงกัน"
+  },
   "sections": {
     "general": "ทั่วไป",
     "network": "เครือข่าย",

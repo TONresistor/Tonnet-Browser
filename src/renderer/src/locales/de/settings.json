@@ -1,5 +1,10 @@
 {
   "title": "Einstellungen",
+  "search": {
+    "placeholder": "Einstellungen durchsuchen",
+    "results": "Suchergebnisse",
+    "noResults": "Keine passenden Einstellungen gefunden."
+  },
   "sections": {
     "general": "Allgemein",
     "network": "Netzwerk",

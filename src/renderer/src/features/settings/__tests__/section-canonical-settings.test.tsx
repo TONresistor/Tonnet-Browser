@@ -6,6 +6,39 @@ import type { BridgeConfig } from '@shared/bridge-config'
 import type { WalletSectionHandle } from '../components/sections/WalletSection'
 import type { BridgeSectionHandle } from '../components/sections/BridgeSection'
 import type { Http402SectionHandle } from '../components/sections/Http402ExperimentalPanel'
+import { searchSettings } from '../components/constants'
+
+describe('settings search', () => {
+  const labels: Record<string, string> = {
+    'sections.appearance': 'Apparence',
+    'appearance.zoom.default': 'Zoom par défaut',
+    'general.homepage': "Page d'accueil",
+    'general.customHomepage': 'URL personnalisée',
+  }
+  const translate = (key: string, options?: { defaultValue: string }) => labels[key] ?? options?.defaultValue ?? key
+
+  it('finds a localized setting without accents and returns its section and row label', () => {
+    expect(searchSettings('ZOOM defaut', translate)).toEqual([
+      {
+        key: 'appearance.zoom.default',
+        section: 'appearance',
+        sectionLabel: 'Apparence',
+        rowLabel: 'Zoom par défaut',
+      },
+    ])
+  })
+
+  it('finds sections and routes the custom URL alias to the homepage row', () => {
+    expect(searchSettings('appare', translate)).toEqual([
+      { key: 'appearance', section: 'appearance', sectionLabel: 'Apparence' },
+    ])
+    expect(searchSettings('URL personnalisee', translate)).toEqual([
+      { key: 'general.homepage', section: 'general', sectionLabel: 'General', rowLabel: "Page d'accueil" },
+    ])
+    expect(searchSettings(' ', translate)).toEqual([])
+    expect(searchSettings('unknown query', translate)).toEqual([])
+  })
+})
 
 const mocks = vi.hoisted(() => ({
   settingsListeners: new Set<(event: SettingsChangedEvent) => void>(),

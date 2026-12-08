@@ -1,5 +1,10 @@
 {
   "title": "Configuración",
+  "search": {
+    "placeholder": "Buscar en ajustes",
+    "results": "Resultados de búsqueda",
+    "noResults": "No se encontraron ajustes coincidentes."
+  },
   "sections": {
     "general": "General",
     "network": "Red",

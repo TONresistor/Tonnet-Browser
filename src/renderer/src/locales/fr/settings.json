@@ -1,5 +1,10 @@
 {
   "title": "Paramètres",
+  "search": {
+    "placeholder": "Rechercher dans les réglages",
+    "results": "Résultats de recherche",
+    "noResults": "Aucun réglage ne correspond."
+  },
   "sections": {
     "general": "Général",
     "network": "Réseau et démons",
