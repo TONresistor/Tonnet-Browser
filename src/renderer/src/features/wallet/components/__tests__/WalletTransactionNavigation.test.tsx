@@ -7,6 +7,7 @@ import type { WalletTransaction } from '@shared/types'
 const walletMock = vi.hoisted(() => ({
   state: {} as Record<string, unknown>,
   getJettons: vi.fn(),
+  getNfts: vi.fn(),
 }))
 
 vi.mock('zustand/react/shallow', () => ({
@@ -24,6 +25,7 @@ vi.mock('@/features/wallet/client', () => ({
     resolveRecipient: vi.fn(),
     setSensitiveDisplay: vi.fn(),
     getJettons: walletMock.getJettons,
+    getNfts: walletMock.getNfts,
   },
 }))
 
@@ -97,6 +99,7 @@ describe('wallet transaction navigation', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     walletMock.state = storeState()
     walletMock.getJettons.mockReset()
+    walletMock.getNfts.mockReset()
     container = document.createElement('div')
     document.body.appendChild(container)
     root = createRoot(container)
@@ -272,6 +275,44 @@ describe('wallet transaction navigation', () => {
 
     await act(async () => transactionsTab.click())
     expect(container.textContent).toContain('history.types.send')
+  })
+
+  it('shows an NFT receipt in Transactions and a thumbnail and collection in NFTs', async () => {
+    const { WalletPage } = await import('../WalletPage')
+    const nft = {
+      address: `0:${'33'.repeat(32)}`,
+      name: 'Example #7',
+      collection: 'Example Collection',
+    }
+    walletMock.state.transactions = [
+      {
+        ...transaction,
+        type: 'receive',
+        amount: '1',
+        nft: { ...nft, sender: transaction.address },
+      } satisfies WalletTransaction,
+    ]
+    walletMock.getNfts.mockResolvedValue({
+      status: 'ready',
+      nfts: [{ ...nft, thumbnail: 'data:image/png;base64,AQID' }],
+      nextOffset: null,
+    })
+    await act(async () => root.render(<WalletPage />))
+    expect(walletMock.getNfts).not.toHaveBeenCalled()
+    const receipt = Array.from(container.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('nfts.received')
+    )
+    expect(receipt?.textContent).toContain(nft.name)
+    expect(receipt?.textContent).not.toContain('GRAM')
+
+    const tabs = container.querySelectorAll<HTMLButtonElement>('button[role="tab"]')
+    expect(tabs).toHaveLength(3)
+    await act(async () => tabs[2].click())
+    expect(walletMock.getNfts).toHaveBeenCalledWith(0)
+    const item = container.querySelector('[role="tabpanel"]:not([hidden]) li')
+    expect(item?.querySelector('button > :first-child')?.tagName).toBe('IMG')
+    expect(item?.textContent).toContain(nft.name)
+    expect(item?.textContent).toContain(nft.collection)
   })
 
   it('returns to the sidebar overview when the selected transaction disappears', async () => {

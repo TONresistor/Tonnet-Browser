@@ -23,7 +23,7 @@ import { useWalletStore } from '@/features/wallet/store'
 import { formatTonAmount } from '@/lib/ton-utils'
 import type { WalletTransaction } from '@shared/types'
 import { useOpenOrSwitchBrowserTab } from '@/features/browser/navigation'
-import { WalletOverviewTabs } from '@/features/wallet/components/TransactionList'
+import { WalletNftDetail, WalletOverviewTabs, useWalletNftDetail } from '@/features/wallet/components/TransactionList'
 import { SendForm } from '@/features/wallet/components/SendForm'
 import { WalletReceiveTransition } from '@/features/wallet/components/ReceivePanel'
 import { TransactionDetailView } from '@/features/wallet/components/TransactionDetailView'
@@ -59,6 +59,7 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
     error,
     systemStorageBlocked,
     isLocked,
+    sessionRevision,
     needsPasswordSetup,
     passwordProtected,
     backupVerified,
@@ -80,6 +81,7 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
       error: s.error,
       systemStorageBlocked: s.systemStorageBlocked,
       isLocked: s.isLocked,
+      sessionRevision: s.sessionRevision,
       needsPasswordSetup: s.needsPasswordSetup,
       passwordProtected: s.passwordProtected,
       backupVerified: s.backupVerified,
@@ -103,6 +105,7 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
   const [securityPending, setSecurityPending] = useState(false)
   const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false)
   const mnemonicTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const { selectedNft, openNft, closeNft } = useWalletNftDetail(`${address}:${sessionRevision}`)
   const { view, selectedTransaction, showOverview, showSend, toggleReceive, showTransaction } = useWalletContentView(
     transactions,
     isCreated && !isLocked && !needsPasswordSetup && backupVerified
@@ -136,9 +139,9 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
     loadHistory()
   }, [init, loadHistory])
 
-  const [jettonRefresh, setJettonRefresh] = useState(0)
+  const [assetRefresh, setAssetRefresh] = useState(0)
   const handleRefresh = useCallback(() => {
-    setJettonRefresh((value) => value + 1)
+    setAssetRefresh((value) => value + 1)
     refreshBalance()
     loadHistory()
   }, [refreshBalance, loadHistory])
@@ -275,9 +278,9 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
             <span className="text-sm font-semibold text-heading">{t('page.title')}</span>
           </div>
           <Button
-            variant="ghost"
+            variant="glass"
             size="icon"
-            className="h-6 w-6 rounded-full"
+            className="size-8"
             onClick={onClose}
             title={t('page.close', { defaultValue: 'Close' })}
             aria-label={t('page.close', { defaultValue: 'Close' })}
@@ -342,106 +345,111 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
   const showingOverview = view.kind === 'overview' || view.kind === 'receive'
 
   return (
-    <div className="flex flex-col h-full bg-[hsl(var(--elevation-1))]">
-      {/* Header */}
-      <div className="px-4 py-3 border-b border-border flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          {!showingOverview ? (
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-6 w-6 rounded-full"
-              onClick={showOverview}
-              title={t('send.back')}
-              aria-label={t('send.back')}
-            >
-              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            </Button>
-          ) : (
-            <AppIcon name="wallet" className="h-4 w-4 text-icon" />
-          )}
-          <span className="text-sm font-semibold text-heading">
-            {showingOverview
-              ? t('page.title')
-              : view.kind === 'send'
-                ? t('tabs.send')
-                : selectedTransaction
-                  ? t(`history.types.${selectedTransaction.type}`)
-                  : t('page.title')}
-          </span>
-        </div>
-        <div className="flex items-center gap-1">
-          {showingOverview && (
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-6 w-6 rounded-full"
-              onClick={handleRefresh}
-              title={t('page.refresh')}
-              aria-label={t('page.refresh')}
-            >
-              <RefreshCw className="h-3 w-3" aria-hidden="true" />
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-6 w-6 rounded-full"
-            onClick={onClose}
-            title={t('page.close', { defaultValue: 'Close' })}
-            aria-label={t('page.close', { defaultValue: 'Close' })}
-          >
-            <X className="h-3.5 w-3.5" aria-hidden="true" />
-          </Button>
-        </div>
-      </div>
-
-      {showingOverview && (
-        <>
-          <SidebarOverviewBody
-            balance={balance}
-            address={address}
-            receiving={view.kind === 'receive'}
-            onSend={showSend}
-            onReceive={toggleReceive}
-            transactions={transactions}
-            passwordProtected={passwordProtected}
-            onSelect={showTransaction}
-            jettonRefresh={jettonRefresh}
-            t={t}
-          />
-
-          {/* Footer */}
-          <div className="px-4 py-3 border-t border-border">
-            <button
-              type="button"
-              onClick={handleOpenWallet}
-              className="w-full flex items-center justify-center gap-1.5 text-xs text-primary hover:text-primary/80
-                transition-colors font-medium"
-            >
-              <ExternalLink className="h-3 w-3" />
-              {t('page.openFull', { defaultValue: 'Open full wallet' })}
-            </button>
+    <div className="relative flex h-full flex-col bg-[hsl(var(--elevation-1))]">
+      <div className="flex min-h-0 flex-1 flex-col" inert={Boolean(selectedNft)}>
+        {/* Header */}
+        <div className="px-4 py-3 border-b border-border flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            {!showingOverview ? (
+              <Button
+                variant="glass"
+                size="icon"
+                className="size-8"
+                onClick={showOverview}
+                title={t('send.back')}
+                aria-label={t('send.back')}
+              >
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              </Button>
+            ) : (
+              <AppIcon name="wallet" className="h-4 w-4 text-icon" />
+            )}
+            <span className="text-sm font-semibold text-heading">
+              {showingOverview
+                ? t('page.title')
+                : view.kind === 'send'
+                  ? t('tabs.send')
+                  : selectedTransaction
+                    ? t(`history.types.${selectedTransaction.type}`)
+                    : t('page.title')}
+            </span>
           </div>
-        </>
-      )}
-
-      {view.kind === 'send' && (
-        <div className="flex-1 overflow-auto p-4">
-          <SendForm onSend={send} isSending={isSending} error={error} balance={balance} />
+          <div className="flex items-center gap-0.5 rounded-full px-1 py-0.5 glass-surface">
+            {showingOverview && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 rounded-full text-icon hover:text-icon"
+                onClick={handleRefresh}
+                title={t('page.refresh')}
+                aria-label={t('page.refresh')}
+              >
+                <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 rounded-full text-icon hover:text-icon"
+              onClick={onClose}
+              title={t('page.close', { defaultValue: 'Close' })}
+              aria-label={t('page.close', { defaultValue: 'Close' })}
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </Button>
+          </div>
         </div>
-      )}
 
-      {view.kind === 'transaction' && selectedTransaction && (
-        <div className="min-h-0 flex-1 overflow-auto p-4">
-          <TransactionDetailView
-            transaction={selectedTransaction}
-            selfAddress={address}
-            onBack={showOverview}
-            density="compact"
-          />
-        </div>
-      )}
+        {showingOverview && (
+          <>
+            <SidebarOverviewBody
+              key={`${address}:${sessionRevision}`}
+              balance={balance}
+              address={address}
+              receiving={view.kind === 'receive'}
+              onSend={showSend}
+              onReceive={toggleReceive}
+              transactions={transactions}
+              passwordProtected={passwordProtected}
+              onSelect={showTransaction}
+              onSelectNft={openNft}
+              assetRefresh={assetRefresh}
+              t={t}
+            />
+
+            {/* Footer */}
+            <div className="px-4 py-3 border-t border-border">
+              <button
+                type="button"
+                onClick={handleOpenWallet}
+                className="w-full flex items-center justify-center gap-1.5 text-xs text-primary hover:text-primary/80
+                transition-colors font-medium"
+              >
+                <ExternalLink className="h-3 w-3" />
+                {t('page.openFull', { defaultValue: 'Open full wallet' })}
+              </button>
+            </div>
+          </>
+        )}
+
+        {view.kind === 'send' && (
+          <div className="flex-1 overflow-auto p-4">
+            <SendForm onSend={send} isSending={isSending} error={error} balance={balance} />
+          </div>
+        )}
+
+        {view.kind === 'transaction' && selectedTransaction && (
+          <div className="min-h-0 flex-1 overflow-auto p-4">
+            <TransactionDetailView
+              transaction={selectedTransaction}
+              selfAddress={address}
+              onBack={showOverview}
+              density="compact"
+            />
+          </div>
+        )}
+      </div>
+      {selectedNft && <WalletNftDetail nft={selectedNft} onBack={closeNft} onClose={onClose} compact />}
     </div>
   )
 }
@@ -455,7 +463,8 @@ interface SidebarOverviewBodyProps {
   transactions: WalletTransaction[]
   passwordProtected: boolean
   onSelect: (tx: WalletTransaction) => void
-  jettonRefresh: number
+  onSelectNft: ReturnType<typeof useWalletNftDetail>['openNft']
+  assetRefresh: number
   t: ReturnType<typeof useTranslation>['t']
 }
 
@@ -468,7 +477,8 @@ function SidebarOverviewBody({
   transactions,
   passwordProtected,
   onSelect,
-  jettonRefresh,
+  onSelectNft,
+  assetRefresh,
   t,
 }: SidebarOverviewBodyProps) {
   const receiveAction = useRef<HTMLButtonElement>(null)
@@ -497,7 +507,7 @@ function SidebarOverviewBody({
         />
       </div>
 
-      <div className="flex justify-center gap-3 px-4 pb-4">
+      <div className="flex justify-center gap-3 px-4 pb-2">
         <ActionTile icon={<ArrowUp className="h-6 w-6" strokeWidth={2.5} />} label={t('tabs.send')} onClick={onSend} />
         <ActionTile
           ref={receiveAction}
@@ -514,7 +524,8 @@ function SidebarOverviewBody({
           key={address}
           transactions={transactions}
           onSelect={onSelect}
-          jettonRefresh={jettonRefresh}
+          onSelectNft={onSelectNft}
+          assetRefresh={assetRefresh}
           compact
         />
       </div>

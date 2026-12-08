@@ -7,6 +7,7 @@
     "createWallet": "Créer un portefeuille"
   },
   "tabs": {
+    "nfts": "NFTs",
     "transactions": "Transactions",
     "jettons": "Jettons",
     "send": "Envoyer",
@@ -20,6 +21,24 @@
     "empty": "Aucun jetton trouvé.",
     "more": "Afficher plus",
     "baseUnits": "{{balance}} unités de base"
+  },
+  "nfts": {
+    "collection": "Collection",
+    "address": "Adresse du NFT",
+    "collectionAddress": "Adresse de la collection",
+    "owner": "Propriétaire",
+    "index": "Index",
+    "saleStatus": "Statut de vente",
+    "onSale": "En vente",
+    "notOnSale": "Pas en vente",
+    "attributes": "Attributs",
+    "copyAddress": "Copier l’adresse",
+    "loading": "Chargement des NFT…",
+    "disabled": "Active l’indexeur HTTP dans les réglages du portefeuille pour découvrir tes NFT.",
+    "error": "Impossible de charger les NFT. Actualise pour réessayer.",
+    "empty": "Aucun NFT trouvé.",
+    "more": "Afficher plus",
+    "received": "NFT reçu"
   },
   "send": {
     "recipientLabel": "Adresse du destinataire",

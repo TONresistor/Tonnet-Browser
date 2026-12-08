@@ -31,6 +31,7 @@ import {
   walletGetBalanceContract,
   walletGetHistoryContract,
   walletGetJettonsContract,
+  walletGetNftsContract,
   walletImportContract,
   walletDiscoverAccountsContract,
   walletPayForXhrContract,
@@ -63,22 +64,61 @@ import {
 import { deriveWalletAccount, discoverWalletAccounts } from '../../wallet/wallet-versions'
 import { WalletDecryptionError, WalletEngineError } from '../../../wallet-engine'
 
-const jettonIconLoader = new TonConnectManifestLoader()
-const jettonIconSession = {
+const assetImageLoader = new TonConnectManifestLoader()
+const assetImageSession = {
   fetch: (url: string, { signal }: { signal: AbortSignal }) =>
     fetch(url, { redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(3_000)]) }),
 }
 
-function loadJettonLogo(url?: string): Promise<string | null> {
-  if (!url || URL.parse(url)?.origin !== 'https://proxy.toncenter.com') return Promise.resolve(null)
-  return jettonIconLoader.loadIcon(jettonIconSession, url)
+interface CachedAssetImage {
+  expiresAt: number
+  image: Promise<string | null>
 }
-function formatHistoryTransaction(transaction: WalletTransaction): WalletTransaction {
+
+const assetImages = new Map<string, CachedAssetImage>()
+const ASSET_IMAGE_CACHE_LIMIT = 96
+const ASSET_IMAGE_MAX_AGE = 10 * 60_000
+
+function loadAssetImage(url?: string): Promise<string | null> {
+  if (!url || URL.parse(url)?.origin !== 'https://proxy.toncenter.com') return Promise.resolve(null)
+  const now = Date.now()
+  const cached = assetImages.get(url)
+  if (cached && cached.expiresAt > now) return cached.image
+
+  const entry: CachedAssetImage = {
+    expiresAt: now + ASSET_IMAGE_MAX_AGE,
+    image: assetImageLoader.loadIcon(assetImageSession, url).then((image) => {
+      if (!image && assetImages.get(url) === entry) assetImages.delete(url)
+      return image
+    }),
+  }
+  assetImages.delete(url)
+  assetImages.set(url, entry)
+  if (assetImages.size > ASSET_IMAGE_CACHE_LIMIT) {
+    const oldest = assetImages.keys().next()
+    if (!oldest.done) assetImages.delete(oldest.value)
+  }
+  return entry.image
+}
+function formatWalletAddress(address: string): string {
   try {
-    const address = Address.parse(transaction.address).toString({ bounceable: false })
-    return address === transaction.address ? transaction : { ...transaction, address }
+    return Address.parse(address).toString({ bounceable: false })
   } catch {
-    return transaction
+    return address
+  }
+}
+
+function formatHistoryTransaction(transaction: WalletTransaction): WalletTransaction {
+  const { nft, jetton } = transaction
+  return {
+    ...transaction,
+    address: formatWalletAddress(transaction.address),
+    ...(nft && {
+      nft: { ...nft, address: formatWalletAddress(nft.address), sender: formatWalletAddress(nft.sender) },
+    }),
+    ...(jetton && {
+      jetton: { ...jetton, master: formatWalletAddress(jetton.master), sender: formatWalletAddress(jetton.sender) },
+    }),
   }
 }
 
@@ -299,11 +339,43 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
     const jettons = await Promise.all(
       result.jettons.map(async ({ logoUrl, ...jetton }) => ({
         ...jetton,
-        logo: (await loadJettonLogo(logoUrl)) ?? undefined,
+        master: formatWalletAddress(jetton.master),
+        logo: (await loadAssetImage(logoUrl)) ?? undefined,
       }))
     )
     assertCurrent()
     return { status: 'ready' as const, jettons, nextOffset: result.nextOffset }
+  })
+
+  secureContractHandle(walletGetNftsContract, async (offset) => {
+    const { tonIndexerClient } = registry
+    const state = walletManager.getState()
+    if (!state.addressRaw) ipcFailure('WALLET_UNAVAILABLE', 'Wallet is not initialized')
+    if (state.isLocked) ipcFailure('WALLET_LOCKED', 'Unlock the wallet before loading NFTs')
+    if (!tonIndexerClient.isEnabled()) return { status: 'disabled' as const }
+
+    const session = walletManager.getSessionRevision()
+    const result = await tonIndexerClient
+      .getNftItems({ ownerAddress: state.addressRaw, offset, limit: 50 })
+      .catch((error) => {
+        ipcFailure('WALLET_NFTS_FAILED', 'Unable to load NFTs', false, error)
+      })
+    const assertCurrent = () => {
+      if (walletManager.getSessionRevision() !== session)
+        ipcFailure('IDENTITY_CHANGED', 'Wallet session changed while loading NFTs')
+    }
+    assertCurrent()
+    const nfts = await Promise.all(
+      result.nfts.map(async ({ thumbnailUrl, previewUrl, ...nft }) => ({
+        ...nft,
+        address: formatWalletAddress(nft.address),
+        collectionAddress: nft.collectionAddress ? formatWalletAddress(nft.collectionAddress) : undefined,
+        ownerAddress: nft.ownerAddress ? formatWalletAddress(nft.ownerAddress) : undefined,
+        thumbnail: (await loadAssetImage(previewUrl)) ?? (await loadAssetImage(thumbnailUrl)) ?? undefined,
+      }))
+    )
+    assertCurrent()
+    return { status: 'ready' as const, nfts, nextOffset: result.nextOffset }
   })
 
   secureContractHandle(walletClearHistoryContract, async () => {

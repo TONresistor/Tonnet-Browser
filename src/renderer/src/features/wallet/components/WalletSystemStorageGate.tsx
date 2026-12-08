@@ -101,7 +101,13 @@ export function WalletSystemStorageGate({
             <span className="text-sm font-semibold text-heading">{t('page.title')}</span>
           </div>
           {onClose && (
-            <Button variant="ghost" size="icon" className="h-6 w-6 rounded-full" onClick={onClose}>
+            <Button
+              variant="glass"
+              size="icon"
+              className="size-8"
+              onClick={onClose}
+              aria-label={t('page.close', { defaultValue: 'Close' })}
+            >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </Button>
           )}

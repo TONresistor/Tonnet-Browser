@@ -7,6 +7,7 @@
     "createWallet": "สร้างกระเป๋าเงิน"
   },
   "tabs": {
+    "nfts": "NFTs",
     "transactions": "ธุรกรรม",
     "jettons": "เจ็ตตัน",
     "send": "ส่ง",

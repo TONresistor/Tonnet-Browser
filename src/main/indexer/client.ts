@@ -1,6 +1,6 @@
 import { Address } from '@ton/core'
 import { z } from 'zod'
-import type { WalletJetton } from '../../shared/ipc-contract/wallet'
+import type { WalletJetton, WalletNft } from '../../shared/ipc-contract/wallet'
 import { isAllowedTonIndexerEndpoint } from '../../shared/schemas'
 
 const DEFAULT_TIMEOUT_MS = 15_000
@@ -49,7 +49,14 @@ export const TonIndexerTransactionSchema = z
 
 export const TonIndexerNftItemSchema = z
   .object({
-    content: z.record(z.string(), z.unknown()).nullable().optional(),
+    address: z.string(),
+    owner_address: z.string().nullish(),
+    collection_address: z.string().nullish(),
+    index: DecimalStringSchema.nullish().catch(undefined),
+    on_sale: z.boolean().nullish().catch(undefined),
+    init: z.boolean().optional(),
+    content: z.record(z.string(), z.unknown()).nullish(),
+    collection: z.object({ collection_content: z.record(z.string(), z.unknown()).nullish() }).nullish(),
   })
   .passthrough()
 
@@ -62,6 +69,7 @@ const TransactionsResponseSchema = z
 const NftItemsResponseSchema = z
   .object({
     nft_items: z.array(TonIndexerNftItemSchema).default([]),
+    metadata: z.record(z.string(), z.unknown()).nullish(),
   })
   .passthrough()
 
@@ -76,17 +84,20 @@ const JettonWalletsResponseSchema = z.object({
   metadata: z.record(z.string(), z.unknown()).nullish(),
 })
 
-const JettonMetadataSchema = z.object({
+const TokenMetadataSchema = z.object({
   token_info: z.array(
     z.object({
       type: z.string().nullish(),
       valid: z.boolean().nullish(),
       name: z.string().trim().min(1).max(120).nullish().catch(undefined),
+      description: z.string().trim().min(1).max(4000).nullish().catch(undefined),
       symbol: z.string().trim().min(1).max(24).nullish().catch(undefined),
       extra: z
         .object({
           decimals: z.union([z.number(), DecimalStringSchema]).optional(),
           _image_small: z.string().optional(),
+          _image_medium: z.string().optional(),
+          attributes: z.unknown().optional(),
         })
         .nullish()
         .catch(undefined),
@@ -94,7 +105,7 @@ const JettonMetadataSchema = z.object({
   ),
 })
 
-const JettonActionsResponseSchema = z.object({
+const ActionsResponseSchema = z.object({
   actions: z.array(z.unknown()),
   metadata: z.record(z.string(), z.unknown()).nullish(),
 })
@@ -121,11 +132,74 @@ const JettonTransferActionSchema = z.object({
   }),
 })
 
-function getJettonMetadata(metadata: Record<string, unknown> | null | undefined, master: Address) {
-  const raw = master.toRawString()
-  const info = JettonMetadataSchema.safeParse(metadata?.[raw] ?? metadata?.[raw.toUpperCase()]).data?.token_info.find(
-    (token) => token.type === 'jetton_masters' && token.valid !== false
+const NftTransferActionSchema = z.object({
+  type: z.enum(['nft_transfer', 'nft_purchase']),
+  success: z.literal(true),
+  transactions_full: z.array(
+    z.object({
+      account: z.string(),
+      hash: z.string(),
+      now: z.number().int().nonnegative(),
+      total_fees: DecimalStringSchema.optional(),
+      in_msg: z.object({ source: z.string().nullish(), opcode: z.string().nullish() }).nullish(),
+    })
+  ),
+  details: z.object({
+    nft_item: z.string(),
+    nft_collection: z.string().nullish(),
+    old_owner: z.string(),
+    real_old_owner: z.string().nullish(),
+    new_owner: z.string(),
+  }),
+})
+
+function getTokenMetadata(metadata: Record<string, unknown> | null | undefined, address: Address, type: string) {
+  const raw = address.toRawString()
+  return TokenMetadataSchema.safeParse(metadata?.[raw] ?? metadata?.[raw.toUpperCase()]).data?.token_info.find(
+    (token) => token.type === type && token.valid !== false
   )
+}
+
+const DisplayNameSchema = z.string().trim().min(1).max(120)
+const DescriptionSchema = z.string().trim().min(1).max(4000)
+
+const NftAttributeSchema = z.object({
+  trait_type: DisplayNameSchema,
+  value: z.union([z.string().trim().min(1).max(256), z.number(), z.boolean()]),
+})
+
+function getNftAttributes(raw: unknown): WalletNft['attributes'] {
+  if (!Array.isArray(raw)) return undefined
+  const attributes = raw.slice(0, 64).flatMap((entry) => {
+    const { data } = NftAttributeSchema.safeParse(entry)
+    return data ? [{ label: data.trait_type, value: String(data.value) }] : []
+  })
+  return attributes.length ? attributes : undefined
+}
+function getNftMetadata(
+  metadata: Record<string, unknown> | null | undefined,
+  item: Address,
+  collectionAddress?: string | null,
+  content?: Record<string, unknown> | null,
+  collectionContent?: Record<string, unknown> | null
+) {
+  const nft = getTokenMetadata(metadata, item, 'nft_items')
+  const collection = collectionAddress
+    ? getTokenMetadata(metadata, Address.parse(collectionAddress), 'nft_collections')
+    : undefined
+  return {
+    name: nft?.name ?? DisplayNameSchema.safeParse(content?.name).data,
+    description: nft?.description ?? DescriptionSchema.safeParse(content?.description).data,
+    collectionDescription: collection?.description ?? DescriptionSchema.safeParse(collectionContent?.description).data,
+    collection: collection?.name ?? DisplayNameSchema.safeParse(collectionContent?.name).data,
+    thumbnailUrl: nft?.extra?._image_small,
+    previewUrl: nft?.extra?._image_medium,
+    attributes: getNftAttributes(nft?.extra?.attributes) ?? getNftAttributes(content?.attributes),
+  }
+}
+
+function getJettonMetadata(metadata: Record<string, unknown> | null | undefined, master: Address) {
+  const info = getTokenMetadata(metadata, master, 'jetton_masters')
   const decimals = info?.extra?.decimals
   const precision = decimals === undefined ? undefined : Number(decimals)
   return {
@@ -164,7 +238,8 @@ interface TransactionsQuery {
 
 interface NftItemsQuery {
   ownerAddress: string
-  collectionAddress: string
+  collectionAddress?: string
+  offset?: number
   limit: number
 }
 
@@ -203,7 +278,7 @@ export class TonIndexerClient {
     }
     if (query.beforeLt === '0') return []
 
-    const parameters: Record<string, string | number> = {
+    const parameters: Record<string, string | number | string[]> = {
       account: query.account,
       limit: query.limit,
       sort: query.sort ?? 'desc',
@@ -244,7 +319,7 @@ export class TonIndexerClient {
   async getReceivedJettonActions(address: string, limit: number) {
     assertLimit(limit)
     const owner = Address.parse(address)
-    const { actions, metadata } = JettonActionsResponseSchema.parse(
+    const { actions, metadata } = ActionsResponseSchema.parse(
       await this.get('/actions', {
         account: owner.toRawString(),
         action_type: 'jetton_transfer',
@@ -289,18 +364,92 @@ export class TonIndexerClient {
     })
   }
 
-  async getNftItems(query: NftItemsQuery): Promise<TonIndexerNftItem[]> {
-    assertLimit(query.limit)
-    if (!query.ownerAddress || !query.collectionAddress) throw new TypeError('Indexer NFT query is incomplete')
-    const response = await this.get('/nft/items', {
-      owner_address: query.ownerAddress,
-      collection_address: query.collectionAddress,
-      limit: query.limit,
+  async getReceivedNftActions(address: string, limit: number) {
+    assertLimit(limit)
+    const owner = Address.parse(address)
+    const { actions, metadata } = ActionsResponseSchema.parse(
+      await this.get('/actions', {
+        account: owner.toRawString(),
+        action_type: ['nft_transfer', 'nft_purchase'],
+        include_transactions: 'true',
+        limit,
+      })
+    )
+    return actions.flatMap((raw) => {
+      const action = NftTransferActionSchema.safeParse(raw).data
+      if (!action) return []
+      const { details, transactions_full: transactions } = action
+      if (!Address.parse(details.new_owner).equals(owner)) return []
+      const item = Address.parse(details.nft_item)
+      const notification = transactions.find(
+        (tx) =>
+          tx.in_msg?.opcode === '0x05138d91' &&
+          Address.parse(tx.account).equals(owner) &&
+          tx.in_msg.source &&
+          Address.parse(tx.in_msg.source).equals(item)
+      )
+      const transfer =
+        notification ??
+        transactions.find((tx) => tx.in_msg?.opcode === '0x5fcc3d14' && Address.parse(tx.account).equals(item))
+      if (!transfer) return []
+      const { name, collection } = getNftMetadata(metadata, item, details.nft_collection)
+      return [
+        {
+          hash: transfer.hash,
+          timestamp: transfer.now * 1000,
+          fee: notification?.total_fees,
+          nft: {
+            address: item.toRawString(),
+            sender: Address.parse(details.real_old_owner ?? details.old_owner).toString({ bounceable: false }),
+            name,
+            collection,
+          },
+        },
+      ]
     })
-    return NftItemsResponseSchema.parse(response).nft_items
   }
 
-  private get(pathname: string, parameters: Record<string, string | number>): Promise<unknown> {
+  async getNftItems(query: NftItemsQuery): Promise<{
+    nfts: Array<WalletNft & { thumbnailUrl?: string; previewUrl?: string }>
+    nextOffset: number | null
+  }> {
+    assertLimit(query.limit)
+    const owner = Address.parse(query.ownerAddress)
+    const offset = query.offset ?? 0
+    const { nft_items: items, metadata } = NftItemsResponseSchema.parse(
+      await this.get('/nft/items', {
+        owner_address: owner.toRawString(),
+        ...(query.collectionAddress && { collection_address: query.collectionAddress }),
+        offset,
+        limit: query.limit,
+      })
+    )
+    const nfts = items.flatMap((item) => {
+      if (item.init === false || !item.owner_address || !Address.parse(item.owner_address).equals(owner)) return []
+      const address = Address.parse(item.address)
+      return [
+        {
+          address: address.toRawString(),
+          ownerAddress: owner.toString({ bounceable: false }),
+          collectionAddress: item.collection_address
+            ? Address.parse(item.collection_address).toString({ bounceable: false })
+            : undefined,
+          index: item.index ?? undefined,
+          onSale: item.on_sale ?? undefined,
+          ...getNftMetadata(
+            metadata,
+            address,
+            item.collection_address,
+            item.content,
+            item.collection?.collection_content
+          ),
+        },
+      ]
+    })
+    return { nfts, nextOffset: items.length === query.limit ? offset + query.limit : null }
+  }
+
+  private get(pathname: string, parameters: Record<string, string | number | string[]>): Promise<unknown> {
     const current = this.config()
     if (!current.enabled) throw new TonIndexerDisabledError()
     const config = normalizeConfig(current)
@@ -327,7 +476,7 @@ export class TonIndexerClient {
   private async request(
     config: NormalizedTonIndexerConfig,
     pathname: string,
-    parameters: Record<string, string | number>,
+    parameters: Record<string, string | number | string[]>,
     interval: number
   ): Promise<unknown> {
     const url = buildUrl(config.endpoint, pathname, parameters)
@@ -375,10 +524,12 @@ function normalizeConfig(config: TonIndexerConfig): NormalizedTonIndexerConfig {
   return { enabled: config.enabled, endpoint, ...(apiKey ? { apiKey } : {}) }
 }
 
-function buildUrl(endpoint: URL, pathname: string, parameters: Record<string, string | number>): URL {
+function buildUrl(endpoint: URL, pathname: string, parameters: Record<string, string | number | string[]>): URL {
   const url = new URL(endpoint.toString())
   url.pathname = `${url.pathname.replace(/\/+$/, '')}/${pathname.replace(/^\/+/, '')}`
-  for (const [key, value] of Object.entries(parameters)) url.searchParams.set(key, String(value))
+  for (const [key, value] of Object.entries(parameters)) {
+    for (const entry of Array.isArray(value) ? value : [value]) url.searchParams.append(key, String(entry))
+  }
   return url
 }
 

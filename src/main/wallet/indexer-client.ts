@@ -141,6 +141,48 @@ export async function enrichReceivedJettons(
   return enriched
 }
 
+export async function enrichReceivedAssets(
+  indexer: TonIndexerClient,
+  address: string,
+  history: WalletTransaction[],
+  includeUnmatched: boolean
+): Promise<WalletTransaction[]> {
+  if (!indexer.isEnabled() || !address) return history
+  if (!includeUnmatched && !history.some((tx) => tx.type === 'receive' && tx.hash)) return history
+
+  const [enriched, receipts] = await Promise.all([
+    enrichReceivedJettons(indexer, address, history, includeUnmatched).catch(() => history),
+    indexer.getReceivedNftActions(address, Math.min(1000, Math.max(50, history.length))).catch(() => []),
+  ])
+  const byHash = new Map(receipts.map((receipt) => [toHexHash(receipt.hash), receipt]))
+  const matched = new Set<string>()
+  const result = enriched.map((tx) => {
+    if (!tx.hash || tx.type !== 'receive') return tx
+    const key = toHexHash(tx.hash)
+    const receipt = byHash.get(key)
+    if (!receipt) return tx
+    matched.add(key)
+    return { ...tx, nft: receipt.nft }
+  })
+  if (includeUnmatched) {
+    for (const [hash, receipt] of byHash) {
+      if (matched.has(hash)) continue
+      result.push({
+        id: hash,
+        hash,
+        type: 'receive',
+        amount: '0',
+        address: receipt.nft.address,
+        status: 'confirmed',
+        timestamp: receipt.timestamp,
+        fee: receipt.fee,
+        nft: receipt.nft,
+      })
+    }
+  }
+  return result
+}
+
 export async function fetchHistoryViaIndexer(
   indexer: TonIndexerClient,
   address: string,

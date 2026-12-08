@@ -7,6 +7,7 @@
     "createWallet": "Создать кошелёк"
   },
   "tabs": {
+    "nfts": "NFTs",
     "transactions": "Транзакции",
     "jettons": "Жетоны",
     "send": "Отправить",

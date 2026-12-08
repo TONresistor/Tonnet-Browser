@@ -194,7 +194,7 @@ export const SendForm = memo(function SendForm({ onSend, isSending, error, balan
         <div className="flex gap-2">
           <Button
             type="button"
-            variant="outline"
+            variant="glass"
             className="flex-1"
             onClick={() => setConfirming(false)}
             disabled={isSending}

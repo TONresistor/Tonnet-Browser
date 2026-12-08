@@ -7,6 +7,7 @@
     "createWallet": "Create Wallet"
   },
   "tabs": {
+    "nfts": "NFTs",
     "transactions": "Transactions",
     "jettons": "Jettons",
     "send": "Send",
@@ -20,6 +21,24 @@
     "empty": "No jettons found.",
     "more": "Load more",
     "baseUnits": "{{balance}} base units"
+  },
+  "nfts": {
+    "collection": "Collection",
+    "address": "NFT address",
+    "collectionAddress": "Collection address",
+    "owner": "Owner",
+    "index": "Index",
+    "saleStatus": "Sale status",
+    "onSale": "Listed for sale",
+    "notOnSale": "Not listed",
+    "attributes": "Attributes",
+    "copyAddress": "Copy address",
+    "loading": "Loading NFTs…",
+    "disabled": "Enable the HTTP indexer in wallet settings to discover NFTs.",
+    "error": "Could not load NFTs. Refresh to retry.",
+    "empty": "No NFTs found.",
+    "more": "Load more",
+    "received": "NFT received"
   },
   "send": {
     "recipientLabel": "Recipient Address",

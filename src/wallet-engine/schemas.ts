@@ -31,6 +31,14 @@ export const WalletTransactionSchema = z.object({
       decimals: z.number().int().min(0).max(255).optional(),
     })
     .optional(),
+  nft: z
+    .object({
+      address: z.string().min(1),
+      sender: z.string().min(1),
+      name: z.string().optional(),
+      collection: z.string().optional(),
+    })
+    .optional(),
   id: z.string().min(1),
   type: z.enum(['send', 'receive', 'x402']),
   amount: z.string().regex(/^\d+$/),

@@ -81,11 +81,13 @@ export function TransactionDetailView({
   const amountColor = isReceive ? 'text-success' : 'text-foreground'
   const amountPrefix = isReceive ? '+' : '-'
   const jetton = transaction.jetton
-  const from = isReceive ? (jetton?.sender ?? transaction.address) : selfAddress
+  const nft = transaction.nft
+  const title = nft ? t('nfts.received') : t(`history.types.${transaction.type}`)
+  const from = isReceive ? (nft?.sender ?? jetton?.sender ?? transaction.address) : selfAddress
   const to = isReceive ? selfAddress : transaction.address
 
   return (
-    <section className="min-w-0" aria-label={t(`history.types.${transaction.type}`)}>
+    <section className="min-w-0" aria-label={title}>
       <div
         className={cn('flex flex-col items-center gap-2 text-center', compact ? 'px-1 pb-4 pt-1' : 'px-5 pb-5 pt-2')}
       >
@@ -102,28 +104,41 @@ export function TransactionDetailView({
             aria-hidden="true"
           />
         </div>
-        <p className="text-[13px] font-medium text-muted-foreground">{t(`history.types.${transaction.type}`)}</p>
-        <p
-          className={cn(
-            'max-w-full break-all font-bold leading-none tabular-nums',
-            compact ? 'text-[26px]' : 'text-[32px]',
-            amountColor
-          )}
-        >
-          {amountPrefix}
-          {jetton && jetton.decimals === undefined ? (
-            t('jettons.baseUnits', { balance: jetton.amount })
-          ) : (
-            <>
-              {jetton && jetton.decimals !== undefined
-                ? formatJettonBalance(jetton.amount, jetton.decimals)
-                : formatTonAmount(transaction.amount)}
-              <span className={cn('ml-1.5 font-semibold text-muted-foreground', compact ? 'text-base' : 'text-xl')}>
-                {jetton ? (jetton.symbol ?? t('tabs.jettons')) : 'GRAM'}
-              </span>
-            </>
-          )}
-        </p>
+        <p className="text-[13px] font-medium text-muted-foreground">{title}</p>
+        {nft ? (
+          <div className="min-w-0 max-w-full text-center">
+            <p className="break-words text-xl font-semibold text-foreground" dir="auto">
+              {nft.name ?? t('tabs.nfts')}
+            </p>
+            {nft.collection && (
+              <p className="break-words text-sm text-muted-foreground" dir="auto">
+                {nft.collection}
+              </p>
+            )}
+          </div>
+        ) : (
+          <p
+            className={cn(
+              'max-w-full break-all font-bold leading-none tabular-nums',
+              compact ? 'text-[26px]' : 'text-[32px]',
+              amountColor
+            )}
+          >
+            {amountPrefix}
+            {jetton && jetton.decimals === undefined ? (
+              t('jettons.baseUnits', { balance: jetton.amount })
+            ) : (
+              <>
+                {jetton && jetton.decimals !== undefined
+                  ? formatJettonBalance(jetton.amount, jetton.decimals)
+                  : formatTonAmount(transaction.amount)}
+                <span className={cn('ml-1.5 font-semibold text-muted-foreground', compact ? 'text-base' : 'text-xl')}>
+                  {jetton ? (jetton.symbol ?? t('tabs.jettons')) : 'GRAM'}
+                </span>
+              </>
+            )}
+          </p>
+        )}
       </div>
 
       <div className="space-y-4">

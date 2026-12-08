@@ -23,7 +23,8 @@ export class WalletManager extends WalletEngine {
     fallbackHistory?: (address: string, limit: number) => Promise<import('../../shared/types').WalletTransaction[]>,
     enrichHistory?: (
       address: string,
-      history: import('../../shared/types').WalletTransaction[]
+      history: import('../../shared/types').WalletTransaction[],
+      includeUnmatched: boolean
     ) => Promise<import('../../shared/types').WalletTransaction[]>
   ) {
     const legacyLeases = new SafeStorageWrapper('wallet-seqno-leases', {

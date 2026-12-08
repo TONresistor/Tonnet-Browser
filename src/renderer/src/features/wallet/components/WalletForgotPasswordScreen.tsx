@@ -146,7 +146,7 @@ export function WalletForgotPasswordScreen({
       )}
 
       {!confirmingRemoval && (
-        <Button type="button" variant="ghost" size="sm" onClick={onBack} className="w-full text-muted-foreground">
+        <Button type="button" variant="glass" size="sm" onClick={onBack} className="w-full">
           <ArrowLeft className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
           Back to unlock
         </Button>
@@ -166,7 +166,7 @@ export function WalletForgotPasswordScreen({
           <span className="text-sm font-semibold text-heading">Wallet</span>
         </div>
         {onClose && (
-          <Button variant="ghost" size="icon" className="h-6 w-6 rounded-full" onClick={onClose}>
+          <Button variant="glass" size="icon" className="size-8" onClick={onClose} aria-label="Close">
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
         )}

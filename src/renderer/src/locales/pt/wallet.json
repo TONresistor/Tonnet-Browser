@@ -7,6 +7,7 @@
     "createWallet": "Criar carteira"
   },
   "tabs": {
+    "nfts": "NFTs",
     "transactions": "Transações",
     "jettons": "Jettons",
     "send": "Enviar",

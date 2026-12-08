@@ -35,6 +35,14 @@ export const WalletTransactionSchema = z.object({
       decimals: z.number().int().min(0).max(255).optional(),
     })
     .optional(),
+  nft: z
+    .object({
+      address: z.string().min(1),
+      sender: z.string().min(1),
+      name: z.string().optional(),
+      collection: z.string().optional(),
+    })
+    .optional(),
   id: z.string().min(1),
   type: z.enum(['send', 'receive', 'x402']),
   amount: z.string().regex(/^\d+$/),
@@ -240,6 +248,35 @@ export const walletGetJettonsContract = defineRequest({
     }),
   ]),
   errors: ['WALLET_JETTONS_FAILED', 'WALLET_LOCKED', 'WALLET_UNAVAILABLE', 'IDENTITY_CHANGED'],
+})
+const WalletNftSchema = z.object({
+  address: z.string().min(1),
+  name: z.string().optional(),
+  collection: z.string().optional(),
+  thumbnail: z.string().optional(),
+  description: z.string().optional(),
+  collectionDescription: z.string().optional(),
+  collectionAddress: z.string().optional(),
+  ownerAddress: z.string().optional(),
+  index: z.string().regex(/^\d+$/).optional(),
+  onSale: z.boolean().optional(),
+  attributes: z.array(z.object({ label: z.string(), value: z.string() })).optional(),
+})
+export type WalletNft = z.infer<typeof WalletNftSchema>
+
+export const walletGetNftsContract = defineRequest({
+  ...mainBase,
+  channel: WALLET_CONTRACT_CHANNELS.getNfts,
+  input: z.tuple([z.number().int().nonnegative().safe()]),
+  output: z.discriminatedUnion('status', [
+    z.object({ status: z.literal('disabled') }),
+    z.object({
+      status: z.literal('ready'),
+      nfts: z.array(WalletNftSchema),
+      nextOffset: z.number().int().positive().safe().nullable(),
+    }),
+  ]),
+  errors: ['WALLET_NFTS_FAILED', 'WALLET_LOCKED', 'WALLET_UNAVAILABLE', 'IDENTITY_CHANGED'],
 })
 export const walletClearHistoryContract = defineRequest({
   ...mainBase,
@@ -509,6 +546,7 @@ export const WALLET_REQUEST_CONTRACTS = [
   walletSendContract,
   walletGetHistoryContract,
   walletGetJettonsContract,
+  walletGetNftsContract,
   walletClearHistoryContract,
   walletExportKeyContract,
   walletApprovePaymentContract,

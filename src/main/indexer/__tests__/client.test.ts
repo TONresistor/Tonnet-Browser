@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { TonIndexerClient, TonIndexerDisabledError } from '../client'
-import { enrichReceivedJettons } from '../../wallet/indexer-client'
+import { enrichReceivedAssets, enrichReceivedJettons } from '../../wallet/indexer-client'
 import type { WalletTransaction } from '../../../shared/types'
 
 const jettonOwner = `0:${'11'.repeat(32)}`
@@ -132,6 +132,103 @@ describe('TonIndexerClient', () => {
       jetton: { master: jettonMaster, amount: '1000000', symbol: 'USDT', decimals: 6 },
     })
     expect(result[1]).toEqual(otherReceipt)
+  })
+
+  it('lists the active owner’s NFTs with collection metadata and without a collection filter', async () => {
+    const item = `0:${'33'.repeat(32)}`
+    const fetchFn = vi.fn(async (_url: URL | string) =>
+      Response.json({
+        nft_items: [
+          { address: item, owner_address: jettonOwner, collection_address: jettonMaster },
+          { address: jettonOwner, owner_address: jettonMaster },
+        ],
+        metadata: {
+          [item]: {
+            token_info: [
+              {
+                type: 'nft_items',
+                name: 'Collectible #1',
+                extra: { _image_small: 'https://proxy.toncenter.com/example' },
+              },
+            ],
+          },
+          [jettonMaster]: { token_info: [{ type: 'nft_collections', name: 'Collectibles' }] },
+        },
+      })
+    )
+    const client = new TonIndexerClient(() => ({ enabled: true, endpoint: 'https://indexer.example/api/v3' }), {
+      fetch: fetchFn,
+    })
+
+    await expect(client.getNftItems({ ownerAddress: jettonOwner, offset: 50, limit: 2 })).resolves.toMatchObject({
+      nfts: [
+        {
+          address: item,
+          name: 'Collectible #1',
+          collection: 'Collectibles',
+          thumbnailUrl: 'https://proxy.toncenter.com/example',
+        },
+      ],
+      nextOffset: 52,
+    })
+    const url = fetchFn.mock.calls[0][0] as URL
+    expect(url.pathname).toBe('/api/v3/nft/items')
+    expect(Object.fromEntries(url.searchParams)).toEqual({ owner_address: jettonOwner, offset: '50', limit: '2' })
+  })
+
+  it('records one NFT receipt per NFT and distinguishes ownership notifications from excess GRAM', async () => {
+    const item = `0:${'33'.repeat(32)}`
+    const silentItem = `0:${'44'.repeat(32)}`
+    const hash = (byte: number) => Buffer.alloc(32, byte).toString('hex')
+    const message = (opcode: string) => ({ opcode, source: item })
+    const action = {
+      type: 'nft_transfer',
+      success: true,
+      details: { nft_item: item, old_owner: jettonMaster, new_owner: jettonOwner },
+      transactions_full: [
+        { account: jettonOwner, hash: hash(1), now: 1, in_msg: message('0xd53276db') },
+        { account: jettonOwner, hash: hash(2), now: 2, total_fees: '42', in_msg: message('0x05138d91') },
+      ],
+    }
+    const client = new TonIndexerClient(
+      () => ({ enabled: true, apiKey: 'test', endpoint: 'https://indexer.example/api/v3' }),
+      {
+        fetch: vi.fn(async (input) => {
+          const url = new URL(input)
+          if (url.searchParams.get('action_type') === 'jetton_transfer') return Response.json({ actions: [] })
+          expect(url.searchParams.getAll('action_type')).toEqual(['nft_transfer', 'nft_purchase'])
+          expect(url.searchParams.get('include_transactions')).toBe('true')
+          return Response.json({
+            actions: [
+              action,
+              {
+                ...action,
+                details: { ...action.details, nft_item: silentItem },
+                transactions_full: [{ account: silentItem, hash: hash(3), now: 3, in_msg: message('0x5fcc3d14') }],
+              },
+            ],
+            metadata: { [item]: { token_info: [{ type: 'nft_items', name: 'Collectible #1' }] } },
+          })
+        }),
+      }
+    )
+    const received = (byte: number): WalletTransaction => ({
+      id: hash(byte),
+      hash: hash(byte),
+      address: item,
+      amount: '1',
+      type: 'receive',
+      status: 'confirmed',
+      timestamp: byte * 1000,
+      fee: '42',
+    })
+
+    const result = await enrichReceivedAssets(client, jettonOwner, [received(1), received(2)], true)
+    expect(result).toHaveLength(3)
+    expect(result[0]).toEqual(received(1))
+    expect(result[1]).toMatchObject({ hash: hash(2), fee: '42', nft: { address: item, name: 'Collectible #1' } })
+    expect(result[2]).toMatchObject({ hash: hash(3), nft: { address: silentItem }, amount: '0' })
+    expect(result[2].fee).toBeUndefined()
   })
 
   it('rejects remote HTTP endpoints while allowing local HTTP endpoints', async () => {
