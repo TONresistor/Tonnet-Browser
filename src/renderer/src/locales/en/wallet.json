@@ -41,6 +41,8 @@
     "received": "NFT received"
   },
   "send": {
+    "asset": "Asset",
+    "jettonFee": "Network fees are paid in GRAM",
     "recipientLabel": "Recipient Address",
     "recipientPlaceholder": "EQ.., UQ.. or .ton",
     "amountLabel": "Amount",

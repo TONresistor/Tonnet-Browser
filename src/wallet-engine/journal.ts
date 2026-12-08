@@ -26,6 +26,15 @@ export const OperationSchema = z.object({
   requestHash: z.string().optional(),
   comment: z.string().optional(),
   commentEncrypted: z.boolean().optional(),
+  jetton: z
+    .object({
+      master: z.string(),
+      recipient: z.string(),
+      amount: z.string().regex(/^\d+$/),
+      decimals: z.number().int().min(0).max(255),
+      symbol: z.string().optional(),
+    })
+    .optional(),
   messages: z
     .array(
       z.object({

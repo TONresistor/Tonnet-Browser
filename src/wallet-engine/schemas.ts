@@ -29,6 +29,7 @@ export const WalletTransactionSchema = z.object({
       amount: z.string().regex(/^\d+$/),
       symbol: z.string().optional(),
       decimals: z.number().int().min(0).max(255).optional(),
+      settlement: z.enum(['confirmed', 'failed']).optional(),
     })
     .optional(),
   nft: z

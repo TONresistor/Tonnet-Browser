@@ -5,10 +5,11 @@ import { getReserveKeyMessages } from '../../shared/reserve-key-messages'
 import { normalizeComment } from './comment'
 import { getSetting } from '../settings'
 
-function formatGram(nano: string): string {
+function formatGram(nano: string, decimals = 9): string {
   const value = BigInt(nano)
-  const whole = value / 1_000_000_000n
-  const fraction = (value % 1_000_000_000n).toString().padStart(9, '0').replace(/0+$/, '')
+  const scale = 10n ** BigInt(decimals)
+  const whole = value / scale
+  const fraction = (value % scale).toString().padStart(decimals, '0').replace(/0+$/, '')
   return fraction ? `${whole}.${fraction}` : `${whole}`
 }
 
@@ -29,6 +30,7 @@ export function requestWalletTransferApproval(
     estimatedFee: string
     readOnly?: boolean
     reserveKeys?: { mlHash: string; slhHash: string }
+    jetton?: { master: string; decimals: number; symbol?: string }
   },
   id = `wallet-transfer-${crypto.randomUUID()}`
 ): Promise<WalletTransferApprovalResult> {
@@ -52,12 +54,14 @@ export function requestWalletTransferApproval(
         { x: 0, y: 0, width: bounds.width, height: bounds.height },
         {
           type: 'approval',
-          iconTon: true,
+          iconTon: !transfer.jetton,
           wide: Boolean(reserveKeysCopy),
           title: reserveKeysCopy?.title ?? 'Confirm wallet transfer',
           subtitle:
             reserveKeysCopy?.subtitle ?? (transfer.domain ? `Resolved from ${transfer.domain}` : 'TON Browser Wallet'),
-          amount: `${formatGram(transfer.amount)} GRAM`,
+          amount: transfer.jetton
+            ? `${formatGram(transfer.amount, transfer.jetton.decimals)} ${transfer.jetton.symbol ?? 'Jetton'}`
+            : `${formatGram(transfer.amount)} GRAM`,
           rows: [
             ...(transfer.recipients && transfer.recipients.length > 1
               ? transfer.recipients.map((recipient, index) => ({
@@ -71,6 +75,7 @@ export function requestWalletTransferApproval(
                     stacked: Boolean(reserveKeysCopy),
                   },
                 ]),
+            ...(transfer.jetton ? [{ label: 'Jetton contract', value: transfer.jetton.master }] : []),
             { label: reserveKeysCopy?.fee ?? 'Estimated fee', value: `~${formatGram(transfer.estimatedFee)} GRAM` },
             ...(transfer.reserveKeys
               ? [

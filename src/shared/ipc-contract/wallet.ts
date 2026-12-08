@@ -33,6 +33,7 @@ export const WalletTransactionSchema = z.object({
       amount: z.string().regex(/^\d+$/),
       symbol: z.string().optional(),
       decimals: z.number().int().min(0).max(255).optional(),
+      settlement: z.enum(['confirmed', 'failed']).optional(),
     })
     .optional(),
   nft: z
@@ -178,6 +179,12 @@ export const walletResolveRecipientContract = defineRequest({
   output: z.object({ address: z.string().min(1), domain: z.string().optional() }),
   errors: ['INVALID_RECIPIENT', 'DNS_RESOLUTION_FAILED', 'BRIDGE_DISCONNECTED'],
 })
+const WalletSendJettonSchema = z.object({
+  master: z.string().min(1).max(64),
+  decimals: z.number().int().min(0).max(255),
+})
+export type WalletSendJetton = z.infer<typeof WalletSendJettonSchema>
+
 export const walletSendContract = defineRequest({
   ...mainBase,
   channel: WALLET_CONTRACT_CHANNELS.send,
@@ -190,6 +197,7 @@ export const walletSendContract = defineRequest({
       .optional(),
     z.boolean().optional(),
     z.string().uuid().optional(),
+    WalletSendJettonSchema.optional(),
   ]),
   output: WalletTransactionSchema,
   errors: [

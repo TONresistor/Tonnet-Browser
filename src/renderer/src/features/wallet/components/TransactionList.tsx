@@ -67,7 +67,7 @@ export const TransactionList = memo(function TransactionList({
 
         const jetton = tx.jetton
         const nft = tx.nft
-        const counterparty = nft?.sender ?? jetton?.sender ?? tx.address
+        const counterparty = isReceive ? (nft?.sender ?? jetton?.sender ?? tx.address) : tx.address
 
         return (
           <button
@@ -326,6 +326,29 @@ export function WalletOverviewTabs({
   const { t } = useTranslation('wallet')
   const id = useId()
   const [activeTab, setActiveTab] = useState<(typeof overviewTabs)[number]>('transactions')
+  const lastUnindexedJettonAt = transactionList.transactions.reduce(
+    (latest, tx) =>
+      tx.type === 'send' && tx.jetton && tx.hash && !tx.jetton.settlement && tx.status !== 'failed'
+        ? Math.max(latest, tx.timestamp)
+        : latest,
+    0
+  )
+
+  useEffect(() => {
+    if (activeTab !== 'transactions' || Date.now() - lastUnindexedJettonAt > 120_000) return
+    let current = true
+    let timer: number | undefined
+    async function refresh() {
+      await walletClient.getHistory().catch(() => undefined)
+      if (current && Date.now() - lastUnindexedJettonAt <= 120_000)
+        timer = window.setTimeout(() => void refresh(), 10_000)
+    }
+    timer = window.setTimeout(() => void refresh(), 2_000)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [activeTab, lastUnindexedJettonAt])
 
   function navigateTabs(event: KeyboardEvent<HTMLButtonElement>) {
     let next: (typeof overviewTabs)[number]

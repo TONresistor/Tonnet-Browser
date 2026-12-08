@@ -41,6 +41,8 @@
     "received": "NFT reçu"
   },
   "send": {
+    "asset": "Actif",
+    "jettonFee": "Les frais réseau sont payés en GRAM",
     "recipientLabel": "Adresse du destinataire",
     "recipientPlaceholder": "EQ... ou 0:...",
     "amountLabel": "Montant",

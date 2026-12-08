@@ -5,7 +5,7 @@
 import type { DnsResolveResult, WalletState, WalletTransaction } from '../../../shared/types'
 import { Address } from '@ton/core'
 import { app, systemPreferences } from 'electron'
-import { toError, log } from './shared'
+import { IpcBoundaryError, toError, log } from './shared'
 import { emitContractToRenderer } from '../../events/renderer-events'
 import { getMainWindow } from '../../windows/main'
 import { WALLET_HISTORY_DEFAULT_LIMIT } from '../../wallet/constants'
@@ -38,6 +38,7 @@ import {
   walletRejectPaymentContract,
   walletResolveRecipientContract,
   walletSendContract,
+  type WalletSendJetton,
   walletRetryOperationContract,
   walletUnlockContract,
   walletLockContract,
@@ -118,6 +119,13 @@ function formatHistoryTransaction(transaction: WalletTransaction): WalletTransac
     }),
     ...(jetton && {
       jetton: { ...jetton, master: formatWalletAddress(jetton.master), sender: formatWalletAddress(jetton.sender) },
+      ...(transaction.type === 'send' &&
+        transaction.status === 'pending' &&
+        transaction.operationState === 'included' &&
+        transaction.execution === 'succeeded' &&
+        !jetton.settlement && {
+          status: 'confirmed' as const,
+        }),
     }),
   }
 }
@@ -230,7 +238,14 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
 
   secureContractHandle(
     walletSendContract,
-    async (to, amount, comment?: string, encryptedComment = false, operationId?: string) => {
+    async (
+      to,
+      amount,
+      comment?: string,
+      encryptedComment = false,
+      operationId: string = crypto.randomUUID(),
+      jetton?: WalletSendJetton
+    ) => {
       const state = walletManager.getState()
       if (!state.isCreated) ipcFailure('WALLET_UNAVAILABLE', 'Wallet is not initialized')
       if (state.needsPasswordSetup) ipcFailure('WALLET_PASSWORD_REQUIRED', 'Set a wallet password before sending')
@@ -241,9 +256,55 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
       if (!walletIdentity) ipcFailure('WALLET_UNAVAILABLE', 'Wallet identity is unavailable')
       if (BigInt(amount) <= 0n) ipcFailure('INVALID_AMOUNT', 'Amount must be greater than zero')
       const approvalId = `wallet-transfer-${crypto.randomUUID()}`
+      const session = jetton ? walletManager.getSessionRevision() : undefined
       try {
+        if (jetton) {
+          if (encryptedComment) ipcFailure('ENCRYPTED_COMMENT_UNAVAILABLE', 'Jetton comments use clear text')
+          const master = Address.isFriendly(jetton.master) ? Address.parseFriendly(jetton.master) : undefined
+          if (!master || master.isTestOnly || master.address.workChain !== 0)
+            ipcFailure('INVALID_RECIPIENT', 'Expected a mainnet jetton contract')
+          const address = master.address.toString()
+          const previous = walletManager.getOperation(operationId)?.jetton
+          const asset =
+            previous && Address.parse(previous.master).equals(master.address)
+              ? previous
+              : (
+                  await registry.tonIndexerClient.getJettonWallets(walletIdentity.addressRaw, 0, 1, address)
+                ).jettons.find((token) => Address.parse(token.master).equals(master.address))
+          if (!asset || asset.decimals !== jetton.decimals)
+            ipcFailure('INVALID_AMOUNT', 'Unable to verify jetton precision. Reopen Send and choose the jetton again.')
+          if (walletManager.getSessionRevision() !== session)
+            ipcFailure('IDENTITY_CHANGED', 'Wallet session changed while preparing the jetton transfer')
+          return formatHistoryTransaction(
+            await walletManager.sendJetton(
+              {
+                to,
+                amount,
+                comment,
+                operationId,
+                asset: { master: address, decimals: jetton.decimals, symbol: asset.symbol },
+              },
+              async (review, token, domain) => {
+                const decision = await requestWalletTransferApproval(
+                  overlayManager,
+                  {
+                    address: token.recipient,
+                    amount: token.amount,
+                    domain,
+                    comment,
+                    estimatedFee: review.estimatedFee,
+                    jetton: token,
+                    readOnly: true,
+                  },
+                  approvalId
+                )
+                return decision.action === 'approve'
+              }
+            )
+          )
+        }
         return await walletManager.sendNative(
-          { to, amount, comment, encrypted: encryptedComment, operationId: operationId ?? crypto.randomUUID() },
+          { to, amount, comment, encrypted: encryptedComment, operationId },
           async (review) =>
             requestWalletTransferApproval(
               overlayManager,
@@ -259,9 +320,11 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
             )
         )
       } catch (error) {
+        if (error instanceof IpcBoundaryError) throw error
         if (
           error instanceof WalletEngineError &&
           [
+            'INVALID_AMOUNT',
             'INSUFFICIENT_BALANCE',
             'USER_CANCELLED',
             'TRANSFER_EXPIRED',
@@ -284,14 +347,18 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
 
   secureContractHandle(walletRetryOperationContract, async (operationId) => {
     const approvalId = `wallet-retry-${crypto.randomUUID()}`
+    const jetton = walletManager.getOperation(operationId)?.jetton
     try {
       return await walletManager.retryOperation(operationId, async (review) => {
         const decision = await requestWalletTransferApproval(
           overlayManager,
           {
-            address: review.messages[0].address,
-            amount: review.messages.reduce((total, message) => total + BigInt(message.amount), 0n).toString(),
-            recipients: review.messages,
+            address: formatWalletAddress(jetton?.recipient ?? review.messages[0].address),
+            amount:
+              jetton?.amount ??
+              review.messages.reduce((total, message) => total + BigInt(message.amount), 0n).toString(),
+            recipients: jetton ? undefined : review.messages,
+            jetton,
             estimatedFee: review.estimatedFee,
             readOnly: true,
             comment: walletManager.getOperation(operationId)?.comment,

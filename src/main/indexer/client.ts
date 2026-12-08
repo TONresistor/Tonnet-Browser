@@ -1,6 +1,6 @@
 import { Address } from '@ton/core'
 import { z } from 'zod'
-import type { WalletJetton, WalletNft } from '../../shared/ipc-contract/wallet'
+import type { WalletJetton, WalletNft, WalletTransaction } from '../../shared/ipc-contract/wallet'
 import { isAllowedTonIndexerEndpoint } from '../../shared/schemas'
 
 const DEFAULT_TIMEOUT_MS = 15_000
@@ -119,7 +119,7 @@ const JettonActionTransactionSchema = z.object({
 
 const JettonTransferActionSchema = z.object({
   type: z.literal('jetton_transfer'),
-  success: z.literal(true),
+  success: z.boolean(),
   transactions: z.array(z.string()),
   transactions_full: z.array(JettonActionTransactionSchema).optional(),
   finality: z.string().optional(),
@@ -127,7 +127,7 @@ const JettonTransferActionSchema = z.object({
     asset: z.string(),
     sender: z.string(),
     receiver: z.string(),
-    receiver_jetton_wallet: z.string(),
+    receiver_jetton_wallet: z.string().nullish(),
     amount: DecimalStringSchema,
   }),
 })
@@ -292,7 +292,8 @@ export class TonIndexerClient {
   async getJettonWallets(
     ownerAddress: string,
     offset: number,
-    limit: number
+    limit: number,
+    masterAddress?: string
   ): Promise<{
     jettons: Array<WalletJetton & { logoUrl?: string }>
     nextOffset: number | null
@@ -303,6 +304,7 @@ export class TonIndexerClient {
       await this.get('/jetton/wallets', {
         owner_address: owner.toRawString(),
         exclude_zero_balance: 'true',
+        ...(masterAddress && { jetton_address: masterAddress }),
         offset,
         limit,
       })
@@ -331,7 +333,8 @@ export class TonIndexerClient {
       const action = JettonTransferActionSchema.safeParse(raw).data
       if (!action || (action.finality && action.finality !== 'finalized')) return []
       const { details, transactions } = action
-      if (!Address.parse(details.receiver).equals(owner)) return []
+      if (!action.success || !details.receiver_jetton_wallet || !Address.parse(details.receiver).equals(owner))
+        return []
       const master = Address.parse(details.asset)
       const wallet = Address.parse(details.receiver_jetton_wallet)
       const { symbol, decimals } = getJettonMetadata(metadata, master)
@@ -362,6 +365,47 @@ export class TonIndexerClient {
         },
       ]
     })
+  }
+
+  async getSentJettonSettlements(address: string, transactions: readonly WalletTransaction[]) {
+    const owner = Address.parse(address)
+    const unindexed = transactions.filter(
+      (tx) => tx.type === 'send' && tx.hash && tx.jetton && !tx.jetton.settlement && tx.status !== 'failed'
+    )
+    const settlements = new Map<string, 'confirmed' | 'failed'>()
+    // Keep the list of hashes small enough for the indexer's GET endpoint.
+    for (let offset = 0; offset < unindexed.length; offset += 25) {
+      const page = unindexed.slice(offset, offset + 25)
+      const byHash = new Map(page.map((tx) => [tx.hash!, tx]))
+      const { actions } = ActionsResponseSchema.parse(
+        await this.get('/actions', {
+          account: owner.toRawString(),
+          action_type: 'jetton_transfer',
+          tx_hash: [...byHash.keys()],
+          include_transactions: 'true',
+          limit: 100,
+        })
+      )
+      for (const raw of actions) {
+        const action = JettonTransferActionSchema.safeParse(raw).data
+        if (!action || (action.finality && action.finality !== 'finalized')) continue
+        const { details } = action
+        if (!Address.parse(details.sender).equals(owner)) continue
+        for (const entry of action.transactions_full ?? []) {
+          const hash = Buffer.from(entry.hash, /^[0-9a-f]{64}$/i.test(entry.hash) ? 'hex' : 'base64').toString('hex')
+          const tx = byHash.get(hash)
+          if (!tx?.jetton || !Address.parse(entry.account).equals(owner)) continue
+          if (
+            !Address.parse(details.receiver).equals(Address.parse(tx.address)) ||
+            !Address.parse(details.asset).equals(Address.parse(tx.jetton.master)) ||
+            details.amount !== tx.jetton.amount
+          )
+            continue
+          settlements.set(hash, action.success ? 'confirmed' : 'failed')
+        }
+      }
+    }
+    return settlements
   }
 
   async getReceivedNftActions(address: string, limit: number) {

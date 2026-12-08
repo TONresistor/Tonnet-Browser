@@ -1,3 +1,4 @@
+import type { WalletSendJetton } from '@shared/ipc-contract/wallet'
 import type { SettingsChangedEvent } from '@shared/ipc-events'
 import type { PaymentNotificationData, WalletState, WalletTransaction, WalletSnapshot } from '@shared/types'
 import type { WalletSettings } from '@shared/types'
@@ -28,8 +29,17 @@ export const walletClient = {
   setPageOpen: (open: boolean) => window.electron.wallet.setPageOpen(open),
   setSensitiveDisplay: (active: boolean) => window.electron.wallet.setSensitiveDisplay(active),
   getBalance: () => window.electron.wallet.getBalance(),
-  send: (to: string, amount: string, comment?: string, encryptedComment?: boolean, operationId?: string) =>
-    window.electron.wallet.send(to, amount, comment, encryptedComment, operationId),
+  send: (
+    to: string,
+    amount: string,
+    comment?: string,
+    encryptedComment?: boolean,
+    operationId?: string,
+    jetton?: WalletSendJetton
+  ) =>
+    jetton
+      ? window.electron.wallet.send(to, amount, comment, encryptedComment, operationId, jetton)
+      : window.electron.wallet.send(to, amount, comment, encryptedComment, operationId),
   retryOperation: (id: string) => window.electron.wallet.retryOperation(id),
   resolveRecipient: (recipient: string) => window.electron.wallet.resolveRecipient(recipient),
   getHistory: (limit?: number) => window.electron.wallet.getHistory(limit),

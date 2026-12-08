@@ -1,3 +1,4 @@
+import type { WalletSendJetton } from '@shared/ipc-contract/wallet'
 /**
  * Wallet store.
  * Non-persisted runtime wallet state — synced from main via IPC.
@@ -51,7 +52,13 @@ interface WalletStore {
   markBackupVerified: (challengeId: string, password: string | undefined, answers: string[]) => Promise<void>
   changePassword: (currentPassword: string, nextPassword: string) => Promise<void>
   refreshBalance: () => Promise<void>
-  send: (to: string, amount: string, comment?: string, encryptedComment?: boolean) => Promise<void>
+  send: (
+    to: string,
+    amount: string,
+    comment?: string,
+    encryptedComment?: boolean,
+    jetton?: WalletSendJetton
+  ) => Promise<void>
   loadHistory: (limit?: number) => Promise<void>
   clearHistory: () => Promise<void>
   deleteWallet: (password: string) => Promise<void>
@@ -77,7 +84,9 @@ function forgetPendingSend(id: string): void {
 }
 function confirmedSend(transactions: readonly WalletTransaction[], id: string): boolean {
   return transactions.some(
-    (transaction) => (transaction.operationId === id || transaction.id === id) && transaction.status === 'confirmed'
+    (transaction) =>
+      (transaction.operationId === id || transaction.id === id) &&
+      (transaction.status === 'confirmed' || transaction.jetton?.settlement === 'failed')
   )
 }
 
@@ -253,14 +262,28 @@ export const useWalletStore = create<WalletStore>((set, get) => {
       }
     },
 
-    send: async (to: string, amount: string, comment?: string, encryptedComment?: boolean) => {
+    send: async (
+      to: string,
+      amount: string,
+      comment?: string,
+      encryptedComment?: boolean,
+      jetton?: WalletSendJetton
+    ) => {
       const saved = pendingSend()
       const completedAtEntry = saved ? confirmedSend(get().transactions, saved.id) : false
       const intent = Array.from(
         new Uint8Array(
           await crypto.subtle.digest(
             'SHA-256',
-            new TextEncoder().encode(JSON.stringify([to, amount, comment, encryptedComment]))
+            new TextEncoder().encode(
+              JSON.stringify([
+                to,
+                amount,
+                comment,
+                encryptedComment,
+                ...(jetton ? [jetton.master, jetton.decimals] : []),
+              ])
+            )
           )
         ),
         (byte) => byte.toString(16).padStart(2, '0')
@@ -274,7 +297,9 @@ export const useWalletStore = create<WalletStore>((set, get) => {
       }
       set({ isSending: true, error: null })
       try {
-        const transaction = await walletClient.send(to, amount, comment, encryptedComment, operationId)
+        const transaction = jetton
+          ? await walletClient.send(to, amount, comment, encryptedComment, operationId, jetton)
+          : await walletClient.send(to, amount, comment, encryptedComment, operationId)
         if (transaction.status !== 'pending') forgetPendingSend(operationId)
         void refreshSnapshot().catch(() => undefined)
         if (transaction.status === 'failed')

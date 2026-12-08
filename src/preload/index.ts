@@ -40,6 +40,7 @@ import type {
   walletRejectPaymentContract,
   walletResolveRecipientContract,
   walletSendContract,
+  WalletSendJetton,
   walletRetryOperationContract,
   walletSetupPasswordContract,
   walletUnlockContract,
@@ -337,14 +338,22 @@ const electronAPI = {
     retrySystemStorage: () =>
       invokeChannel<typeof walletRetrySystemStorageContract>(IPC_CHANNELS.WALLET_RETRY_SYSTEM_STORAGE),
     getBalance: () => invokeChannel<typeof walletGetBalanceContract>(IPC_CHANNELS.WALLET_GET_BALANCE),
-    send: (to: string, amount: string, comment?: string, encryptedComment?: boolean, operationId?: string) =>
+    send: (
+      to: string,
+      amount: string,
+      comment?: string,
+      encryptedComment?: boolean,
+      operationId?: string,
+      jetton?: WalletSendJetton
+    ) =>
       invokeChannel<typeof walletSendContract>(
         IPC_CHANNELS.WALLET_SEND,
         to,
         amount,
         comment,
         encryptedComment,
-        operationId
+        operationId,
+        jetton
       ),
     retryOperation: (id: string) =>
       invokeChannel<typeof walletRetryOperationContract>(IPC_CHANNELS.WALLET_RETRY_OPERATION, id),

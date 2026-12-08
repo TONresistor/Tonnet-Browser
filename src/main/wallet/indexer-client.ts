@@ -148,17 +148,24 @@ export async function enrichReceivedAssets(
   includeUnmatched: boolean
 ): Promise<WalletTransaction[]> {
   if (!indexer.isEnabled() || !address) return history
-  if (!includeUnmatched && !history.some((tx) => tx.type === 'receive' && tx.hash)) return history
-
-  const [enriched, receipts] = await Promise.all([
-    enrichReceivedJettons(indexer, address, history, includeUnmatched).catch(() => history),
-    indexer.getReceivedNftActions(address, Math.min(1000, Math.max(50, history.length))).catch(() => []),
+  const readReceipts = includeUnmatched || history.some((tx) => tx.type === 'receive' && tx.hash)
+  const [enriched, receipts, settlements] = await Promise.all([
+    readReceipts ? enrichReceivedJettons(indexer, address, history, includeUnmatched).catch(() => history) : history,
+    readReceipts
+      ? indexer.getReceivedNftActions(address, Math.min(1000, Math.max(50, history.length))).catch(() => [])
+      : [],
+    indexer.getSentJettonSettlements(address, history).catch(() => undefined),
   ])
   const byHash = new Map(receipts.map((receipt) => [toHexHash(receipt.hash), receipt]))
   const matched = new Set<string>()
   const result = enriched.map((tx) => {
-    if (!tx.hash || tx.type !== 'receive') return tx
+    if (!tx.hash) return tx
     const key = toHexHash(tx.hash)
+    if (tx.type === 'send' && tx.jetton) {
+      const settlement = settlements?.get(key)
+      return settlement ? { ...tx, status: settlement, jetton: { ...tx.jetton, settlement } } : tx
+    }
+    if (tx.type !== 'receive') return tx
     const receipt = byHash.get(key)
     if (!receipt) return tx
     matched.add(key)
