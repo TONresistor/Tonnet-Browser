@@ -1091,6 +1091,7 @@ export class WalletEngine extends EventEmitter {
       to: string
       amount: string
       comment?: string
+      encrypted?: boolean
       operationId: string
       asset: Pick<NonNullable<WalletOperation['jetton']>, 'master' | 'decimals' | 'symbol'>
     },
@@ -1107,6 +1108,7 @@ export class WalletEngine extends EventEmitter {
     const session = this.sessionRevision
     const identity = this.getIdentitySnapshot()!
     const master = parseMainnetAddress(input.asset.master).toString()
+    const encrypted = Boolean(input.encrypted && input.comment)
     const requestHash = intentFingerprint([
       'jetton',
       input.to,
@@ -1114,6 +1116,7 @@ export class WalletEngine extends EventEmitter {
       input.comment ?? null,
       master,
       input.asset.decimals,
+      ...(encrypted ? [true] : []),
     ])
     const prior = this.journal.get(input.operationId)
     if (prior) {
@@ -1126,6 +1129,13 @@ export class WalletEngine extends EventEmitter {
     this.assertWalletSession(session)
     this.assertWalletIdentity(identity)
     const destination = parseMainnetAddress(recipient.address).toString({ bounceable: false })
+    const body = input.comment
+      ? encrypted
+        ? await this.prepareEncryptedComment(destination, input.comment, identity).catch(() => {
+            throw new WalletEngineError('ENCRYPTED_COMMENT_UNAVAILABLE', 'Unable to encrypt the jetton comment')
+          })
+        : encodeCommentBody(input.comment)
+      : undefined
     const [message] = await this.resolveTonConnectItems(
       [
         {
@@ -1133,7 +1143,7 @@ export class WalletEngine extends EventEmitter {
           master,
           destination,
           amount: input.amount,
-          ...(input.comment && { forwardPayload: encodeCommentBody(input.comment).toBoc().toString('base64') }),
+          ...(body && { forwardPayload: body.toBoc().toString('base64') }),
         },
       ],
       identity.addressRaw,
@@ -1146,6 +1156,7 @@ export class WalletEngine extends EventEmitter {
         requestHash,
         jetton,
         comment: input.comment,
+        commentEncrypted: encrypted,
         messages: [{ ...message, bounce: true }],
       },
       (review) => authorize(review, jetton, recipient.domain),

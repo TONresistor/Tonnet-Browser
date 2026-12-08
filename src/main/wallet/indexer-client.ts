@@ -1,5 +1,5 @@
 import { Address } from '@ton/core'
-import { isEncryptedCommentBody, isReserveKeyMessage } from '../../wallet-engine'
+import { isReserveKeyMessage, readEncryptedTransferComment } from '../../wallet-engine'
 import { createLogger } from '../../shared/logger'
 import type { WalletTransaction } from '../../shared/types'
 import type { TonIndexerClient, TonIndexerMessage, TonIndexerTransaction } from '../indexer/client'
@@ -61,14 +61,14 @@ function mapTransaction(tx: TonIndexerTransaction, wallet: string): WalletTransa
     comment = messageComment(inMsg)
   }
 
-  if (amount === '0') return null
+  const message = type === 'send' ? outgoing : inMsg
+  const encryptedComment = readEncryptedTransferComment(message?.source, message?.message_content?.body, type)
+  if (amount === '0' && !encryptedComment) return null
 
   const rawTime = Number(tx.now)
   if (!rawTime || !Number.isFinite(rawTime)) return null
 
   const hash = toHexHash(tx.hash)
-  const message = type === 'send' ? outgoing : inMsg
-  const body = message?.message_content?.body
   return {
     id: hash || tx.lt || '',
     type,
@@ -79,14 +79,9 @@ function mapTransaction(tx: TonIndexerTransaction, wallet: string): WalletTransa
     hash,
     lt: tx.lt || undefined,
     fee: tx.total_fees,
-    comment: isEncryptedCommentBody(body ?? undefined) ? undefined : comment || undefined,
+    comment: encryptedComment ? undefined : comment || undefined,
     ...(registration && { reserveKeyRegistration: true }),
-    ...(isEncryptedCommentBody(body ?? undefined) && body && message?.source
-      ? {
-          commentEncrypted: true,
-          encryptedComment: { sender: message.source, body },
-        }
-      : {}),
+    ...(encryptedComment && { commentEncrypted: true, encryptedComment }),
   }
 }
 

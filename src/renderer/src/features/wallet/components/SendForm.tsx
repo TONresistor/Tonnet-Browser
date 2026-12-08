@@ -164,10 +164,16 @@ export const SendForm = memo(function SendForm({ onSend, isSending, error, balan
   const handleSend = async () => {
     try {
       if (jetton) {
-        await onSend(to, amountUnits.toString(), trimmedComment || undefined, false, {
-          master: jetton.master,
-          decimals,
-        })
+        await onSend(
+          to,
+          amountUnits.toString(),
+          trimmedComment || undefined,
+          encryptedComment && Boolean(trimmedComment),
+          {
+            master: jetton.master,
+            decimals,
+          }
+        )
       } else {
         await onSend(
           to,
@@ -324,7 +330,6 @@ export const SendForm = memo(function SendForm({ onSend, isSending, error, balan
                 onChange={(event) => {
                   setSelectedMaster(event.target.value)
                   setAmount('')
-                  setEncryptedComment(false)
                 }}
               >
                 <option value="">GRAM</option>
@@ -353,12 +358,10 @@ export const SendForm = memo(function SendForm({ onSend, isSending, error, balan
           <label className="text-sm font-medium text-foreground" htmlFor="send-comment">
             {t('send.commentLabel')}
           </label>
-          {!jetton && (
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground">{t('send.encryptedLabel')}</span>
-              <Toggle checked={encryptedComment} onChange={setEncryptedComment} ariaLabel={t('send.encryptedAria')} />
-            </div>
-          )}
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted-foreground">{t('send.encryptedLabel')}</span>
+            <Toggle checked={encryptedComment} onChange={setEncryptedComment} ariaLabel={t('send.encryptedAria')} />
+          </div>
         </div>
         <textarea
           id="send-comment"

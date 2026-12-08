@@ -259,7 +259,6 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
       const session = jetton ? walletManager.getSessionRevision() : undefined
       try {
         if (jetton) {
-          if (encryptedComment) ipcFailure('ENCRYPTED_COMMENT_UNAVAILABLE', 'Jetton comments use clear text')
           const master = Address.isFriendly(jetton.master) ? Address.parseFriendly(jetton.master) : undefined
           if (!master || master.isTestOnly || master.address.workChain !== 0)
             ipcFailure('INVALID_RECIPIENT', 'Expected a mainnet jetton contract')
@@ -281,6 +280,7 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
                 to,
                 amount,
                 comment,
+                encrypted: encryptedComment,
                 operationId,
                 asset: { master: address, decimals: jetton.decimals, symbol: asset.symbol },
               },
@@ -292,6 +292,7 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
                     amount: token.amount,
                     domain,
                     comment,
+                    commentEncrypted: Boolean(encryptedComment && comment),
                     estimatedFee: review.estimatedFee,
                     jetton: token,
                     readOnly: true,
@@ -325,6 +326,7 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
           error instanceof WalletEngineError &&
           [
             'INVALID_AMOUNT',
+            'ENCRYPTED_COMMENT_UNAVAILABLE',
             'INSUFFICIENT_BALANCE',
             'USER_CANCELLED',
             'TRANSFER_EXPIRED',
