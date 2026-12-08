@@ -1,15 +1,24 @@
-/** In-card group sub-header — distinct from the page-level SectionHeader. */
+import { cn } from '@/lib/utils'
 
 interface GroupHeaderProps {
   title: string
   description?: string
+  inset?: boolean
+  className?: string
 }
 
-export function GroupHeader({ title, description }: GroupHeaderProps) {
+export function GroupHeader({ title, description, inset, className }: GroupHeaderProps) {
   return (
-    <div className="py-3 border-b border-border">
-      <p className="text-foreground font-medium">{title}</p>
-      {description && <p className="text-muted-foreground text-sm mt-0.5">{description}</p>}
+    <div className={cn(inset ? 'border-b border-border py-3' : 'mb-2 px-1', className)}>
+      <h4
+        className={cn(
+          'font-medium',
+          inset ? 'text-foreground' : 'text-[13px] uppercase tracking-wide text-muted-foreground'
+        )}
+      >
+        {title}
+      </h4>
+      {description && <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>}
     </div>
   )
 }

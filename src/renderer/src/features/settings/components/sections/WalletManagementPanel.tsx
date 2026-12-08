@@ -16,6 +16,7 @@ import type { WalletAccountCandidate } from '@shared/ipc-contract/wallet'
 import { walletClient } from '@/features/wallet/client'
 import { useUIStore } from '@/features/settings/ui-store'
 import { SettingRow } from '../shared/SettingRow'
+import { GroupHeader } from '../shared/GroupHeader'
 
 const MNEMONIC_CLEAR_TIMEOUT = 60_000
 type ManagementAction = 'recovery' | 'password' | 'import' | 'delete'
@@ -215,9 +216,7 @@ export function WalletManagementPanel() {
     <div className="mt-4 space-y-4">
       {isCreated && (
         <div>
-          <h3 className="mb-2 px-1 text-[13px] font-medium uppercase tracking-wide text-muted-foreground">
-            {t('settings.management.accessTitle', { defaultValue: 'Access and recovery' })}
-          </h3>
+          <GroupHeader title={t('settings.management.accessTitle', { defaultValue: 'Access and recovery' })} />
           <div className="settings-group px-4">
             <SettingRow
               label={t('export.title')}
@@ -350,9 +349,7 @@ export function WalletManagementPanel() {
       )}
 
       <div>
-        <h3 className="mb-2 px-1 text-[13px] font-medium uppercase tracking-wide text-muted-foreground">
-          {t('settings.management.walletTitle', { defaultValue: 'Wallet' })}
-        </h3>
+        <GroupHeader title={t('settings.management.walletTitle', { defaultValue: 'Wallet' })} />
         <div className="settings-group px-4">
           <SettingRow
             label={

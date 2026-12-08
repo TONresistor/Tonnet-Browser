@@ -6,6 +6,7 @@
 
 import { memo, useState, useEffect, useCallback } from 'react'
 import { SectionHeader } from '../shared/SectionHeader'
+import { GroupHeader } from '../shared/GroupHeader'
 import { SettingRow } from '../shared/SettingRow'
 import { Toggle } from '../shared/Toggle'
 import { TextInput } from '../shared/TextInput'
@@ -152,9 +153,7 @@ export const WalletSection = memo(function WalletSection({ onDirtyChange, sectio
       {tonConnectEnabled && <ConnectedAppsPanel />}
 
       <div className="mt-4">
-        <h3 className="mb-2 px-1 text-[13px] font-medium uppercase tracking-wide text-muted-foreground">
-          Wallet security
-        </h3>
+        <GroupHeader title="Wallet security" />
         <div className="settings-group px-4">
           <SettingRow
             label="Auto-lock"
@@ -176,9 +175,7 @@ export const WalletSection = memo(function WalletSection({ onDirtyChange, sectio
       </div>
 
       <div className="mt-4">
-        <h3 className="mb-2 px-1 text-[13px] font-medium uppercase tracking-wide text-muted-foreground">
-          {t('wallet.historyGroup', { defaultValue: 'Blockchain data' })}
-        </h3>
+        <GroupHeader title={t('wallet.historyGroup', { defaultValue: 'Blockchain data' })} />
         <div className="settings-group px-4">
           <SettingRow
             label={t('wallet.indexerEnabled', { defaultValue: 'HTTP indexer fallback' })}

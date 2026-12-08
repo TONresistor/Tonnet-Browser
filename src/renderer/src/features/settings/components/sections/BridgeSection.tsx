@@ -315,59 +315,68 @@ export const BridgeSection = memo(function BridgeSection({ onDirtyChange, sectio
 
       {/* Namespaces */}
       {draftConfig && (
-        <div className="mt-4 settings-group px-4">
+        <div className="mt-4">
           <GroupHeader title={t('bridge.namespaces.title')} description={t('bridge.namespaces.description')} />
+          <div className="settings-group px-4">
+            {/* Required namespaces */}
+            <div className="py-2">
+              <p className="text-xs text-muted-foreground uppercase tracking-wider py-2">
+                {t('bridge.namespaces.required')}
+              </p>
+              {REQUIRED_NAMESPACES.map((ns) => (
+                <SettingRow key={ns} label={getNamespaceLabel(ns)} description={getNamespaceDescription(ns)}>
+                  <Toggle checked={true} onChange={() => {}} ariaLabel={getNamespaceLabel(ns)} disabled />
+                </SettingRow>
+              ))}
+            </div>
 
-          {/* Required namespaces */}
-          <div className="py-2">
-            <p className="text-xs text-muted-foreground uppercase tracking-wider py-2">
-              {t('bridge.namespaces.required')}
-            </p>
-            {REQUIRED_NAMESPACES.map((ns) => (
-              <SettingRow key={ns} label={getNamespaceLabel(ns)} description={getNamespaceDescription(ns)}>
-                <Toggle checked={true} onChange={() => {}} ariaLabel={getNamespaceLabel(ns)} disabled />
-              </SettingRow>
-            ))}
-          </div>
+            <div className="border-t border-border" />
 
-          <div className="border-t border-border" />
-
-          {/* Optional namespaces */}
-          <div className="py-2">
-            <p className="text-xs text-muted-foreground uppercase tracking-wider py-2">
-              {t('bridge.namespaces.optional')}
-            </p>
-            {OPTIONAL_NAMESPACES.map((ns) => (
-              <SettingRow key={ns} label={getNamespaceLabel(ns)} description={getNamespaceDescription(ns)}>
-                <Toggle
-                  checked={getNamespaceEnabled(draftConfig, ns)}
-                  onChange={(v) => setNamespaceEnabled(ns, v)}
-                  ariaLabel={getNamespaceLabel(ns)}
-                />
-              </SettingRow>
-            ))}
+            {/* Optional namespaces */}
+            <div className="py-2">
+              <p className="text-xs text-muted-foreground uppercase tracking-wider py-2">
+                {t('bridge.namespaces.optional')}
+              </p>
+              {OPTIONAL_NAMESPACES.map((ns) => (
+                <SettingRow key={ns} label={getNamespaceLabel(ns)} description={getNamespaceDescription(ns)}>
+                  <Toggle
+                    checked={getNamespaceEnabled(draftConfig, ns)}
+                    onChange={(v) => setNamespaceEnabled(ns, v)}
+                    ariaLabel={getNamespaceLabel(ns)}
+                  />
+                </SettingRow>
+              ))}
+            </div>
           </div>
         </div>
       )}
 
       {/* Security */}
       {draftConfig && (
-        <div className="mt-4 settings-group px-4">
+        <div className="mt-4">
           <GroupHeader title={t('bridge.security.title')} />
-          <SettingRow label={t('bridge.security.ssrfProtection')} description={t('bridge.security.ssrfProtectionDesc')}>
-            <Toggle
-              checked={draftConfig.namespaces?.adnl?.ssrf_protection !== false}
-              onChange={(v) => setSecurityField('adnl', 'ssrf_protection', v)}
-              ariaLabel={t('bridge.security.ssrfProtection')}
-            />
-          </SettingRow>
-          <SettingRow label={t('bridge.security.dhtWriteAccess')} description={t('bridge.security.dhtWriteAccessDesc')}>
-            <Toggle
-              checked={draftConfig.namespaces?.dht?.allow_write === true}
-              onChange={(v) => setSecurityField('dht', 'allow_write', v)}
-              ariaLabel={t('bridge.security.dhtWriteAccess')}
-            />
-          </SettingRow>
+          <div className="settings-group px-4">
+            <SettingRow
+              label={t('bridge.security.ssrfProtection')}
+              description={t('bridge.security.ssrfProtectionDesc')}
+            >
+              <Toggle
+                checked={draftConfig.namespaces?.adnl?.ssrf_protection !== false}
+                onChange={(v) => setSecurityField('adnl', 'ssrf_protection', v)}
+                ariaLabel={t('bridge.security.ssrfProtection')}
+              />
+            </SettingRow>
+            <SettingRow
+              label={t('bridge.security.dhtWriteAccess')}
+              description={t('bridge.security.dhtWriteAccessDesc')}
+            >
+              <Toggle
+                checked={draftConfig.namespaces?.dht?.allow_write === true}
+                onChange={(v) => setSecurityField('dht', 'allow_write', v)}
+                ariaLabel={t('bridge.security.dhtWriteAccess')}
+              />
+            </SettingRow>
+          </div>
         </div>
       )}
 
@@ -424,10 +433,7 @@ export const BridgeSection = memo(function BridgeSection({ onDirtyChange, sectio
 
       {/* Permissions */}
       <div className="mt-4">
-        <div className="py-3">
-          <p className="text-foreground font-medium">{t('bridge.sitePermissions.title')}</p>
-          <p className="text-muted-foreground text-sm mt-0.5">{t('bridge.sitePermissions.description')}</p>
-        </div>
+        <GroupHeader title={t('bridge.sitePermissions.title')} description={t('bridge.sitePermissions.description')} />
         {Object.keys(grouped).length === 0 ? (
           <p className="text-muted-foreground text-sm">{t('bridge.sitePermissions.empty')}</p>
         ) : (
