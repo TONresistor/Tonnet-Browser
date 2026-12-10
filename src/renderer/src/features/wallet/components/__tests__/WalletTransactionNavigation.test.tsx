@@ -223,19 +223,19 @@ describe('wallet transaction navigation', () => {
           master: `0:${'33'.repeat(32)}`,
           sender: `0:${'44'.repeat(32)}`,
           amount: '1000000',
-          symbol: 'USDT',
+          symbol: 'TESTJET',
           decimals: 6,
         },
       } satisfies WalletTransaction,
     ]
     await act(async () => root.render(<WalletPage />))
     const row = Array.from(container.querySelectorAll('button')).find((button) =>
-      button.textContent?.includes('+1 USDT')
+      button.textContent?.includes('+1 TESTJET')
     )
     expect(row).toBeDefined()
     await act(async () => row?.click())
     const detail = container.querySelector('section[aria-label="history.types.receive"]')
-    expect(detail?.textContent).toContain('+1USDT')
+    expect(detail?.textContent).toContain('+1TESTJET')
   })
 
   it('loads the active wallet jettons on tab selection and keeps exact balances', async () => {
@@ -248,8 +248,8 @@ describe('wallet transaction navigation', () => {
             master: `0:${'33'.repeat(32)}`,
             balance: '9007199254740993123456',
             decimals: 6,
-            name: 'Tether USD',
-            symbol: 'USDT',
+            name: 'Test Jetton',
+            symbol: 'TESTJET',
           },
         ],
         nextOffset: 50,
@@ -263,7 +263,7 @@ describe('wallet transaction navigation', () => {
     await act(async () => jettonsTab.click())
     expect(jettonsTab.getAttribute('aria-selected')).toBe('true')
     expect(walletMock.getJettons).toHaveBeenCalledWith(0)
-    expect(container.textContent).toContain('9007199254740993.123456 USDT')
+    expect(container.textContent).toContain('9007199254740993.123456 TESTJET')
 
     const more = Array.from(container.querySelectorAll('button')).find(
       (button) => button.textContent?.trim() === 'jettons.more'
@@ -271,7 +271,7 @@ describe('wallet transaction navigation', () => {
     expect(more).toBeDefined()
     await act(async () => more?.click())
     expect(walletMock.getJettons).toHaveBeenCalledWith(50)
-    expect(container.textContent).toContain('Tether USD')
+    expect(container.querySelector('[title="Test Jetton"]')?.textContent).toBe('TESTJET')
 
     await act(async () => transactionsTab.click())
     expect(container.textContent).toContain('history.types.send')

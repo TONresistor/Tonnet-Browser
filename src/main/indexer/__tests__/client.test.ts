@@ -60,7 +60,7 @@ describe('TonIndexerClient', () => {
         ],
         metadata: {
           [jettonMaster]: {
-            token_info: [{ type: 'jetton_masters', valid: true, symbol: 'USDT', extra: { decimals: '6' } }],
+            token_info: [{ type: 'jetton_masters', valid: true, symbol: 'TESTJET', extra: { decimals: '6' } }],
           },
         },
       })
@@ -70,7 +70,7 @@ describe('TonIndexerClient', () => {
     })
 
     await expect(client.getJettonWallets(jettonOwner, 50, 2)).resolves.toEqual({
-      jettons: [{ master: jettonMaster, balance: '9007199254740993123456', symbol: 'USDT', decimals: 6 }],
+      jettons: [{ master: jettonMaster, balance: '9007199254740993123456', symbol: 'TESTJET', decimals: 6 }],
       nextOffset: 52,
     })
     const url = fetchFn.mock.calls[0][0] as URL
@@ -118,7 +118,7 @@ describe('TonIndexerClient', () => {
             { type: 'jetton_transfer', success: true, details, transactions: [transaction.hash] },
           ],
           metadata: {
-            [jettonMaster]: { token_info: [{ type: 'jetton_masters', symbol: 'USDT', extra: { decimals: '6' } }] },
+            [jettonMaster]: { token_info: [{ type: 'jetton_masters', symbol: 'TESTJET', extra: { decimals: '6' } }] },
           },
         })
       ),
@@ -129,7 +129,7 @@ describe('TonIndexerClient', () => {
     expect(result[0]).toMatchObject({
       id: hex,
       fee: '2901',
-      jetton: { master: jettonMaster, amount: '1000000', symbol: 'USDT', decimals: 6 },
+      jetton: { master: jettonMaster, amount: '1000000', symbol: 'TESTJET', decimals: 6 },
     })
     expect(result[1]).toEqual(otherReceipt)
   })

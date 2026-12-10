@@ -577,8 +577,8 @@ function WalletAssetList({
               {'master' in item ? (
                 <>
                   <AssetThumbnail src={item.logo} />
-                  <p className="min-w-0 flex-1 truncate font-medium" dir="auto" title={item.master}>
-                    {item.name ?? item.symbol ?? truncateAddress(item.master, 8, 6)}
+                  <p className="min-w-0 flex-1 truncate font-medium" dir="auto" title={item.name ?? item.master}>
+                    {item.symbol ?? item.name ?? truncateAddress(item.master, 8, 6)}
                   </p>
                   <p className="min-w-0 break-all text-right text-sm tabular-nums" dir="ltr">
                     {item.decimals === undefined

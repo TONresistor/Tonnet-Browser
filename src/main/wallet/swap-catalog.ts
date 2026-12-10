@@ -120,6 +120,7 @@ async function loadStonCatalogue(): Promise<CatalogEntry[]> {
 }
 
 let catalog: SwapAsset[] = [GRAM_ASSET]
+let catalogueJettonMetadata: ReadonlyMap<string, SwapAsset> = new Map()
 let dedustEntries: CatalogEntry[] = []
 let stonEntries: CatalogEntry[] = []
 let logos = new Map<string, AssetLogo>()
@@ -139,6 +140,11 @@ async function refreshCatalog() {
     if (logo && assets.has(asset.master) && !nextLogos.has(asset.master)) nextLogos.set(asset.master, logo)
   }
   catalog = [...assets.values()]
+  catalogueJettonMetadata = new Map(
+    catalog
+      .filter((asset) => asset.master !== 'native')
+      .map((asset) => [Address.parse(asset.master).toRawString(), asset])
+  )
   logos = nextLogos
   stonLogoUrls.clear()
   refreshAt =
@@ -155,12 +161,13 @@ export function getWalletSwapAssets(): Promise<SwapAsset[]> {
 }
 
 export async function getCatalogueJettonMetadata() {
-  const assets = await getWalletSwapAssets()
-  return new Map(
-    assets
-      .filter((asset) => asset.master !== 'native')
-      .map((asset) => [Address.parse(asset.master).toRawString(), asset])
-  )
+  await getWalletSwapAssets()
+  return catalogueJettonMetadata
+}
+
+export function getCachedCatalogueJettonMetadata() {
+  if (catalogueJettonMetadata.size && Date.now() >= refreshAt) void getWalletSwapAssets().catch(() => undefined)
+  return catalogueJettonMetadata
 }
 
 async function getStonLogo(master: string): Promise<AssetLogo | undefined> {

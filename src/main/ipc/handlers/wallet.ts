@@ -534,9 +534,14 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
     if (!tonIndexerClient.isEnabled()) return { status: 'disabled' as const }
 
     const session = walletManager.getSessionRevision()
-    const result = await tonIndexerClient.getJettonWallets(state.addressRaw, offset, 50).catch((error) => {
-      ipcFailure('WALLET_JETTONS_FAILED', 'Unable to load jettons', false, error)
-    })
+    const logos = new Map<string, Promise<string | null>>()
+    const result = await tonIndexerClient
+      .getJettonWallets(state.addressRaw, offset, 50, undefined, (url) => {
+        if (walletManager.getSessionRevision() === session && !logos.has(url)) logos.set(url, loadAssetImage(url))
+      })
+      .catch((error) => {
+        ipcFailure('WALLET_JETTONS_FAILED', 'Unable to load jettons', false, error)
+      })
     const assertCurrent = () => {
       if (walletManager.getSessionRevision() !== session)
         ipcFailure('IDENTITY_CHANGED', 'Wallet session changed while loading jettons')
@@ -546,7 +551,7 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
       result.jettons.map(async ({ logoUrl, ...jetton }) => ({
         ...jetton,
         master: formatWalletAddress(jetton.master),
-        logo: (await loadAssetImage(logoUrl)) ?? undefined,
+        logo: logoUrl ? ((await (logos.get(logoUrl) ?? loadAssetImage(logoUrl))) ?? undefined) : undefined,
       }))
     )
     assertCurrent()

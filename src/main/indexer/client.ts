@@ -6,8 +6,16 @@ import { isAllowedTonIndexerEndpoint } from '../../shared/schemas'
 const DEFAULT_TIMEOUT_MS = 15_000
 const ANONYMOUS_REQUEST_INTERVAL_MS = 1_100
 const MAX_RATE_LIMIT_RETRIES = 2
+const JETTON_METADATA_BATCH_SIZE = 50
+const JETTON_METADATA_CACHE_LIMIT = 1_000
 
 const DecimalStringSchema = z.string().regex(/^(?:0|[1-9]\d*)$/)
+const JettonDecimalsSchema = z
+  .union([z.number(), DecimalStringSchema])
+  .transform(Number)
+  .pipe(z.number().int().min(0).max(255))
+  .optional()
+  .catch(undefined)
 
 const TonIndexerMessageContentSchema = z
   .object({
@@ -92,9 +100,10 @@ const TokenMetadataSchema = z.object({
       name: z.string().trim().min(1).max(120).nullish().catch(undefined),
       description: z.string().trim().min(1).max(4000).nullish().catch(undefined),
       symbol: z.string().trim().min(1).max(24).nullish().catch(undefined),
+      decimals: JettonDecimalsSchema,
       extra: z
         .object({
-          decimals: z.union([z.number(), DecimalStringSchema]).optional(),
+          decimals: JettonDecimalsSchema,
           _image_small: z.string().optional(),
           _image_medium: z.string().optional(),
           attributes: z.unknown().optional(),
@@ -103,6 +112,22 @@ const TokenMetadataSchema = z.object({
         .catch(undefined),
     })
   ),
+})
+
+const JettonMasterSchema = z.object({
+  address: z.string(),
+  jetton_content: z
+    .object({
+      name: z.string().trim().min(1).max(120).optional().catch(undefined),
+      symbol: z.string().trim().min(1).max(24).optional().catch(undefined),
+      decimals: JettonDecimalsSchema,
+    })
+    .nullish(),
+})
+
+const JettonMastersResponseSchema = z.object({
+  jetton_masters: z.array(z.unknown()),
+  metadata: z.record(z.string(), z.unknown()).nullish(),
 })
 
 const ActionsResponseSchema = z.object({
@@ -198,19 +223,30 @@ function getNftMetadata(
   }
 }
 
-function getJettonMetadata(metadata: Record<string, unknown> | null | undefined, master: Address) {
+type JettonMetadata = Pick<WalletJetton, 'name' | 'symbol' | 'decimals'> & { logoUrl?: string }
+type JettonMetadataMap = ReadonlyMap<string, JettonMetadata>
+
+function getJettonMetadata(metadata: Record<string, unknown> | null | undefined, master: Address): JettonMetadata {
   const info = getTokenMetadata(metadata, master, 'jetton_masters')
-  const decimals = info?.extra?.decimals
-  const precision = decimals === undefined ? undefined : Number(decimals)
   return {
     name: info?.name ?? undefined,
     symbol: info?.symbol ?? undefined,
     logoUrl: info?.extra?._image_small,
-    decimals:
-      precision !== undefined && Number.isInteger(precision) && precision >= 0 && precision <= 255
-        ? precision
-        : undefined,
+    decimals: info?.extra?.decimals ?? info?.decimals,
   }
+}
+
+function mergeJettonMetadata(preferred: JettonMetadata, fallback?: JettonMetadata): JettonMetadata {
+  return {
+    name: preferred.name ?? fallback?.name,
+    symbol: preferred.symbol ?? fallback?.symbol,
+    logoUrl: preferred.logoUrl ?? fallback?.logoUrl,
+    decimals: preferred.decimals ?? fallback?.decimals,
+  }
+}
+
+function needsJettonMetadata(info: JettonMetadata): boolean {
+  return info.decimals === undefined || !info.symbol
 }
 
 export type TonIndexerMessage = z.infer<typeof TonIndexerMessageSchema>
@@ -227,6 +263,8 @@ interface TonIndexerClientDependencies {
   fetch?: (input: string | URL, init?: RequestInit) => Promise<Response>
   sleep?: (milliseconds: number) => Promise<void>
   now?: () => number
+  getCachedCatalogueJettonMetadata?: () => JettonMetadataMap
+  getCatalogueJettonMetadata?: () => Promise<JettonMetadataMap>
 }
 
 interface TransactionsQuery {
@@ -254,6 +292,9 @@ export class TonIndexerClient {
   private readonly fetchFn: NonNullable<TonIndexerClientDependencies['fetch']>
   private readonly sleep: NonNullable<TonIndexerClientDependencies['sleep']>
   private readonly now: NonNullable<TonIndexerClientDependencies['now']>
+  private readonly getCachedCatalogueJettonMetadata?: TonIndexerClientDependencies['getCachedCatalogueJettonMetadata']
+  private readonly getCatalogueJettonMetadata?: TonIndexerClientDependencies['getCatalogueJettonMetadata']
+  private readonly jettonMastersCache = new Map<string, { info: JettonMetadata; expiresAt: number }>()
   private requestChain: Promise<void> = Promise.resolve()
   private lastRequestAt = 0
 
@@ -264,6 +305,8 @@ export class TonIndexerClient {
     this.fetchFn = dependencies.fetch ?? globalThis.fetch
     this.sleep = dependencies.sleep ?? ((milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)))
     this.now = dependencies.now ?? Date.now
+    this.getCachedCatalogueJettonMetadata = dependencies.getCachedCatalogueJettonMetadata
+    this.getCatalogueJettonMetadata = dependencies.getCatalogueJettonMetadata
   }
 
   isEnabled(): boolean {
@@ -293,7 +336,8 @@ export class TonIndexerClient {
     ownerAddress: string,
     offset: number,
     limit: number,
-    masterAddress?: string
+    masterAddress?: string,
+    onLogoAvailable?: (url: string) => void
   ): Promise<{
     jettons: Array<WalletJetton & { logoUrl?: string }>
     nextOffset: number | null
@@ -310,10 +354,14 @@ export class TonIndexerClient {
       })
     )
 
-    const jettons = wallets.flatMap(({ owner: indexedOwner, jetton, balance }) => {
-      if (balance === '0' || !Address.parse(indexedOwner).equals(owner)) return []
-      const master = Address.parse(jetton)
-      return [{ master: master.toRawString(), balance, ...getJettonMetadata(metadata, master) }]
+    const held = wallets.filter(
+      ({ owner: indexedOwner, balance }) => balance !== '0' && Address.parse(indexedOwner).equals(owner)
+    )
+    const masters = held.map(({ jetton }) => Address.parse(jetton))
+    const info = await this.resolveJettonMetadata(masters, metadata, onLogoAvailable)
+    const jettons = held.map(({ balance }, index) => {
+      const master = masters[index].toRawString()
+      return { master, balance, ...info.get(master) }
     })
     return { jettons, nextOffset: wallets.length === limit ? offset + limit : null }
   }
@@ -329,7 +377,7 @@ export class TonIndexerClient {
         limit,
       })
     )
-    return actions.flatMap((raw) => {
+    const received = actions.flatMap((raw) => {
       const action = JettonTransferActionSchema.safeParse(raw).data
       if (!action || (action.finality && action.finality !== 'finalized')) return []
       const { details, transactions } = action
@@ -337,7 +385,6 @@ export class TonIndexerClient {
         return []
       const master = Address.parse(details.asset)
       const wallet = Address.parse(details.receiver_jetton_wallet)
-      const { symbol, decimals } = getJettonMetadata(metadata, master)
       const notification = action.transactions_full?.find(
         (tx) =>
           tx.in_msg?.opcode === '0x7362d09c' &&
@@ -359,11 +406,17 @@ export class TonIndexerClient {
             master: master.toRawString(),
             sender: Address.parse(details.sender).toString({ bounceable: false }),
             amount: details.amount,
-            symbol,
-            decimals,
           },
         },
       ]
+    })
+    const info = await this.resolveJettonMetadata(
+      received.map(({ jetton }) => Address.parse(jetton.master)),
+      metadata
+    )
+    return received.map((receipt) => {
+      const { symbol, decimals } = info.get(receipt.jetton.master) ?? {}
+      return { ...receipt, jetton: { ...receipt.jetton, symbol, decimals } }
     })
   }
 
@@ -493,20 +546,118 @@ export class TonIndexerClient {
     return { nfts, nextOffset: items.length === query.limit ? offset + query.limit : null }
   }
 
-  private get(pathname: string, parameters: Record<string, string | number | string[]>): Promise<unknown> {
+  private async resolveJettonMetadata(
+    masters: Address[],
+    index: Record<string, unknown> | null | undefined,
+    onLogoAvailable?: (url: string) => void
+  ) {
+    const resolved = new Map(masters.map((master) => [master.toRawString(), getJettonMetadata(index, master)]))
+    for (const info of resolved.values()) if (info.logoUrl) onLogoAvailable?.(info.logoUrl)
+    const incomplete = [...resolved].filter(([, info]) => needsJettonMetadata(info))
+    if (!incomplete.length) return resolved
+
+    const endpoint = this.config().endpoint
+    const now = this.now()
+    const cachedCatalogue = this.getCachedCatalogueJettonMetadata?.()
+    const missing: string[] = []
+    for (const [master, info] of incomplete) {
+      const cached = this.jettonMastersCache.get(`${endpoint}/${master}`)
+      const freshCache = cached && cached.expiresAt > now ? cached.info : undefined
+      const combined = mergeJettonMetadata(mergeJettonMetadata(info, freshCache), cachedCatalogue?.get(master))
+      resolved.set(master, combined)
+      if (combined.logoUrl && combined.logoUrl !== info.logoUrl) onLogoAvailable?.(combined.logoUrl)
+      if (needsJettonMetadata(combined) && !freshCache) missing.push(master)
+    }
+    if (!missing.length) return resolved
+
+    const lookup = new AbortController()
+    const catalogue = this.getCatalogueJettonMetadata?.().catch(() => undefined) ?? Promise.resolve(undefined)
+    const indexed = this.fetchJettonMasters(missing, endpoint, lookup.signal)
+    const first = await Promise.race([
+      catalogue.then((data) => ({ data, source: 'catalogue' as const })),
+      indexed.then((data) => ({ data, source: 'indexer' as const })),
+    ])
+    const firstResolved = missing.map((master) =>
+      mergeJettonMetadata(resolved.get(master) ?? {}, first.data?.get(master))
+    )
+    for (const info of firstResolved) if (info.logoUrl) onLogoAvailable?.(info.logoUrl)
+    const complete = firstResolved.every((info) => !needsJettonMetadata(info))
+    if (complete && first.source === 'catalogue') lookup.abort()
+    const second = complete ? undefined : await (first.source === 'catalogue' ? indexed : catalogue)
+    const catalogueData = first.source === 'catalogue' ? first.data : second
+    const indexedData = first.source === 'indexer' ? first.data : second
+
+    for (const master of missing) {
+      const fallback = mergeJettonMetadata(catalogueData?.get(master) ?? {}, indexedData?.get(master))
+      const info = mergeJettonMetadata(resolved.get(master) ?? {}, fallback)
+      if (info.logoUrl) onLogoAvailable?.(info.logoUrl)
+      resolved.set(master, info)
+      const key = `${endpoint}/${master}`
+      this.jettonMastersCache.delete(key)
+      const ttl = needsJettonMetadata(info) ? 30_000 : 10 * 60_000
+      this.jettonMastersCache.set(key, { info: fallback, expiresAt: this.now() + ttl })
+    }
+
+    while (this.jettonMastersCache.size > JETTON_METADATA_CACHE_LIMIT) {
+      const oldest = this.jettonMastersCache.keys().next().value
+      if (oldest === undefined) break
+      this.jettonMastersCache.delete(oldest)
+    }
+    return resolved
+  }
+
+  private async fetchJettonMasters(missing: string[], endpoint: string, signal: AbortSignal) {
+    const metadata = new Map<string, JettonMetadata>()
+    for (let offset = 0; offset < missing.length; offset += JETTON_METADATA_BATCH_SIZE) {
+      const addresses = missing.slice(offset, offset + JETTON_METADATA_BATCH_SIZE)
+      if (signal.aborted || this.config().endpoint !== endpoint) break
+      let batch: z.infer<typeof JettonMastersResponseSchema> | undefined
+      try {
+        const response = await this.get('/jetton/masters', { address: addresses, limit: addresses.length }, signal)
+        batch = JettonMastersResponseSchema.safeParse(response).data
+      } catch {
+        // An unavailable metadata endpoint must not hide balances or receipts.
+      }
+      for (const row of batch?.jetton_masters ?? []) {
+        const master = JettonMasterSchema.safeParse(row).data
+        if (!master) continue
+        let address: Address
+        try {
+          address = Address.parse(master.address)
+        } catch {
+          continue
+        }
+        metadata.set(
+          address.toRawString(),
+          mergeJettonMetadata(getJettonMetadata(batch?.metadata, address), master.jetton_content ?? undefined)
+        )
+      }
+
+      if (!batch) break
+    }
+    return metadata
+  }
+
+  private get(
+    pathname: string,
+    parameters: Record<string, string | number | string[]>,
+    signal?: AbortSignal
+  ): Promise<unknown> {
     const current = this.config()
     if (!current.enabled) throw new TonIndexerDisabledError()
     const config = normalizeConfig(current)
     const interval = config.apiKey ? 0 : ANONYMOUS_REQUEST_INTERVAL_MS
-    return this.enqueue(interval, () => this.request(config, pathname, parameters, interval))
+    return this.enqueue(interval, () => this.request(config, pathname, parameters, interval, signal), signal)
   }
 
-  private enqueue<T>(interval: number, operation: () => Promise<T>): Promise<T> {
+  private enqueue<T>(interval: number, operation: () => Promise<T>, signal?: AbortSignal): Promise<T> {
     const result = this.requestChain
       .catch(() => undefined)
       .then(async () => {
+        signal?.throwIfAborted()
         const wait = Math.max(0, this.lastRequestAt + interval - this.now())
         if (wait > 0) await this.sleep(wait)
+        signal?.throwIfAborted()
         this.lastRequestAt = this.now()
         return operation()
       })
@@ -521,16 +672,19 @@ export class TonIndexerClient {
     config: NormalizedTonIndexerConfig,
     pathname: string,
     parameters: Record<string, string | number | string[]>,
-    interval: number
+    interval: number,
+    signal?: AbortSignal
   ): Promise<unknown> {
     const url = buildUrl(config.endpoint, pathname, parameters)
     const headers: Record<string, string> = { Accept: 'application/json' }
     if (config.apiKey) headers['X-Api-Key'] = config.apiKey
 
     for (let attempt = 0; attempt <= MAX_RATE_LIMIT_RETRIES; attempt += 1) {
+      signal?.throwIfAborted()
+      const timeout = AbortSignal.timeout(DEFAULT_TIMEOUT_MS)
       const response = await this.fetchFn(url, {
         headers,
-        signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+        signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
       })
       if (response.status !== 429) {
         if (!response.ok) throw new Error(`Indexer HTTP ${response.status}`)

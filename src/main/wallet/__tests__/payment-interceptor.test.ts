@@ -223,7 +223,7 @@ describe('PaymentInterceptor', () => {
     })
 
     it('rejects invalid asset', async () => {
-      const req = makePaymentReq({ asset: 'USDT' })
+      const req = makePaymentReq({ asset: 'TESTJET' })
       const session = setupHandle402(req)
       await triggerHandle402(session)
 
