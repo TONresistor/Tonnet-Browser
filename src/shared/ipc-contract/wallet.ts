@@ -259,7 +259,7 @@ export const walletGetSwapAssetsContract = defineRequest({
   input: z.tuple([]),
   output: z.array(SwapAssetSchema).max(2_000),
   rateLimit: { kind: 'fixed-window', maxRequests: 5, windowMs: 5_000, key: 'sender' },
-  errors: [],
+  errors: ['RATE_LIMITED'],
 })
 
 export const walletGetSwapAssetLogoContract = defineRequest({
@@ -268,7 +268,7 @@ export const walletGetSwapAssetLogoContract = defineRequest({
   input: z.tuple([SwapMasterSchema]),
   output: z.string().startsWith('data:image/').nullable(),
   rateLimit: { kind: 'fixed-window', maxRequests: 80, windowMs: 5_000, key: 'sender' },
-  errors: [],
+  errors: ['RATE_LIMITED', 'INVALID_INPUT'],
 })
 
 export const walletGetSwapJettonBalanceContract = defineRequest({

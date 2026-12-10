@@ -4,6 +4,10 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WalletSecurityScreen } from '../WalletSecurityScreen'
 
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (key: string) => key }),
+}))
+
 describe('WalletSecurityScreen', () => {
   let container: HTMLDivElement
   let root: Root
@@ -64,7 +68,7 @@ describe('WalletSecurityScreen', () => {
     })
 
     const input = container.querySelector('input')
-    const reveal = container.querySelector('button[aria-label="Show wallet password"]')
+    const reveal = container.querySelector('button[aria-label="passwordFields.showPassword"]')
     const forgot = Array.from(container.querySelectorAll('button')).find(
       (button) => button.textContent === 'Forgot password?'
     )

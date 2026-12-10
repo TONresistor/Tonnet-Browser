@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   getBalance: vi.fn(),
 }))
 
+vi.mock('@/i18n', () => ({ default: { t: (key: string) => key } }))
+
 vi.mock('../client', () => ({
   walletClient: {
     ...mocks,

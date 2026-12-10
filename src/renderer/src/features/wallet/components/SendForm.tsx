@@ -23,6 +23,7 @@ type ResolveState =
   | { status: 'idle' }
   | { status: 'loading' }
   | { status: 'resolved'; address: string; domain: string }
+  | { status: 'invalid-domain' }
   | { status: 'error'; message: string }
 
 function truncateAddress(addr: string | undefined): string {
@@ -108,7 +109,7 @@ export const SendForm = memo(function SendForm({ onSend, isSending, error, balan
       return
     }
     if (!isValidRecipientInput(v)) {
-      setResolve({ status: 'error', message: t('send.invalidDomain') })
+      setResolve({ status: 'invalid-domain' })
       return
     }
     let cancelled = false
@@ -129,7 +130,7 @@ export const SendForm = memo(function SendForm({ onSend, isSending, error, balan
     return () => {
       cancelled = true
     }
-  }, [debouncedTo, t])
+  }, [debouncedTo])
 
   const toEndsWithTon = to.toLowerCase().endsWith('.ton')
   const toValid = isValidTonAddress(to) || (resolve.status === 'resolved' && resolve.domain === to.trim().toLowerCase())
@@ -298,6 +299,9 @@ export const SendForm = memo(function SendForm({ onSend, isSending, error, balan
           <p className="text-xs text-muted-foreground font-mono">{truncateAddress(resolve.address)}</p>
         )}
         {toEndsWithTon && resolve.status === 'error' && <p className="text-xs text-destructive">{resolve.message}</p>}
+        {toEndsWithTon && resolve.status === 'invalid-domain' && (
+          <p className="text-xs text-destructive">{t('send.invalidDomain')}</p>
+        )}
       </div>
 
       <div className="space-y-2">
