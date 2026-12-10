@@ -16,6 +16,7 @@ import { useWalletStore } from '@/features/wallet/store'
 import { formatTonAmount } from '@/lib/ton-utils'
 import { cn } from '@/lib/utils'
 import { SendForm } from '@/features/wallet/components/SendForm'
+import { SwapForm, SwapIcon, SwapSettingsButton } from './SwapForm'
 import { WalletReceiveTransition } from '@/features/wallet/components/ReceivePanel'
 import { WalletNftDetail, WalletOverviewTabs, useWalletNftDetail } from '@/features/wallet/components/TransactionList'
 import { TransactionDetailView } from '@/features/wallet/components/TransactionDetailView'
@@ -125,10 +126,16 @@ export function WalletPage() {
   const mnemonicTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingBackupPasswordRef = useRef<string | undefined>(undefined)
   const { selectedNft, openNft, closeNft } = useWalletNftDetail(`${address}:${sessionRevision}`)
-  const { view, selectedTransaction, showOverview, showSend, toggleReceive, showTransaction } = useWalletContentView(
-    transactions,
-    isCreated && !isLocked && !needsPasswordSetup && backupVerified
-  )
+  const {
+    view,
+    selectedTransaction,
+    showOverview,
+    showSend,
+    showSwap,
+    showSwapSettings,
+    toggleReceive,
+    showTransaction,
+  } = useWalletContentView(transactions, isCreated && !isLocked && !needsPasswordSetup && backupVerified)
   useEffect(() => {
     if (newMnemonic) {
       mnemonicTimerRef.current = setTimeout(() => {
@@ -459,17 +466,35 @@ export function WalletPage() {
     )
   }
 
-  if (view.kind === 'send' || (view.kind === 'transaction' && selectedTransaction)) {
+  if (view.kind === 'send' || view.kind === 'swap' || (view.kind === 'transaction' && selectedTransaction)) {
+    const swapSettingsOpen = view.kind === 'swap' && Boolean(view.settingsOpen)
     return (
       <div className="h-full bg-background-secondary overflow-auto" style={{ fontFamily: 'Inter, sans-serif' }}>
         <div className="p-5 max-w-md mx-auto">
-          <div className="mb-4">
-            <Button type="button" variant="glass" size="sm" className="gap-1.5" onClick={showOverview}>
+          <div className="mb-4 flex items-center justify-between">
+            <Button
+              type="button"
+              variant="glass"
+              size="sm"
+              className="gap-1.5"
+              onClick={swapSettingsOpen ? () => showSwapSettings(false) : showOverview}
+            >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               {t('send.back')}
             </Button>
+            {view.kind === 'swap' && (
+              <SwapSettingsButton open={swapSettingsOpen} onClick={() => showSwapSettings(!swapSettingsOpen)} />
+            )}
           </div>
           {view.kind === 'send' && <SendForm onSend={send} isSending={isSending} error={error} balance={balance} />}
+          {view.kind === 'swap' && (
+            <SwapForm
+              key={`${address}:${sessionRevision}`}
+              balance={balance}
+              settingsOpen={swapSettingsOpen}
+              onCloseSettings={() => showSwapSettings(false)}
+            />
+          )}
           {view.kind === 'transaction' && selectedTransaction && (
             <TransactionDetailView transaction={selectedTransaction} selfAddress={address} onBack={showOverview} />
           )}
@@ -570,6 +595,7 @@ export function WalletPage() {
                 address={address}
                 receiving={view.kind === 'receive'}
                 onSend={showSend}
+                onSwap={showSwap}
                 onReceive={toggleReceive}
                 t={t}
               />
@@ -600,11 +626,12 @@ interface AccountPanelProps {
   address: string
   receiving: boolean
   onSend: () => void
+  onSwap: () => void
   onReceive: () => void
   t: ReturnType<typeof useTranslation>['t']
 }
 
-function AccountPanel({ balance, address, receiving, onSend, onReceive, t }: AccountPanelProps) {
+function AccountPanel({ balance, address, receiving, onSend, onSwap, onReceive, t }: AccountPanelProps) {
   const actionClassName = 'w-auto min-w-20 gap-1 rounded-xl px-3 py-2'
   const receiveAction = useRef<HTMLButtonElement>(null)
 
@@ -628,7 +655,7 @@ function AccountPanel({ balance, address, receiving, onSend, onReceive, t }: Acc
         }
       />
 
-      <div className="mx-auto grid w-fit grid-cols-2 gap-2">
+      <div className="mx-auto grid w-fit grid-cols-3 gap-2">
         <ActionTile
           className={actionClassName}
           icon={<ArrowUp className="size-5" strokeWidth={2.5} />}
@@ -642,6 +669,12 @@ function AccountPanel({ balance, address, receiving, onSend, onReceive, t }: Acc
           label={t('tabs.receive')}
           aria-expanded={receiving}
           onClick={onReceive}
+        />
+        <ActionTile
+          className={actionClassName}
+          icon={<SwapIcon className="size-5" />}
+          label={t('tabs.swap')}
+          onClick={onSwap}
         />
       </div>
     </div>

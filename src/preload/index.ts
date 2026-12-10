@@ -3,6 +3,7 @@
  * Exposes safe IPC methods to the renderer process.
  */
 
+import type { SwapRoutePreference } from '../shared/wallet-swap'
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC_CHANNELS } from '../shared/ipc-channels'
 import { MAIN_RENDERER_EVENT_CHANNELS } from '../shared/ipc-contract/channels'
@@ -40,6 +41,11 @@ import type {
   walletRejectPaymentContract,
   walletResolveRecipientContract,
   walletSendContract,
+  walletGetSwapAssetsContract,
+  walletGetSwapAssetLogoContract,
+  walletGetSwapJettonBalanceContract,
+  walletQuoteSwapContract,
+  walletExecuteSwapContract,
   WalletSendJetton,
   walletRetryOperationContract,
   walletSetupPasswordContract,
@@ -355,6 +361,21 @@ const electronAPI = {
         operationId,
         jetton
       ),
+    getSwapAssets: () => invokeChannel<typeof walletGetSwapAssetsContract>(IPC_CHANNELS.WALLET_GET_SWAP_ASSETS),
+    getSwapAssetLogo: (master: string) =>
+      invokeChannel<typeof walletGetSwapAssetLogoContract>(IPC_CHANNELS.WALLET_GET_SWAP_ASSET_LOGO, master),
+    getSwapJettonBalance: (master: string) =>
+      invokeChannel<typeof walletGetSwapJettonBalanceContract>(IPC_CHANNELS.WALLET_GET_SWAP_JETTON_BALANCE, master),
+    quoteSwap: (from: string, to: string, amount: string, slippageBps: number, routePreference: SwapRoutePreference) =>
+      invokeChannel<typeof walletQuoteSwapContract>(
+        IPC_CHANNELS.WALLET_QUOTE_SWAP,
+        from,
+        to,
+        amount,
+        slippageBps,
+        routePreference
+      ),
+    executeSwap: (id: string) => invokeChannel<typeof walletExecuteSwapContract>(IPC_CHANNELS.WALLET_EXECUTE_SWAP, id),
     retryOperation: (id: string) =>
       invokeChannel<typeof walletRetryOperationContract>(IPC_CHANNELS.WALLET_RETRY_OPERATION, id),
     resolveRecipient: (input: string) =>

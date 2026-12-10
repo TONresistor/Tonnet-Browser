@@ -1,6 +1,7 @@
 export interface AccountInformationResult {
   balance: string
   status: 'active' | 'uninit' | 'frozen'
+  code?: string
 }
 
 export interface EmulateTransactionResult {

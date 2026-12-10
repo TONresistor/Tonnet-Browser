@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { defineEvent, defineRequest } from './definition'
 import { WALLET_CONTRACT_CHANNELS } from './channels'
 import { WALLET_MAX_COMMENT_BYTES } from '../constants'
+import { MAX_SWAP_SLIPPAGE_BPS, MIN_SWAP_SLIPPAGE_BPS, SWAP_PROTOCOLS, SWAP_ROUTE_PREFERENCES } from '../wallet-swap'
 
 export const WalletStateSchema = z.object({
   isCreated: z.boolean(),
@@ -226,6 +227,97 @@ export const walletSendContract = defineRequest({
   ],
   redaction: 'secret',
 })
+const SwapMasterSchema = z.union([z.literal('native'), z.string().regex(/^[A-Za-z0-9_-]{48}$/)])
+const SwapAssetSchema = z.object({
+  master: SwapMasterSchema,
+  name: z.string().min(1).max(100),
+  symbol: z.string().min(1).max(24),
+  decimals: z.number().int().min(0).max(18),
+  aliases: z.array(z.string().max(67)).max(2).optional(),
+})
+const SwapRoutePreferenceSchema = z.enum(SWAP_ROUTE_PREFERENCES)
+const SwapSlippageSchema = z.number().int().min(MIN_SWAP_SLIPPAGE_BPS).max(MAX_SWAP_SLIPPAGE_BPS)
+const SwapUnitsSchema = z.string().regex(/^\d{1,37}$/)
+const SwapQuoteSchema = z.object({
+  id: z.string().uuid(),
+  from: SwapAssetSchema,
+  to: SwapAssetSchema,
+  amount: SwapUnitsSchema,
+  receive: SwapUnitsSchema,
+  minReceived: SwapUnitsSchema,
+  slippageBps: SwapSlippageSchema,
+  gas: SwapUnitsSchema,
+  protocol: z.enum(SWAP_PROTOCOLS),
+  routePreference: SwapRoutePreferenceSchema,
+  expiresAt: z.number().int().positive(),
+})
+export type WalletSwapQuote = z.infer<typeof SwapQuoteSchema>
+
+export const walletGetSwapAssetsContract = defineRequest({
+  ...mainBase,
+  channel: WALLET_CONTRACT_CHANNELS.getSwapAssets,
+  input: z.tuple([]),
+  output: z.array(SwapAssetSchema).max(2_000),
+  rateLimit: { kind: 'fixed-window', maxRequests: 5, windowMs: 5_000, key: 'sender' },
+  errors: [],
+})
+
+export const walletGetSwapAssetLogoContract = defineRequest({
+  ...mainBase,
+  channel: WALLET_CONTRACT_CHANNELS.getSwapAssetLogo,
+  input: z.tuple([SwapMasterSchema]),
+  output: z.string().startsWith('data:image/').nullable(),
+  rateLimit: { kind: 'fixed-window', maxRequests: 80, windowMs: 5_000, key: 'sender' },
+  errors: [],
+})
+
+export const walletGetSwapJettonBalanceContract = defineRequest({
+  ...mainBase,
+  channel: WALLET_CONTRACT_CHANNELS.getSwapJettonBalance,
+  input: z.tuple([z.string().regex(/^[A-Za-z0-9_-]{48}$/)]),
+  output: SwapUnitsSchema,
+  rateLimit: { kind: 'fixed-window', maxRequests: 10, windowMs: 5_000, key: 'sender' },
+  errors: ['WALLET_LOCKED', 'BRIDGE_DISCONNECTED', 'SWAP_BALANCE', 'IDENTITY_CHANGED'],
+})
+
+export const walletQuoteSwapContract = defineRequest({
+  ...mainBase,
+  channel: WALLET_CONTRACT_CHANNELS.quoteSwap,
+  input: z.tuple([
+    SwapMasterSchema,
+    SwapMasterSchema,
+    z.string().regex(/^\d{0,37}(?:\.\d{0,18})?$/),
+    SwapSlippageSchema,
+    SwapRoutePreferenceSchema,
+  ]),
+  output: SwapQuoteSchema,
+  rateLimit: { kind: 'fixed-window', maxRequests: 8, windowMs: 5_000, key: 'sender' },
+  errors: ['WALLET_LOCKED', 'SWAP_UNAVAILABLE', 'SWAP_NO_ROUTE', 'SWAP_INVALID_ROUTE', 'SWAP_EXPIRED'],
+})
+
+export const walletExecuteSwapContract = defineRequest({
+  ...mainBase,
+  channel: WALLET_CONTRACT_CHANNELS.executeSwap,
+  input: z.tuple([z.string().uuid()]),
+  output: z.enum(['sent', 'unconfirmed']),
+  errors: [
+    'WALLET_LOCKED',
+    'BRIDGE_DISCONNECTED',
+    'SWAP_EXPIRED',
+    'SWAP_UNAVAILABLE',
+    'SWAP_INVALID_ROUTE',
+    'SWAP_BALANCE',
+    'SWAP_SEND_FAILED',
+    'INSUFFICIENT_BALANCE',
+    'USER_CANCELLED',
+    'TRANSFER_EXPIRED',
+    'TRANSFER_PREFLIGHT_FAILED',
+    'TRANSACTION_PENDING',
+    'IDENTITY_CHANGED',
+  ],
+  redaction: 'secret',
+})
+
 export const walletGetHistoryContract = defineRequest({
   ...mainBase,
   channel: WALLET_CONTRACT_CHANNELS.getHistory,
@@ -552,6 +644,11 @@ export const WALLET_REQUEST_CONTRACTS = [
   walletGetBalanceContract,
   walletResolveRecipientContract,
   walletSendContract,
+  walletGetSwapAssetsContract,
+  walletGetSwapAssetLogoContract,
+  walletGetSwapJettonBalanceContract,
+  walletQuoteSwapContract,
+  walletExecuteSwapContract,
   walletGetHistoryContract,
   walletGetJettonsContract,
   walletGetNftsContract,

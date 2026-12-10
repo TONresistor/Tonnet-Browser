@@ -20,6 +20,8 @@ import messengerDeviceIcon from '@/assets/messenger-device.svg'
 import messengerResetIcon from '@/assets/messenger-reset.svg'
 import anonAvatarIcon from '@/assets/anon-avatar.svg'
 import tonIcon from '@/assets/ton.svg'
+import gramIcon from '@/assets/gram.svg'
+import swapSettingsIcon from '@/assets/swap-settings.svg'
 import { cn } from '@/lib/utils'
 
 const VECTOR_ICONS = {
@@ -51,6 +53,8 @@ const MASK_ICONS = {
   messengerReset: messengerResetIcon,
   anonAvatar: anonAvatarIcon,
   ton: tonIcon,
+  gram: gramIcon,
+  swapSettings: swapSettingsIcon,
 } as const
 
 export type AppIconName = keyof typeof VECTOR_ICONS | keyof typeof MASK_ICONS

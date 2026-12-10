@@ -25,6 +25,7 @@ import type { WalletTransaction } from '@shared/types'
 import { useOpenOrSwitchBrowserTab } from '@/features/browser/navigation'
 import { WalletNftDetail, WalletOverviewTabs, useWalletNftDetail } from '@/features/wallet/components/TransactionList'
 import { SendForm } from '@/features/wallet/components/SendForm'
+import { SwapForm, SwapIcon, SwapSettingsButton } from './SwapForm'
 import { WalletReceiveTransition } from '@/features/wallet/components/ReceivePanel'
 import { TransactionDetailView } from '@/features/wallet/components/TransactionDetailView'
 import { useWalletContentView } from '@/features/wallet/components/wallet-view-state'
@@ -106,10 +107,17 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
   const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false)
   const mnemonicTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const { selectedNft, openNft, closeNft } = useWalletNftDetail(`${address}:${sessionRevision}`)
-  const { view, selectedTransaction, showOverview, showSend, toggleReceive, showTransaction } = useWalletContentView(
-    transactions,
-    isCreated && !isLocked && !needsPasswordSetup && backupVerified
-  )
+  const {
+    view,
+    selectedTransaction,
+    showOverview,
+    showSend,
+    showSwap,
+    showSwapPicker,
+    showSwapSettings,
+    toggleReceive,
+    showTransaction,
+  } = useWalletContentView(transactions, isCreated && !isLocked && !needsPasswordSetup && backupVerified)
 
   // Auto-clear mnemonic from memory after 60s
   useEffect(() => {
@@ -343,19 +351,31 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
   }
 
   const showingOverview = view.kind === 'overview' || view.kind === 'receive'
+  const showingSwap = view.kind === 'swap'
+  const swapPicker = showingSwap ? view.picker : undefined
+  const swapSettingsOpen = showingSwap && Boolean(view.settingsOpen)
+  const swapTitle = swapPicker
+    ? t(swapPicker === 'pay' ? 'swap.payAsset' : 'swap.receiveAsset')
+    : t(swapSettingsOpen ? 'swap.settings' : 'tabs.swap')
+  const goBack = () => {
+    if (swapPicker) showSwapPicker()
+    else if (swapSettingsOpen) showSwapSettings(false)
+    else showOverview()
+  }
+  const swapNavigationClass = 'size-8 text-muted-foreground hover:text-heading'
 
   return (
     <div className="relative flex h-full flex-col bg-[hsl(var(--elevation-1))]">
       <div className="flex min-h-0 flex-1 flex-col" inert={Boolean(selectedNft)}>
         {/* Header */}
-        <div className="px-4 py-3 border-b border-border flex items-center justify-between">
+        <div className="relative px-4 py-3 border-b border-border flex items-center justify-between">
           <div className="flex items-center gap-2">
             {!showingOverview ? (
               <Button
-                variant="glass"
+                variant={showingSwap ? 'ghost' : 'glass'}
                 size="icon"
-                className="size-8"
-                onClick={showOverview}
+                className={showingSwap ? swapNavigationClass : 'size-8'}
+                onClick={goBack}
                 title={t('send.back')}
                 aria-label={t('send.back')}
               >
@@ -364,17 +384,25 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
             ) : (
               <AppIcon name="wallet" className="h-4 w-4 text-icon" />
             )}
-            <span className="text-sm font-semibold text-heading">
+            <span
+              className={`text-sm font-semibold text-heading ${showingSwap ? 'pointer-events-none absolute inset-x-20 top-1/2 -translate-y-1/2 truncate text-center' : ''}`}
+            >
               {showingOverview
                 ? t('page.title')
                 : view.kind === 'send'
                   ? t('tabs.send')
-                  : selectedTransaction
-                    ? t(`history.types.${selectedTransaction.type}`)
-                    : t('page.title')}
+                  : showingSwap
+                    ? swapTitle
+                    : selectedTransaction
+                      ? t(`history.types.${selectedTransaction.type}`)
+                      : t('page.title')}
             </span>
           </div>
-          <div className="flex items-center gap-0.5 rounded-full px-1 py-0.5 glass-surface">
+          <div
+            className={
+              showingSwap ? 'flex items-center' : 'flex items-center gap-0.5 rounded-full px-1 py-0.5 glass-surface'
+            }
+          >
             {showingOverview && (
               <Button
                 variant="ghost"
@@ -387,10 +415,13 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
                 <RefreshCw className="h-4 w-4" aria-hidden="true" />
               </Button>
             )}
+            {showingSwap && !swapPicker && (
+              <SwapSettingsButton open={swapSettingsOpen} onClick={() => showSwapSettings(!swapSettingsOpen)} />
+            )}
             <Button
               variant="ghost"
               size="icon"
-              className="h-7 w-7 rounded-full text-icon hover:text-icon"
+              className={showingSwap ? swapNavigationClass : 'h-7 w-7 rounded-full text-icon hover:text-icon'}
               onClick={onClose}
               title={t('page.close', { defaultValue: 'Close' })}
               aria-label={t('page.close', { defaultValue: 'Close' })}
@@ -408,6 +439,7 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
               address={address}
               receiving={view.kind === 'receive'}
               onSend={showSend}
+              onSwap={showSwap}
               onReceive={toggleReceive}
               transactions={transactions}
               passwordProtected={passwordProtected}
@@ -438,6 +470,18 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
           </div>
         )}
 
+        {showingSwap && (
+          <div className={swapPicker ? 'flex min-h-0 flex-1 flex-col' : 'min-h-0 flex-1 overflow-auto p-4'}>
+            <SwapForm
+              key={`${address}:${sessionRevision}`}
+              balance={balance}
+              sidebarPicker={{ side: swapPicker, onChange: showSwapPicker }}
+              settingsOpen={swapSettingsOpen}
+              onCloseSettings={() => showSwapSettings(false)}
+            />
+          </div>
+        )}
+
         {view.kind === 'transaction' && selectedTransaction && (
           <div className="min-h-0 flex-1 overflow-auto p-4">
             <TransactionDetailView
@@ -459,6 +503,7 @@ interface SidebarOverviewBodyProps {
   address: string
   receiving: boolean
   onSend: () => void
+  onSwap: () => void
   onReceive: () => void
   transactions: WalletTransaction[]
   passwordProtected: boolean
@@ -473,6 +518,7 @@ function SidebarOverviewBody({
   address,
   receiving,
   onSend,
+  onSwap,
   onReceive,
   transactions,
   passwordProtected,
@@ -516,6 +562,7 @@ function SidebarOverviewBody({
           aria-expanded={receiving}
           onClick={onReceive}
         />
+        <ActionTile icon={<SwapIcon className="size-6" />} label={t('tabs.swap')} onClick={onSwap} />
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto px-3 pb-3">

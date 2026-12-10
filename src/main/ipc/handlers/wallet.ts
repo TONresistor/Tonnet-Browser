@@ -38,6 +38,11 @@ import {
   walletRejectPaymentContract,
   walletResolveRecipientContract,
   walletSendContract,
+  walletGetSwapAssetsContract,
+  walletGetSwapAssetLogoContract,
+  walletGetSwapJettonBalanceContract,
+  walletQuoteSwapContract,
+  walletExecuteSwapContract,
   type WalletSendJetton,
   walletRetryOperationContract,
   walletUnlockContract,
@@ -65,6 +70,23 @@ import {
 import { deriveWalletAccount, discoverWalletAccounts } from '../../wallet/wallet-versions'
 import { WalletDecryptionError, WalletEngineError } from '../../../wallet-engine'
 
+import {
+  buildWalletSwap,
+  getWalletSwapJettonBalance,
+  quoteWalletSwap,
+  WalletSwapError,
+  type PreparedSwap,
+} from '../../wallet/swap'
+import { SWAP_PROTOCOL_LABELS, type SwapAsset } from '../../../shared/wallet-swap'
+import { getWalletSwapAssets, getWalletSwapLogo } from '../../wallet/swap-catalog'
+
+function formatSwapAmount(amount: string, { symbol, decimals }: SwapAsset): string {
+  if (decimals === 0) return `${amount} ${symbol}`
+  const padded = amount.padStart(decimals + 1, '0')
+  const fractional = padded.slice(-decimals).replace(/0+$/, '')
+  return `${padded.slice(0, -decimals)}${fractional ? `.${fractional}` : ''} ${symbol}`
+}
+
 const assetImageLoader = new TonConnectManifestLoader()
 const assetImageSession = {
   fetch: (url: string, { signal }: { signal: AbortSignal }) =>
@@ -80,8 +102,8 @@ const assetImages = new Map<string, CachedAssetImage>()
 const ASSET_IMAGE_CACHE_LIMIT = 96
 const ASSET_IMAGE_MAX_AGE = 10 * 60_000
 
-function loadAssetImage(url?: string): Promise<string | null> {
-  if (!url || URL.parse(url)?.origin !== 'https://proxy.toncenter.com') return Promise.resolve(null)
+function loadAssetImage(url?: string, origin = 'https://proxy.toncenter.com'): Promise<string | null> {
+  if (!url || URL.parse(url)?.origin !== origin) return Promise.resolve(null)
   const now = Date.now()
   const cached = assetImages.get(url)
   if (cached && cached.expiresAt > now) return cached.image
@@ -346,6 +368,121 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
       }
     }
   )
+
+  const swapQuotes = new Map<string, { quote: PreparedSwap; session: number }>()
+  const assertSwapWalletReady = () => {
+    const state = walletManager.getState()
+    if (!state.isCreated || state.isLocked || state.needsPasswordSetup || !state.backupVerified)
+      ipcFailure('WALLET_LOCKED', 'Unlock the wallet and finish setup to swap.')
+    return Address.parse(state.addressRaw)
+  }
+  const isQuoteExpired = (quote: PreparedSwap) => quote.display.expiresAt * 1_000 <= Date.now()
+
+  secureContractHandle(walletGetSwapAssetsContract, getWalletSwapAssets)
+  secureContractHandle(walletGetSwapAssetLogoContract, async (master) => {
+    const logo = await getWalletSwapLogo(master)
+    return logo ? loadAssetImage(logo.url, logo.origin) : null
+  })
+
+  secureContractHandle(walletGetSwapJettonBalanceContract, async (master) => {
+    const owner = assertSwapWalletReady()
+    const session = walletManager.getSessionRevision()
+    const bridge = tonBridgeProviders.wallet.getBridge()
+    if (!bridge) ipcFailure('BRIDGE_DISCONNECTED', 'Bridge not connected')
+    const balance = await getWalletSwapJettonBalance(bridge, master, owner).catch(() => {
+      ipcFailure('SWAP_BALANCE', 'Unable to load this jetton balance.')
+    })
+    if (session !== walletManager.getSessionRevision())
+      ipcFailure('IDENTITY_CHANGED', 'Wallet session changed while loading the balance.')
+    return balance
+  })
+
+  secureContractHandle(walletQuoteSwapContract, async (from, to, amount, slippageBps, routePreference) => {
+    const session = walletManager.getSessionRevision()
+    assertSwapWalletReady()
+    try {
+      const quote = await quoteWalletSwap(from, to, amount, slippageBps, routePreference)
+      if (session !== walletManager.getSessionRevision() || isQuoteExpired(quote))
+        ipcFailure('SWAP_EXPIRED', 'Get a new swap quote.')
+      for (const [id, saved] of swapQuotes) {
+        if (saved.session !== session || isQuoteExpired(saved.quote)) swapQuotes.delete(id)
+      }
+      if (swapQuotes.size >= 16) {
+        const oldest = swapQuotes.keys().next().value
+        if (oldest) swapQuotes.delete(oldest)
+      }
+      swapQuotes.set(quote.display.id, { quote, session })
+      return quote.display
+    } catch (error) {
+      if (error instanceof IpcBoundaryError) throw error
+      if (error instanceof WalletSwapError) ipcFailure(error.code, error.message)
+      ipcFailure('SWAP_INVALID_ROUTE', 'The swap quote could not be verified.')
+    }
+  })
+
+  secureContractHandle(walletExecuteSwapContract, async (id) => {
+    const owner = assertSwapWalletReady()
+    const saved = swapQuotes.get(id)
+    const bridge = tonBridgeProviders.wallet.getBridge()
+    if (!bridge) ipcFailure('BRIDGE_DISCONNECTED', 'Bridge not connected')
+    if (!saved || saved.session !== walletManager.getSessionRevision() || isQuoteExpired(saved.quote))
+      ipcFailure('SWAP_EXPIRED', 'Get a new swap quote.')
+    const { quote, session } = saved
+    const { display } = quote
+    swapQuotes.delete(id)
+    let message: Awaited<ReturnType<typeof buildWalletSwap>>
+    try {
+      message = await buildWalletSwap(bridge, owner, quote)
+    } catch (error) {
+      if (error instanceof WalletSwapError) ipcFailure(error.code, error.message)
+      ipcFailure('SWAP_INVALID_ROUTE', 'The swap message could not be verified.')
+    }
+    if (session !== walletManager.getSessionRevision() || isQuoteExpired(quote))
+      ipcFailure('SWAP_EXPIRED', 'Get a new swap quote.')
+    try {
+      const operation = await walletManager.sendTransfer(
+        { operationId: id, context: 'swap', validUntil: display.expiresAt, messages: [{ ...message, bounce: true }] },
+        async (review) => {
+          const decision = await requestWalletTransferApproval(overlayManager, {
+            address: message.address,
+            amount: message.amount,
+            estimatedFee: review.estimatedFee,
+            swap: {
+              sell: formatSwapAmount(display.amount, display.from),
+              minimum: formatSwapAmount(display.minReceived, display.to),
+              slippage: `${display.slippageBps / 100}%`,
+              route: SWAP_PROTOCOL_LABELS[display.protocol],
+              expiresAt: review.validUntil,
+            },
+          })
+          if (isQuoteExpired(quote)) throw new WalletEngineError('TRANSFER_EXPIRED', 'Get a new swap quote.')
+          return decision.action === 'approve'
+        }
+      )
+      if (operation.phase !== 'included') return 'unconfirmed'
+      if (operation.execution === 'failed' || operation.execution === 'partial')
+        ipcFailure('SWAP_SEND_FAILED', 'The wallet could not dispatch the swap.')
+      return 'sent'
+    } catch (error) {
+      if (error instanceof IpcBoundaryError) throw error
+      const operation = walletManager.getOperation(id)
+      if (operation && !operation.closed) return 'unconfirmed'
+      if (
+        error instanceof WalletEngineError &&
+        [
+          'INSUFFICIENT_BALANCE',
+          'USER_CANCELLED',
+          'TRANSFER_EXPIRED',
+          'TRANSFER_PREFLIGHT_FAILED',
+          'TRANSACTION_PENDING',
+          'IDENTITY_CHANGED',
+          'WALLET_LOCKED',
+        ].includes(error.code)
+      )
+        ipcFailure(error.code, error.message, error.retryable)
+      ipcFailure('SWAP_SEND_FAILED', 'Unable to send the swap.', false, error)
+    }
+  })
 
   secureContractHandle(walletRetryOperationContract, async (operationId) => {
     const approvalId = `wallet-retry-${crypto.randomUUID()}`

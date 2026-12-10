@@ -29,6 +29,7 @@ export function requestWalletTransferApproval(
     commentEncrypted?: boolean
     estimatedFee: string
     readOnly?: boolean
+    swap?: { sell: string; minimum: string; slippage: string; route: string; expiresAt: number }
     reserveKeys?: { mlHash: string; slhHash: string }
     jetton?: { master: string; decimals: number; symbol?: string }
   },
@@ -40,10 +41,12 @@ export function requestWalletTransferApproval(
     const reserveKeysCopy = transfer.reserveKeys && getReserveKeyMessages(getSetting('appearance').language).approval
     const bounds = window.getContentBounds()
     let settled = false
+    let expiry: ReturnType<typeof setTimeout> | undefined
 
     const finish = (result: WalletTransferApprovalResult, hide = true): void => {
       if (settled) return
       settled = true
+      clearTimeout(expiry)
       if (hide) overlayManager.hide(id)
       resolve(result)
     }
@@ -56,51 +59,63 @@ export function requestWalletTransferApproval(
           type: 'approval',
           iconTon: !transfer.jetton,
           wide: Boolean(reserveKeysCopy),
-          title: reserveKeysCopy?.title ?? 'Confirm wallet transfer',
+          title: transfer.swap ? 'Confirm swap' : (reserveKeysCopy?.title ?? 'Confirm wallet transfer'),
           subtitle:
-            reserveKeysCopy?.subtitle ?? (transfer.domain ? `Resolved from ${transfer.domain}` : 'TON Browser Wallet'),
-          amount: transfer.jetton
-            ? `${formatGram(transfer.amount, transfer.jetton.decimals)} ${transfer.jetton.symbol ?? 'Jetton'}`
-            : `${formatGram(transfer.amount)} GRAM`,
+            transfer.swap?.route ??
+            reserveKeysCopy?.subtitle ??
+            (transfer.domain ? `Resolved from ${transfer.domain}` : 'TON Browser Wallet'),
+          amount:
+            transfer.swap?.sell ??
+            (transfer.jetton
+              ? `${formatGram(transfer.amount, transfer.jetton.decimals)} ${transfer.jetton.symbol ?? 'Jetton'}`
+              : `${formatGram(transfer.amount)} GRAM`),
           rows: [
-            ...(transfer.recipients && transfer.recipients.length > 1
-              ? transfer.recipients.map((recipient, index) => ({
-                  label: `To ${index + 1}`,
-                  value: `${recipient.address} · ${formatGram(recipient.amount)} GRAM`,
-                }))
-              : [
-                  {
-                    label: reserveKeysCopy?.recipient ?? 'To',
-                    value: transfer.address,
-                    stacked: Boolean(reserveKeysCopy),
-                  },
-                ]),
+            ...(transfer.swap
+              ? [
+                  { label: 'Minimum received', value: transfer.swap.minimum },
+                  { label: 'Max slippage', value: transfer.swap.slippage },
+                  { label: 'GRAM attached', value: `${formatGram(transfer.amount)} GRAM` },
+                ]
+              : transfer.recipients && transfer.recipients.length > 1
+                ? transfer.recipients.map((recipient, index) => ({
+                    label: `To ${index + 1}`,
+                    value: `${recipient.address} · ${formatGram(recipient.amount)} GRAM`,
+                  }))
+                : [
+                    {
+                      label: reserveKeysCopy?.recipient ?? 'To',
+                      value: transfer.address,
+                      stacked: Boolean(reserveKeysCopy),
+                    },
+                  ]),
             ...(transfer.jetton ? [{ label: 'Jetton contract', value: transfer.jetton.master }] : []),
             { label: reserveKeysCopy?.fee ?? 'Estimated fee', value: `~${formatGram(transfer.estimatedFee)} GRAM` },
-            ...(transfer.reserveKeys
-              ? [
-                  { label: 'ML-DSA-44 (SHA-512)', value: transfer.reserveKeys.mlHash, stacked: true },
-                  { label: 'SLH-DSA-SHA2-192s (SHA-512)', value: transfer.reserveKeys.slhHash, stacked: true },
-                ]
-              : [
-                  {
-                    label: 'Memo',
-                    value: transfer.comment ?? '',
-                    action: transfer.readOnly
-                      ? undefined
-                      : {
-                          id: 'set-memo',
-                          label: 'Edit',
-                          editable: true,
-                          field: 'memo',
-                          value: memoDraft ?? transfer.comment ?? '',
-                          placeholder: 'Add a memo',
-                          maxBytes: WALLET_MAX_COMMENT_BYTES,
-                          error: memoError,
-                          autoEdit: memoDraft !== undefined,
-                        },
-                  },
-                ]),
+            ...(transfer.swap
+              ? []
+              : transfer.reserveKeys
+                ? [
+                    { label: 'ML-DSA-44 (SHA-512)', value: transfer.reserveKeys.mlHash, stacked: true },
+                    { label: 'SLH-DSA-SHA2-192s (SHA-512)', value: transfer.reserveKeys.slhHash, stacked: true },
+                  ]
+                : [
+                    {
+                      label: 'Memo',
+                      value: transfer.comment ?? '',
+                      action: transfer.readOnly
+                        ? undefined
+                        : {
+                            id: 'set-memo',
+                            label: 'Edit',
+                            editable: true,
+                            field: 'memo',
+                            value: memoDraft ?? transfer.comment ?? '',
+                            placeholder: 'Add a memo',
+                            maxBytes: WALLET_MAX_COMMENT_BYTES,
+                            error: memoError,
+                            autoEdit: memoDraft !== undefined,
+                          },
+                    },
+                  ]),
             ...(transfer.comment
               ? [
                   {
@@ -114,7 +129,7 @@ export function requestWalletTransferApproval(
           ],
           actions: [
             { id: 'deny', label: reserveKeysCopy?.cancel ?? 'Cancel' },
-            { id: 'approve', label: reserveKeysCopy?.confirm ?? 'Send', primary: true },
+            { id: 'approve', label: transfer.swap ? 'Swap' : (reserveKeysCopy?.confirm ?? 'Send'), primary: true },
           ],
         },
         (actionType, actionData) => {
@@ -153,6 +168,8 @@ export function requestWalletTransferApproval(
       if (!shown) finish({ action: 'cancel' })
     }
 
+    if (transfer.swap)
+      expiry = setTimeout(() => finish({ action: 'cancel' }), Math.max(0, transfer.swap.expiresAt * 1_000 - Date.now()))
     showReview()
   })
 }

@@ -1,3 +1,4 @@
+import type { SwapRoutePreference } from '@shared/wallet-swap'
 import type { WalletSendJetton } from '@shared/ipc-contract/wallet'
 import type { SettingsChangedEvent } from '@shared/ipc-events'
 import type { PaymentNotificationData, WalletState, WalletTransaction, WalletSnapshot } from '@shared/types'
@@ -40,6 +41,12 @@ export const walletClient = {
     jetton
       ? window.electron.wallet.send(to, amount, comment, encryptedComment, operationId, jetton)
       : window.electron.wallet.send(to, amount, comment, encryptedComment, operationId),
+  getSwapAssets: () => window.electron.wallet.getSwapAssets(),
+  getSwapAssetLogo: (master: string) => window.electron.wallet.getSwapAssetLogo(master),
+  getSwapJettonBalance: (master: string) => window.electron.wallet.getSwapJettonBalance(master),
+  quoteSwap: (from: string, to: string, amount: string, slippageBps: number, routePreference: SwapRoutePreference) =>
+    window.electron.wallet.quoteSwap(from, to, amount, slippageBps, routePreference),
+  executeSwap: (id: string) => window.electron.wallet.executeSwap(id),
   retryOperation: (id: string) => window.electron.wallet.retryOperation(id),
   resolveRecipient: (recipient: string) => window.electron.wallet.resolveRecipient(recipient),
   getHistory: (limit?: number) => window.electron.wallet.getHistory(limit),
