@@ -8,6 +8,8 @@ import type { SecureStorage, VaultPersistence, JournalStore } from './ports'
 import { OperationJournal, intentFingerprint, type WalletOperation } from './journal'
 import { WalletTransfers, type TransferIntent, type TransferAuthorization } from './transactions'
 import { createTonTransferMessage } from './transfer-message'
+import { encodeCommentBody } from './comment'
+import { parseMainnetAddress } from './address-utils'
 import {
   createEncryptedCommentBody,
   parseRecipientPublicKey,
@@ -54,6 +56,11 @@ export interface WalletEngineOptions {
   history: WalletHistoryManager
   legacyPending?: () => Promise<Record<string, { seqno: number; validUntil: number }>>
   autoLockMinutes?: number
+  enrichHistory?: (
+    address: string,
+    history: WalletTransaction[],
+    includeUnmatched: boolean
+  ) => Promise<WalletTransaction[]>
   fallbackHistory?: (address: string, limit: number) => Promise<WalletTransaction[]>
 }
 export type WalletSnapshot = Readonly<
@@ -563,7 +570,17 @@ export class WalletEngine extends EventEmitter {
     return this.runtime.balance
   }
   async fetchOnChainHistory(limit: number = WALLET_HISTORY_DEFAULT_LIMIT): Promise<WalletTransaction[]> {
-    return this.queryService.fetchOnChainHistory(this.walletContract?.address.toString() ?? null, limit)
+    const address = this.walletContract?.address.toString()
+    const history = await this.queryService.fetchOnChainHistory(address ?? null, limit)
+    return address ? this.enrichHistory(address, history, true) : history
+  }
+
+  private async enrichHistory(
+    address: string,
+    history: WalletTransaction[],
+    includeUnmatched: boolean
+  ): Promise<WalletTransaction[]> {
+    return (await this.options.enrichHistory?.(address, history, includeUnmatched).catch(() => history)) ?? history
   }
 
   getTonConnectAccount(): { addressRaw: string; publicKey: string; walletStateInit: string } | null {
@@ -816,8 +833,8 @@ export class WalletEngine extends EventEmitter {
       },
       convertTransaction: (transaction) => this.queryService.convertRawTransaction(transaction, address),
       transactionReceived: (transaction) => {
-        void this.options.history
-          .reconcile([transaction], isCurrent)
+        void this.enrichHistory(address, [transaction], false)
+          .then((history) => this.options.history.reconcile(history, isCurrent))
           .then((history) => {
             if (isCurrent())
               this.emit(
@@ -1069,6 +1086,97 @@ export class WalletEngine extends EventEmitter {
     await this.options.history.reconcile([transaction])
     return transaction
   }
+  async sendJetton(
+    input: {
+      to: string
+      amount: string
+      comment?: string
+      encrypted?: boolean
+      operationId: string
+      asset: Pick<NonNullable<WalletOperation['jetton']>, 'master' | 'decimals' | 'symbol'>
+    },
+    authorize: (
+      review: import('./transactions').TransferReview,
+      jetton: NonNullable<WalletOperation['jetton']>,
+      domain?: string
+    ) => Promise<boolean>
+  ): Promise<WalletTransaction> {
+    this.assertSigningReady()
+    if (!/^\d{1,37}$/.test(input.amount) || BigInt(input.amount) <= 0n || BigInt(input.amount) >= 1n << 120n)
+      throw new WalletEngineError('INVALID_AMOUNT', 'Invalid jetton amount')
+
+    const session = this.sessionRevision
+    const identity = this.getIdentitySnapshot()!
+    const master = parseMainnetAddress(input.asset.master).toString()
+    const encrypted = Boolean(input.encrypted && input.comment)
+    const requestHash = intentFingerprint([
+      'jetton',
+      input.to,
+      input.amount,
+      input.comment ?? null,
+      master,
+      input.asset.decimals,
+      ...(encrypted ? [true] : []),
+    ])
+    const prior = this.journal.get(input.operationId)
+    if (prior) {
+      if (prior.requestHash !== requestHash)
+        throw new WalletEngineError('OPERATION_CONFLICT', 'Operation content changed')
+      return this.jettonSendResult(prior)
+    }
+
+    const recipient = await this.resolveRecipient(input.to)
+    this.assertWalletSession(session)
+    this.assertWalletIdentity(identity)
+    const destination = parseMainnetAddress(recipient.address).toString({ bounceable: false })
+    const body = input.comment
+      ? encrypted
+        ? await this.prepareEncryptedComment(destination, input.comment, identity).catch(() => {
+            throw new WalletEngineError('ENCRYPTED_COMMENT_UNAVAILABLE', 'Unable to encrypt the jetton comment')
+          })
+        : encodeCommentBody(input.comment)
+      : undefined
+    const [message] = await this.resolveTonConnectItems(
+      [
+        {
+          type: 'jetton',
+          master,
+          destination,
+          amount: input.amount,
+          ...(body && { forwardPayload: body.toBoc().toString('base64') }),
+        },
+      ],
+      identity.addressRaw,
+      session
+    )
+    const jetton = { ...input.asset, master, amount: input.amount, recipient: destination }
+    const operation = await this.transfers.sendTransfer(
+      {
+        operationId: input.operationId,
+        requestHash,
+        jetton,
+        comment: input.comment,
+        commentEncrypted: encrypted,
+        messages: [{ ...message, bounce: true }],
+      },
+      (review) => authorize(review, jetton, recipient.domain),
+      false
+    )
+    this.assertWalletSession(session)
+    this.assertWalletIdentity(identity)
+    return this.jettonSendResult(this.journal.get(operation.id) ?? operation)
+  }
+
+  private jettonSendResult(operation: WalletOperation): WalletTransaction {
+    if (['ready', 'submitting', 'unknown', 'seqno-consumed'].includes(operation.phase))
+      throw new WalletEngineError(
+        'TRANSACTION_PENDING',
+        'Transfer status is uncertain. Check its history before retrying.',
+        true
+      )
+    return this.operationTransaction(operation)
+  }
+
   async sendNative(
     input: { to: string; amount: string; comment?: string; encrypted?: boolean; operationId: string },
     authorize: (
@@ -1187,7 +1295,16 @@ export class WalletEngine extends EventEmitter {
       id: op.id,
       type: op.context === 'x402' ? 'x402' : 'send',
       amount: op.messages[0]?.amount ?? '0',
-      address: op.messages[0]?.address ?? '',
+      address: op.jetton?.recipient ?? op.messages[0]?.address ?? '',
+      ...(op.jetton && {
+        jetton: {
+          master: op.jetton.master,
+          sender: op.account.slice('mainnet:'.length),
+          amount: op.jetton.amount,
+          decimals: op.jetton.decimals,
+          symbol: op.jetton.symbol,
+        },
+      }),
       timestamp: op.startedAt,
       status:
         op.phase === 'included'
@@ -1244,17 +1361,26 @@ export class WalletEngine extends EventEmitter {
       !this.closed &&
       generation === this.historyGeneration &&
       JSON.stringify(this.getIdentitySnapshot()) === JSON.stringify(identity)
-    const reconcile = (history: WalletTransaction[]) =>
-      this.options.history.reconcile(
-        [
-          ...history,
-          ...this.journal
-            .list()
-            .filter((operation) => operation.messages.length)
-            .map((operation) => this.operationTransaction(operation)),
-        ],
-        isCurrent
+    const reconcile = async (history: WalletTransaction[]) => {
+      const settled = new Map(
+        this.options.history
+          .snapshot()
+          .filter((tx) => tx.type === 'send' && tx.jetton?.settlement)
+          .map((tx) => [tx.hash, tx.jetton!.settlement!])
       )
+      const operations = this.journal
+        .list()
+        .filter((operation) => operation.messages.length)
+        .map((operation) => {
+          const tx = this.operationTransaction(operation)
+          const settlement = settled.get(tx.hash)
+          return settlement && tx.jetton ? { ...tx, status: settlement, jetton: { ...tx.jetton, settlement } } : tx
+        })
+      const jettons = operations.filter((tx) => tx.jetton && tx.hash && !tx.jetton.settlement && tx.status !== 'failed')
+      const indexed = await this.enrichHistory(identity?.addressRaw ?? '', jettons, false)
+      const byId = new Map(indexed.map((tx) => [tx.id, tx]))
+      return this.options.history.reconcile([...history, ...operations.map((tx) => byId.get(tx.id) ?? tx)], isCurrent)
+    }
     try {
       if (!this.historyVisible) {
         await this.options.history.clear()
@@ -1272,7 +1398,8 @@ export class WalletEngine extends EventEmitter {
         try {
           const history = await this.options.fallbackHistory(this.walletContract.address.toString(), limit)
           if (!isCurrent()) throw new WalletEngineError('SUPERSEDED', 'Wallet history request was superseded')
-          if (history.length) return await reconcile(history)
+          const enriched = await this.enrichHistory(identity?.addressRaw ?? '', history, true)
+          if (enriched.length) return await reconcile(enriched)
         } catch {
           /* preserve the validated local cache */
         }

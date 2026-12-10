@@ -8,26 +8,30 @@
  */
 
 import { useRef } from 'react'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, Search } from 'lucide-react'
+import { AppIcon } from '@/components/ui/AppIcon'
 import { cn } from '@/lib/utils'
-import { SECTIONS } from './constants'
+import { getSettingsSectionLabel, SECTIONS } from './constants'
 import type { SectionInfo, SettingsSection } from './types'
 import { useTranslation } from 'react-i18next'
 
 interface SettingsSidebarProps {
   activeSection: SettingsSection
   onSectionChange: (section: SettingsSection) => void
+  search: string
+  onSearchChange: (search: string) => void
+  onSearchSubmit: () => void
 }
 
-export function SettingsSidebar({ activeSection, onSectionChange }: SettingsSidebarProps) {
+export function SettingsSidebar({
+  activeSection,
+  onSectionChange,
+  search,
+  onSearchChange,
+  onSearchSubmit,
+}: SettingsSidebarProps) {
   const { t } = useTranslation('settings')
   const navRef = useRef<HTMLDivElement>(null)
-
-  const getSectionLabel = (section: SectionInfo): string => {
-    // kebab-case id -> camelCase i18n key
-    const key = section.id.replace(/-([a-z])/g, (g) => g[1].toUpperCase())
-    return t(`sections.${key}`, { defaultValue: section.label })
-  }
 
   // Bucket the sections into their ordered inset groups.
   const groups: SectionInfo[][] = []
@@ -50,8 +54,34 @@ export function SettingsSidebar({ activeSection, onSectionChange }: SettingsSide
   return (
     <div className="m-3 flex w-[288px] shrink-0 flex-col overflow-hidden rounded-panel border border-border-subtle bg-elevation-1 shadow-panel">
       {/* Header */}
-      <div className="px-4 pb-3 pt-4">
-        <h2 className="text-[22px] font-bold tracking-tight text-heading">{t('title')}</h2>
+      <div className="shrink-0 px-4 pb-2 pt-3">
+        <h2 className="flex items-center gap-2 text-[22px] font-bold tracking-tight text-heading">
+          <AppIcon name="settings" className="h-5 w-5 shrink-0" />
+          {t('title')}
+        </h2>
+      </div>
+
+      <div className="relative mx-3 mb-3 shrink-0">
+        <Search
+          aria-hidden="true"
+          className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+        />
+        <input
+          type="search"
+          value={search}
+          onChange={(event) => onSearchChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return
+            if (event.key === 'Enter') onSearchSubmit()
+            if (event.key === 'Escape' && search) {
+              event.preventDefault()
+              onSearchChange('')
+            }
+          }}
+          placeholder={t('search.placeholder')}
+          aria-label={t('search.placeholder')}
+          className="h-8 w-full rounded-field border border-border-subtle bg-elevation-2 pl-8 pr-2 text-sm text-foreground outline-hidden placeholder:text-muted-foreground focus:border-muted-foreground"
+        />
       </div>
 
       {/* Grouped inset list */}
@@ -60,10 +90,16 @@ export function SettingsSidebar({ activeSection, onSectionChange }: SettingsSide
         role="listbox"
         aria-label={t('title')}
         onKeyDown={handleKeyDown}
-        className="settings-sidebar-scroll flex-1 space-y-5 overflow-y-auto px-3 pb-5"
+        className="settings-sidebar-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 pb-3"
       >
         {groupList.map((group, gi) => (
-          <div key={gi} className="overflow-hidden rounded-group bg-elevation-2">
+          <div
+            key={gi}
+            className={cn(
+              'shrink-0 overflow-hidden rounded-group bg-elevation-2',
+              group[0].id === 'about' && 'mt-auto'
+            )}
+          >
             {group.map((section, i) => {
               const Icon = section.icon
               const isActive = activeSection === section.id
@@ -74,10 +110,19 @@ export function SettingsSidebar({ activeSection, onSectionChange }: SettingsSide
                   aria-selected={isActive}
                   onClick={() => onSectionChange(section.id)}
                   className={cn(
-                    'flex w-full items-center gap-3 pl-3 text-left transition-colors',
-                    isActive ? 'bg-[hsl(var(--primary)/0.14)]' : 'hover:bg-surface-hover'
+                    'relative flex w-full items-center gap-3 pl-3 text-left transition-colors',
+                    isActive
+                      ? 'bg-[color-mix(in_srgb,var(--color-surface-hover),var(--color-surface-active))]'
+                      : 'hover:bg-surface-hover'
                   )}
                 >
+                  {isActive && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 left-0 w-[3px] bg-settings-selection-accent"
+                    />
+                  )}
+
                   {/* Colored rounded icon tile */}
                   <span
                     className={cn(
@@ -91,12 +136,12 @@ export function SettingsSidebar({ activeSection, onSectionChange }: SettingsSide
                   {/* Label + chevron, with an inset hairline above every row but the first */}
                   <span
                     className={cn(
-                      'flex h-[50px] min-w-0 flex-1 items-center gap-2 pr-3',
+                      'flex h-11 min-w-0 flex-1 items-center gap-2 pr-3',
                       i > 0 && 'border-t border-border-subtle'
                     )}
                   >
                     <span className="flex-1 truncate text-[15px] font-medium text-foreground">
-                      {getSectionLabel(section)}
+                      {getSettingsSectionLabel(section, t)}
                     </span>
                     <ChevronRight className={cn('h-4 w-4 shrink-0', isActive ? 'text-icon/40' : 'text-icon/30')} />
                   </span>

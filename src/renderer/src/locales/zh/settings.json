@@ -1,5 +1,10 @@
 {
   "title": "设置",
+  "search": {
+    "placeholder": "搜索设置",
+    "results": "搜索结果",
+    "noResults": "没有匹配的设置。"
+  },
   "sections": {
     "general": "常规",
     "network": "网络",
@@ -10,6 +15,7 @@
     "shortcuts": "快捷键",
     "bookmarks": "书签",
     "advanced": "高级",
+    "experimental": "实验功能",
     "wallet": "钱包",
     "bridge": "桥接",
     "about": "关于"
@@ -88,6 +94,9 @@
     "enableAnonymousMode": "启用匿名模式",
     "homepage": "主页",
     "homepageDesc": "打开新标签页时显示的页面",
+    "customHomepage": "自定义网址",
+    "homepageAddress": "地址",
+    "homepageAddressInvalid": "请输入有效的网址或 .ton 地址。",
     "startPage": "起始页",
     "tonStorage": "TON 存储",
     "restoreTabs": "恢复标签页",

@@ -27,6 +27,40 @@ describe('preferences store', () => {
     vi.resetModules()
   })
 
+  it('saves a custom TON homepage as a navigation URL', async () => {
+    const { usePreferencesStore } = await import('../preferences-store')
+    const homepage = 'http://example.ton/path'
+    mocks.apply.mockResolvedValueOnce(AppSettingsSchema.parse({ general: { homepage } }))
+
+    usePreferencesStore.getState().setDraft('homepage', ' example.ton/path ')
+    await usePreferencesStore.getState().save()
+
+    expect(mocks.apply).toHaveBeenCalledWith({ general: { homepage } })
+    expect(usePreferencesStore.getState()).toMatchObject({
+      saved: { homepage },
+      draft: { homepage },
+      hasChanges: false,
+    })
+  })
+
+  it.each(['', 'https://', 'file:///tmp/home.html'])(
+    'keeps an invalid homepage %j out of saved settings',
+    async (value) => {
+      const { usePreferencesStore } = await import('../preferences-store')
+
+      usePreferencesStore.getState().setDraft('homepage', value)
+
+      await expect(usePreferencesStore.getState().save()).rejects.toThrow('Invalid homepage address')
+      expect(mocks.apply).not.toHaveBeenCalled()
+      expect(usePreferencesStore.getState()).toMatchObject({
+        saved: { homepage: 'ton://start' },
+        draft: { homepage: value },
+        hasChanges: true,
+        isSaving: false,
+      })
+    }
+  )
+
   it('defaults Cocoon off, preserves explicit choices, and saves its toggle in the Cocoon category', async () => {
     const { defaultPreferences, usePreferencesStore } = await import('../preferences-store')
     expect(AppSettingsSchema.parse({}).cocoon.enabled).toBe(false)

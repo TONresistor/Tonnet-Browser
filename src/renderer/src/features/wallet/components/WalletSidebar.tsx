@@ -23,15 +23,15 @@ import { useWalletStore } from '@/features/wallet/store'
 import { formatTonAmount } from '@/lib/ton-utils'
 import type { WalletTransaction } from '@shared/types'
 import { useOpenOrSwitchBrowserTab } from '@/features/browser/navigation'
-import { TransactionList } from '@/features/wallet/components/TransactionList'
+import { WalletNftDetail, WalletOverviewTabs, useWalletNftDetail } from '@/features/wallet/components/TransactionList'
 import { SendForm } from '@/features/wallet/components/SendForm'
+import { SwapForm, SwapIcon, SwapSettingsButton } from './SwapForm'
 import { WalletReceiveTransition } from '@/features/wallet/components/ReceivePanel'
 import { TransactionDetailView } from '@/features/wallet/components/TransactionDetailView'
 import { useWalletContentView } from '@/features/wallet/components/wallet-view-state'
 import { ActionButton } from '@/components/ui/ios/ActionButton'
 import { ActionTile } from '@/components/ui/ios/ActionTile'
 import { BalanceCard } from '@/components/ui/ios/BalanceHero'
-import { InsetGroup } from '@/components/ui/ios/InsetGroup'
 import { EmptyState } from '@/components/ui/ios/EmptyState'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
@@ -39,7 +39,6 @@ import { TON_WALLET_PAGE, UI_COPY_FEEDBACK_MS } from '@shared/constants'
 import { copySensitiveText } from '@/features/wallet/sensitive-clipboard'
 import { WalletSidebarGate } from './WalletSidebarGate'
 import { WalletForgotPasswordScreen } from './WalletForgotPasswordScreen'
-import { errorMessage } from '@shared/errors'
 import { openWalletRecoverySettings } from '@/features/settings/public'
 import { WalletSystemStorageGate } from './WalletSystemStorageGate'
 import { WalletReserveKeys } from './WalletReserveKeys'
@@ -60,6 +59,7 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
     error,
     systemStorageBlocked,
     isLocked,
+    sessionRevision,
     needsPasswordSetup,
     passwordProtected,
     backupVerified,
@@ -81,6 +81,7 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
       error: s.error,
       systemStorageBlocked: s.systemStorageBlocked,
       isLocked: s.isLocked,
+      sessionRevision: s.sessionRevision,
       needsPasswordSetup: s.needsPasswordSetup,
       passwordProtected: s.passwordProtected,
       backupVerified: s.backupVerified,
@@ -104,10 +105,18 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
   const [securityPending, setSecurityPending] = useState(false)
   const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false)
   const mnemonicTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const { view, selectedTransaction, showOverview, showSend, toggleReceive, showTransaction } = useWalletContentView(
-    transactions,
-    isCreated && !isLocked && !needsPasswordSetup && backupVerified
-  )
+  const { selectedNft, openNft, closeNft } = useWalletNftDetail(`${address}:${sessionRevision}`)
+  const {
+    view,
+    selectedTransaction,
+    showOverview,
+    showSend,
+    showSwap,
+    showSwapPicker,
+    showSwapSettings,
+    toggleReceive,
+    showTransaction,
+  } = useWalletContentView(transactions, isCreated && !isLocked && !needsPasswordSetup && backupVerified)
 
   // Auto-clear mnemonic from memory after 60s
   useEffect(() => {
@@ -137,7 +146,9 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
     loadHistory()
   }, [init, loadHistory])
 
+  const [assetRefresh, setAssetRefresh] = useState(0)
   const handleRefresh = useCallback(() => {
+    setAssetRefresh((value) => value + 1)
     refreshBalance()
     loadHistory()
   }, [refreshBalance, loadHistory])
@@ -167,12 +178,12 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
       else await unlock(walletPassword)
       setWalletPassword('')
       setWalletPasswordConfirm('')
-    } catch (error) {
-      setSecurityError(errorMessage(error))
+    } catch {
+      setSecurityError(t(needsPasswordSetup ? 'sidebarGate.setupFailed' : 'sidebarGate.unlockFailed'))
     } finally {
       setSecurityPending(false)
     }
-  }, [needsPasswordSetup, setupPassword, unlock, walletPassword])
+  }, [needsPasswordSetup, setupPassword, t, unlock, walletPassword])
 
   const handleRecoverWallet = useCallback(() => {
     openWalletRecoverySettings()
@@ -274,12 +285,12 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
             <span className="text-sm font-semibold text-heading">{t('page.title')}</span>
           </div>
           <Button
-            variant="ghost"
+            variant="glass"
             size="icon"
-            className="h-6 w-6 rounded-full"
+            className="size-8"
             onClick={onClose}
-            title={t('page.close', { defaultValue: 'Close' })}
-            aria-label={t('page.close', { defaultValue: 'Close' })}
+            title={t('common:buttons.close')}
+            aria-label={t('common:buttons.close')}
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
@@ -339,107 +350,149 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
   }
 
   const showingOverview = view.kind === 'overview' || view.kind === 'receive'
+  const showingSwap = view.kind === 'swap'
+  const swapPicker = showingSwap ? view.picker : undefined
+  const swapSettingsOpen = showingSwap && Boolean(view.settingsOpen)
+  const swapTitle = swapPicker
+    ? t(swapPicker === 'pay' ? 'swap.payAsset' : 'swap.receiveAsset')
+    : t(swapSettingsOpen ? 'swap.settings' : 'tabs.swap')
+  const goBack = () => {
+    if (swapPicker) showSwapPicker()
+    else if (swapSettingsOpen) showSwapSettings(false)
+    else showOverview()
+  }
+  const swapNavigationClass = 'size-8 text-muted-foreground hover:text-heading'
 
   return (
-    <div className="flex flex-col h-full bg-[hsl(var(--elevation-1))]">
-      {/* Header */}
-      <div className="px-4 py-3 border-b border-border flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          {!showingOverview ? (
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-6 w-6 rounded-full"
-              onClick={showOverview}
-              title={t('send.back')}
-              aria-label={t('send.back')}
+    <div className="relative flex h-full flex-col bg-[hsl(var(--elevation-1))]">
+      <div className="flex min-h-0 flex-1 flex-col" inert={Boolean(selectedNft)}>
+        {/* Header */}
+        <div className="relative px-4 py-3 border-b border-border flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            {!showingOverview ? (
+              <Button
+                variant={showingSwap ? 'ghost' : 'glass'}
+                size="icon"
+                className={showingSwap ? swapNavigationClass : 'size-8'}
+                onClick={goBack}
+                title={t('send.back')}
+                aria-label={t('send.back')}
+              >
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              </Button>
+            ) : (
+              <AppIcon name="wallet" className="h-4 w-4 text-icon" />
+            )}
+            <span
+              className={`text-sm font-semibold text-heading ${showingSwap ? 'pointer-events-none absolute inset-x-20 top-1/2 -translate-y-1/2 truncate text-center' : ''}`}
             >
-              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            </Button>
-          ) : (
-            <AppIcon name="wallet" className="h-4 w-4 text-icon" />
-          )}
-          <span className="text-sm font-semibold text-heading">
-            {showingOverview
-              ? t('page.title')
-              : view.kind === 'send'
-                ? t('tabs.send')
-                : selectedTransaction
-                  ? t(`history.types.${selectedTransaction.type}`)
-                  : t('page.title')}
-          </span>
-        </div>
-        <div className="flex items-center gap-1">
-          {showingOverview && (
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-6 w-6 rounded-full"
-              onClick={handleRefresh}
-              title={t('page.refresh')}
-              aria-label={t('page.refresh')}
-            >
-              <RefreshCw className="h-3 w-3" aria-hidden="true" />
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-6 w-6 rounded-full"
-            onClick={onClose}
-            title={t('page.close', { defaultValue: 'Close' })}
-            aria-label={t('page.close', { defaultValue: 'Close' })}
-          >
-            <X className="h-3.5 w-3.5" aria-hidden="true" />
-          </Button>
-        </div>
-      </div>
-
-      {showingOverview && (
-        <>
-          <SidebarOverviewBody
-            balance={balance}
-            address={address}
-            receiving={view.kind === 'receive'}
-            onSend={showSend}
-            onReceive={toggleReceive}
-            transactions={transactions}
-            passwordProtected={passwordProtected}
-            onSelect={showTransaction}
-            t={t}
-          />
-
-          {/* Footer */}
-          <div className="px-4 py-3 border-t border-border">
-            <button
-              type="button"
-              onClick={handleOpenWallet}
-              className="w-full flex items-center justify-center gap-1.5 text-xs text-primary hover:text-primary/80
-                transition-colors font-medium"
-            >
-              <ExternalLink className="h-3 w-3" />
-              {t('page.openFull', { defaultValue: 'Open full wallet' })}
-            </button>
+              {showingOverview
+                ? t('page.title')
+                : view.kind === 'send'
+                  ? t('tabs.send')
+                  : showingSwap
+                    ? swapTitle
+                    : selectedTransaction
+                      ? t(`history.types.${selectedTransaction.type}`)
+                      : t('page.title')}
+            </span>
           </div>
-        </>
-      )}
-
-      {view.kind === 'send' && (
-        <div className="flex-1 overflow-auto p-4">
-          <SendForm onSend={send} isSending={isSending} error={error} balance={balance} />
+          <div
+            className={
+              showingSwap ? 'flex items-center' : 'flex items-center gap-0.5 rounded-full px-1 py-0.5 glass-surface'
+            }
+          >
+            {showingOverview && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 rounded-full text-icon hover:text-icon"
+                onClick={handleRefresh}
+                title={t('page.refresh')}
+                aria-label={t('page.refresh')}
+              >
+                <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            )}
+            {showingSwap && !swapPicker && (
+              <SwapSettingsButton open={swapSettingsOpen} onClick={() => showSwapSettings(!swapSettingsOpen)} />
+            )}
+            <Button
+              variant="ghost"
+              size="icon"
+              className={showingSwap ? swapNavigationClass : 'h-7 w-7 rounded-full text-icon hover:text-icon'}
+              onClick={onClose}
+              title={t('common:buttons.close')}
+              aria-label={t('common:buttons.close')}
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </Button>
+          </div>
         </div>
-      )}
 
-      {view.kind === 'transaction' && selectedTransaction && (
-        <div className="min-h-0 flex-1 overflow-auto p-4">
-          <TransactionDetailView
-            transaction={selectedTransaction}
-            selfAddress={address}
-            onBack={showOverview}
-            density="compact"
-          />
-        </div>
-      )}
+        {showingOverview && (
+          <>
+            <SidebarOverviewBody
+              key={`${address}:${sessionRevision}`}
+              balance={balance}
+              address={address}
+              receiving={view.kind === 'receive'}
+              onSend={showSend}
+              onSwap={showSwap}
+              onReceive={toggleReceive}
+              transactions={transactions}
+              passwordProtected={passwordProtected}
+              onSelect={showTransaction}
+              onSelectNft={openNft}
+              assetRefresh={assetRefresh}
+              t={t}
+            />
+
+            {/* Footer */}
+            <div className="px-4 py-3 border-t border-border">
+              <button
+                type="button"
+                onClick={handleOpenWallet}
+                className="w-full flex items-center justify-center gap-1.5 text-xs text-primary hover:text-primary/80
+                transition-colors font-medium"
+              >
+                <ExternalLink className="h-3 w-3" />
+                {t('page.openFull')}
+              </button>
+            </div>
+          </>
+        )}
+
+        {view.kind === 'send' && (
+          <div className="flex-1 overflow-auto p-4">
+            <SendForm onSend={send} isSending={isSending} error={error} balance={balance} />
+          </div>
+        )}
+
+        {showingSwap && (
+          <div className={swapPicker ? 'flex min-h-0 flex-1 flex-col' : 'min-h-0 flex-1 overflow-auto p-4'}>
+            <SwapForm
+              key={`${address}:${sessionRevision}`}
+              balance={balance}
+              sidebarPicker={{ side: swapPicker, onChange: showSwapPicker }}
+              settingsOpen={swapSettingsOpen}
+              onCloseSettings={() => showSwapSettings(false)}
+            />
+          </div>
+        )}
+
+        {view.kind === 'transaction' && selectedTransaction && (
+          <div className="min-h-0 flex-1 overflow-auto p-4">
+            <TransactionDetailView
+              transaction={selectedTransaction}
+              selfAddress={address}
+              onBack={showOverview}
+              density="compact"
+            />
+          </div>
+        )}
+      </div>
+      {selectedNft && <WalletNftDetail nft={selectedNft} onBack={closeNft} onClose={onClose} compact />}
     </div>
   )
 }
@@ -449,10 +502,13 @@ interface SidebarOverviewBodyProps {
   address: string
   receiving: boolean
   onSend: () => void
+  onSwap: () => void
   onReceive: () => void
   transactions: WalletTransaction[]
   passwordProtected: boolean
   onSelect: (tx: WalletTransaction) => void
+  onSelectNft: ReturnType<typeof useWalletNftDetail>['openNft']
+  assetRefresh: number
   t: ReturnType<typeof useTranslation>['t']
 }
 
@@ -461,10 +517,13 @@ function SidebarOverviewBody({
   address,
   receiving,
   onSend,
+  onSwap,
   onReceive,
   transactions,
   passwordProtected,
   onSelect,
+  onSelectNft,
+  assetRefresh,
   t,
 }: SidebarOverviewBodyProps) {
   const receiveAction = useRef<HTMLButtonElement>(null)
@@ -493,7 +552,7 @@ function SidebarOverviewBody({
         />
       </div>
 
-      <div className="flex justify-center gap-3 px-4 pb-4">
+      <div className="flex justify-center gap-3 px-4 pb-2">
         <ActionTile icon={<ArrowUp className="h-6 w-6" strokeWidth={2.5} />} label={t('tabs.send')} onClick={onSend} />
         <ActionTile
           ref={receiveAction}
@@ -502,13 +561,19 @@ function SidebarOverviewBody({
           aria-expanded={receiving}
           onClick={onReceive}
         />
+        <ActionTile icon={<SwapIcon className="size-6" />} label={t('tabs.swap')} onClick={onSwap} />
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto px-3 pb-3">
         <WalletReserveKeys key={address} passwordProtected={passwordProtected} transactions={transactions} />
-        <InsetGroup title={t('overview.recent')} bodyClassName="py-1">
-          <TransactionList transactions={transactions} onSelect={onSelect} compact />
-        </InsetGroup>
+        <WalletOverviewTabs
+          key={address}
+          transactions={transactions}
+          onSelect={onSelect}
+          onSelectNft={onSelectNft}
+          assetRefresh={assetRefresh}
+          compact
+        />
       </div>
     </>
   )

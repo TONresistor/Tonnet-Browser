@@ -13,6 +13,7 @@ const roomState = {
   admins: [],
   moderators: [moderator],
   pinnedMessages: [],
+  banned: [],
   revisionSeqno: 0,
   latestSeqno: 0,
 }

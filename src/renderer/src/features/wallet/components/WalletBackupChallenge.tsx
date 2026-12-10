@@ -26,7 +26,7 @@ export function WalletBackupChallenge({
   return (
     <div className="flex h-full items-center justify-center bg-background-secondary p-6">
       <div className="w-full max-w-sm space-y-4 rounded-card border border-border-subtle bg-elevation-2 p-5">
-        <Button type="button" variant="ghost" size="sm" className="-ml-2" onClick={onBack} disabled={pending}>
+        <Button type="button" variant="glass" size="sm" onClick={onBack} disabled={pending}>
           <ArrowLeft className="mr-1.5 h-4 w-4" aria-hidden="true" />
           {t('send.back')}
         </Button>

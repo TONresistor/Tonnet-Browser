@@ -107,16 +107,18 @@ export function StorageSidebar({
         />
       ) : (
         <>
-          <div className="flex items-center justify-center gap-2 px-4 pb-3 pt-4">
-            <AppIcon name="storage" className="h-6 w-6 text-icon" />
-            <h2 className="text-[22px] font-bold tracking-tight text-heading">{t('storage.title')}</h2>
+          <div className="shrink-0 px-4 pb-2 pt-3">
+            <h2 className="flex items-center gap-2 text-[22px] font-bold tracking-tight text-heading">
+              <AppIcon name="storage" className="h-5 w-5 shrink-0" />
+              {t('storage.title')}
+            </h2>
           </div>
 
-          <div className="flex flex-1 flex-col overflow-y-auto px-3 pb-4">
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 pb-3">
             <ActionButton
               variant="filled"
               onClick={onAddBag}
-              className="mb-5 w-full"
+              className="h-10 w-full shrink-0"
               icon={<Plus className="h-4 w-4" />}
             >
               {t('storage.actions.addBag')}
@@ -125,7 +127,7 @@ export function StorageSidebar({
             <div
               role="listbox"
               aria-label={t('storage.title')}
-              className="overflow-hidden rounded-group bg-elevation-2"
+              className="shrink-0 overflow-hidden rounded-group bg-elevation-2"
             >
               {FILTERS.map((def, i) => {
                 const isActive = filter === def.id
@@ -136,10 +138,18 @@ export function StorageSidebar({
                     aria-selected={isActive}
                     onClick={() => onFilterChange(def.id)}
                     className={cn(
-                      'flex w-full items-center gap-3 pl-3 text-left transition-colors',
-                      isActive ? 'bg-[hsl(var(--primary)/0.14)]' : 'hover:bg-surface-hover'
+                      'relative flex w-full items-center gap-3 pl-3 text-left transition-colors',
+                      isActive
+                        ? 'bg-[color-mix(in_srgb,var(--color-surface-hover),var(--color-surface-active))]'
+                        : 'hover:bg-surface-hover'
                     )}
                   >
+                    {isActive && (
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-y-0 left-0 w-[3px] bg-settings-selection-accent"
+                      />
+                    )}
                     <span
                       className={cn(
                         'grid h-[29px] w-[29px] shrink-0 place-items-center rounded-control',
@@ -150,7 +160,7 @@ export function StorageSidebar({
                     </span>
                     <span
                       className={cn(
-                        'flex h-[50px] min-w-0 flex-1 items-center gap-2 pr-3',
+                        'flex h-11 min-w-0 flex-1 items-center gap-2 pr-3',
                         i > 0 && 'border-t border-border-subtle'
                       )}
                     >
@@ -171,12 +181,12 @@ export function StorageSidebar({
               })}
             </div>
 
-            <div className="mt-auto overflow-hidden rounded-group bg-elevation-2 pt-1">
+            <div className="mt-auto shrink-0 overflow-hidden rounded-group bg-elevation-2">
               <div className="flex items-center gap-3 pl-3">
                 <span className="grid h-[29px] w-[29px] shrink-0 place-items-center rounded-control bg-warning text-warning-foreground">
                   <Upload className="h-[17px] w-[17px] text-identity-foreground" />
                 </span>
-                <span className="flex h-[50px] min-w-0 flex-1 items-center gap-2 pr-3">
+                <span className="flex h-11 min-w-0 flex-1 items-center gap-2 pr-3">
                   <span className="flex-1 truncate text-[15px] font-medium text-foreground">
                     {t('storage.actions.seeding')}
                   </span>
@@ -195,7 +205,7 @@ export function StorageSidebar({
                 <span className="grid h-[29px] w-[29px] shrink-0 place-items-center rounded-control bg-secondary text-secondary-foreground">
                   <AppIcon name="settings" className="h-[17px] w-[17px] text-identity-foreground" />
                 </span>
-                <span className="flex h-[50px] min-w-0 flex-1 items-center gap-2 border-t border-border-subtle pr-3">
+                <span className="flex h-11 min-w-0 flex-1 items-center gap-2 border-t border-border-subtle pr-3">
                   <span className="flex-1 truncate text-[15px] font-medium text-foreground">
                     {t('storage.actions.settings')}
                   </span>

@@ -1,15 +1,142 @@
 {
+  "detail": {
+    "from": "De",
+    "to": "Para",
+    "site": "Site",
+    "comment": "Comentário",
+    "privacy": "Privacidade",
+    "fee": "Taxa de rede",
+    "date": "Data",
+    "status": "Status",
+    "hash": "Hash",
+    "copyHash": "Copiar hash",
+    "copyAddress": "Copiar endereço",
+    "decryptComment": "Descriptografar comentário",
+    "unlockToDecrypt": "Desbloquear para ler",
+    "decrypting": "Descriptografando…",
+    "decryptFailed": "Não foi possível descriptografar este comentário"
+  },
+  "nfts": {
+    "collection": "Coleção",
+    "address": "Endereço do NFT",
+    "collectionAddress": "Endereço da coleção",
+    "owner": "Proprietário",
+    "index": "Índice",
+    "saleStatus": "Status da venda",
+    "onSale": "À venda",
+    "notOnSale": "Fora da lista de venda",
+    "attributes": "Atributos",
+    "copyAddress": "Copiar endereço",
+    "copyOwnerAddress": "Copiar endereço do proprietário",
+    "copyCollectionAddress": "Copiar endereço da coleção",
+    "loading": "Carregando NFTs…",
+    "disabled": "Ative o indexador HTTP para encontrar NFTs.",
+    "error": "Não foi possível carregar os NFTs. Atualize para tentar novamente.",
+    "empty": "Nenhum NFT encontrado",
+    "more": "Carregar mais",
+    "received": "NFT recebido"
+  },
+  "jettons": {
+    "loading": "Carregando jettons…",
+    "disabled": "Ative o indexador HTTP para encontrar jettons.",
+    "error": "Não foi possível carregar os jettons. Atualize para tentar novamente.",
+    "empty": "Nenhum jetton encontrado",
+    "more": "Carregar mais",
+    "baseUnits": "{{balance}} unidades básicas"
+  },
   "page": {
     "title": "Carteira",
     "refresh": "Atualizar",
     "noWalletTitle": "Sem carteira",
     "noWalletDesc": "Crie uma nova carteira ou importe uma existente para começar.",
-    "createWallet": "Criar carteira"
+    "createWallet": "Criar carteira",
+    "openFull": "Abrir carteira completa"
   },
   "tabs": {
+    "swap": "Trocar",
+    "nfts": "NFTs",
+    "transactions": "Transações",
+    "jettons": "Jettons",
     "send": "Enviar",
     "receive": "Receber",
     "history": "Histórico"
+  },
+  "sidebarGate": {
+    "lockedTitle": "Carteira bloqueada",
+    "lockedDescription": "Digite sua senha para usar a carteira aqui.",
+    "unlock": "Desbloquear",
+    "setupTitle": "Proteger carteira",
+    "setupDescription": "Defina uma senha para continuar.",
+    "backupTitle": "Backup necessário",
+    "backupDescription": "Abra a carteira completa para salvar e confirmar sua frase de recuperação.",
+    "pending": "Aguarde…",
+    "forgotPassword": "Esqueceu a senha?",
+    "unlockFailed": "Não foi possível desbloquear a carteira. Verifique sua senha e tente novamente.",
+    "setupFailed": "Não foi possível definir a senha da carteira."
+  },
+  "passwordFields": {
+    "password": "Senha da carteira",
+    "confirmation": "Confirmar senha da carteira",
+    "showPassword": "Mostrar senha",
+    "hidePassword": "Ocultar senha",
+    "showConfirmation": "Mostrar confirmação da senha",
+    "hideConfirmation": "Ocultar confirmação da senha"
+  },
+  "systemStorage": {
+    "title": "Acesso à carteira bloqueado",
+    "description": "O Tonnet não conseguiu acessar o armazenamento seguro do sistema. Sua carteira continua neste dispositivo.",
+    "retryDescription": "Tente novamente para reabrir o Tonnet e permitir o acesso. Depois, digite a senha da carteira.",
+    "retry": "Tentar novamente",
+    "retrying": "Reabrindo…",
+    "notNow": "Agora não",
+    "retryFailed": "Não foi possível reabrir o Tonnet."
+  },
+  "forgotPassword": {
+    "title": "Esqueceu a senha da carteira?",
+    "description": "A senha não pode ser redefinida. Recupere a carteira com suas 24 palavras ou remova-a deste dispositivo e crie outra.",
+    "recover": "Recuperar com 24 palavras",
+    "removeDevice": "Remover deste dispositivo",
+    "removeTitle": "Remover esta carteira deste dispositivo?",
+    "removeWarning": "Sem a senha ou a frase de recuperação, você pode perder o acesso aos fundos de forma permanente. Uma cópia local criptografada será preservada.",
+    "confirmRemoval": "Digite {{keyword}} para confirmar",
+    "removing": "Removendo…",
+    "removeWallet": "Remover carteira",
+    "backToUnlock": "Voltar ao desbloqueio",
+    "removalFailed": "Não foi possível remover a carteira deste dispositivo."
+  },
+  "swap": {
+    "poweredBy": "Com tecnologia da {{provider}}",
+    "settings": "Configurações da troca",
+    "maxSlippage": "Deslizamento máximo",
+    "customSlippage": "Personalizado %",
+    "applyOptions": "Aplicar",
+    "slippageRange": "Digite um deslizamento entre {{min}} e {{max}}.",
+    "searchAssets": "Buscar por nome, símbolo ou endereço",
+    "loadingAssets": "Carregando tokens…",
+    "noAssets": "Nenhum token encontrado",
+    "balance": "Saldo: {{amount}} {{symbol}}",
+    "balanceUnavailable": "Saldo indisponível",
+    "max": "MÁX",
+    "pay": "Você paga",
+    "payAsset": "Você envia",
+    "receive": "Você recebe",
+    "selectAsset": "Escolher token",
+    "receiveAsset": "Ativo a receber",
+    "reverse": "Inverter o sentido da troca",
+    "route": "Rota",
+    "routeAuto": "Auto",
+    "minimum": "Mínimo a receber",
+    "gas": "Orçamento de gás",
+    "lowGram": "Saldo em GRAM insuficiente para o valor e o gás",
+    "quote": "Obter cotação",
+    "quoting": "Obtendo cotação…",
+    "review": "Revisar troca",
+    "sending": "Preparando troca…",
+    "sent": "Troca enviada",
+    "amountSent": "Valor enviado",
+    "minimumExpected": "Mínimo esperado",
+    "unconfirmed": "A carteira ainda não confirmou o envio. Consulte as transações antes de tentar novamente.",
+    "new": "Nova troca"
   },
   "send": {
     "recipientLabel": "Endereço do destinatário",
@@ -38,7 +165,11 @@
     "encryptedLabel": "Criptografado",
     "encryptedAria": "Criptografar comentário",
     "encryptedNote": "Apenas o remetente e o destinatário podem ler",
-    "privacy": "Privacidade"
+    "privacy": "Privacidade",
+    "asset": "Ativo",
+    "jettonFee": "As taxas de rede são pagas em GRAM",
+    "invalidDomain": "Formato de domínio inválido",
+    "transferExpired": "A transferência expirou antes de ser executada"
   },
   "receive": {
     "addressLabel": "Seu endereço de carteira",
@@ -48,6 +179,20 @@
     "copyAria": "Copiar endereço da carteira para a área de transferência"
   },
   "history": {
+    "operation": {
+      "ready": "Pronto para enviar",
+      "submitting": "Envio em andamento",
+      "submitted": "Enviado e aguardando confirmação na TON",
+      "unknown": "Resultado do envio desconhecido",
+      "handed-off": "Entregue ao site e aguardando confirmação na TON",
+      "included": "Incluído na TON",
+      "expired": "Expirado sem execução",
+      "seqno-consumed": "Número de sequência utilizado, resultado do pagamento não verificado",
+      "legacy-pending": "Verificando operação anterior",
+      "included-failed": "Incluído com ações que falharam",
+      "included-partial": "Incluído com algumas ações ignoradas",
+      "included-unknown": "Incluído, resultado das ações não verificado"
+    },
     "empty": "Nenhuma transação ainda",
     "clear": "Limpar histórico",
     "types": {
@@ -60,7 +205,9 @@
       "confirmed": "Confirmado",
       "failed": "Falhou"
     },
-    "x402Payment": "Pagamento HTTP 402"
+    "x402Payment": "Pagamento HTTP 402",
+    "retrySameMessage": "Reenviar a mesma mensagem assinada",
+    "retryFailed": "Não foi possível tentar essa operação novamente"
   },
   "dropdown": {
     "title": "Carteira",

@@ -2,16 +2,18 @@
  * Section paramètres généraux
  */
 
-import { memo } from 'react'
-import { Bookmark, Home, HardDrive } from 'lucide-react'
+import { memo, useId, useState } from 'react'
+import { Bookmark, Home, HardDrive, Link } from 'lucide-react'
 import { SectionHeader } from '../shared/SectionHeader'
 import { SettingRow } from '../shared/SettingRow'
 import { Toggle } from '../shared/Toggle'
 import { Segmented } from '@/components/ui/ios/Segmented'
 import { SelectInput } from '../shared/SelectInput'
+import { TextInput } from '../shared/TextInput'
 import { OpenPageButton } from '../shared/OpenPageButton'
 import { useAddBrowserTab } from '@/features/browser/navigation'
 import { useBookmarksCount } from '@/features/bookmarks/public'
+import { normalizeHomepage } from '@/lib/url-utils'
 import type { SectionProps } from '../types'
 import { useTranslation } from 'react-i18next'
 
@@ -19,6 +21,10 @@ export const GeneralSection = memo(function GeneralSection({ draft, setDraft }: 
   const { t } = useTranslation('settings')
   const addTab = useAddBrowserTab()
   const bookmarksCount = useBookmarksCount()
+  const homepageHelpId = useId()
+  const [focusHomepage, setFocusHomepage] = useState(false)
+  const customHomepage = draft.homepage !== 'ton://start' && draft.homepage !== 'ton://storage'
+  const homepageInvalid = customHomepage && normalizeHomepage(draft.homepage) === null
 
   return (
     <div>
@@ -49,7 +55,7 @@ export const GeneralSection = memo(function GeneralSection({ draft, setDraft }: 
       </div>
 
       {/* Settings */}
-      <div className="mt-6 settings-group px-4">
+      <div className="mt-4 settings-group px-4">
         <SettingRow label={t('appearance.language.label')} description={t('appearance.language.description')}>
           <SelectInput
             value={draft.language}
@@ -70,15 +76,43 @@ export const GeneralSection = memo(function GeneralSection({ draft, setDraft }: 
         </SettingRow>
         <SettingRow label={t('general.homepage')} description={t('general.homepageDesc')}>
           <Segmented
-            value={draft.homepage}
-            onChange={(v) => setDraft('homepage', v)}
+            value={customHomepage ? 'custom' : draft.homepage}
+            onChange={(value) => {
+              if (value === 'custom' && customHomepage) return
+              setFocusHomepage(value === 'custom')
+              setDraft('homepage', value === 'custom' ? '' : value)
+            }}
             ariaLabel={t('general.homepage')}
             options={[
               { value: 'ton://start', label: t('general.startPage'), icon: <Home className="h-3.5 w-3.5" /> },
               { value: 'ton://storage', label: t('general.tonStorage'), icon: <HardDrive className="h-3.5 w-3.5" /> },
+              { value: 'custom', label: t('general.customHomepage'), icon: <Link className="h-3.5 w-3.5" /> },
             ]}
           />
         </SettingRow>
+        {customHomepage && (
+          <SettingRow label={t('general.homepageAddress')}>
+            <div className="w-64">
+              <TextInput
+                value={draft.homepage}
+                onChange={(value) => setDraft('homepage', value)}
+                placeholder="example.ton"
+                ariaLabel={t('general.homepageAddress')}
+                aria-describedby={homepageInvalid ? homepageHelpId : undefined}
+                aria-invalid={homepageInvalid}
+                autoCapitalize="none"
+                autoFocus={focusHomepage}
+                inputMode="url"
+                spellCheck={false}
+              />
+              {homepageInvalid && (
+                <p id={homepageHelpId} className="mt-1 text-xs text-destructive">
+                  {t('general.homepageAddressInvalid')}
+                </p>
+              )}
+            </div>
+          </SettingRow>
+        )}
         <SettingRow
           label={t('bookmarks.savedBookmarks')}
           description={t('bookmarks.savedBookmarksCount', { count: bookmarksCount })}

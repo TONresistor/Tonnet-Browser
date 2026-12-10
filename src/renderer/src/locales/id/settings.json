@@ -1,5 +1,10 @@
 {
   "title": "Pengaturan",
+  "search": {
+    "placeholder": "Cari pengaturan",
+    "results": "Hasil pencarian",
+    "noResults": "Tidak ada pengaturan yang cocok."
+  },
   "sections": {
     "general": "Umum",
     "network": "Jaringan",
@@ -10,6 +15,7 @@
     "shortcuts": "Pintasan",
     "bookmarks": "Penanda",
     "advanced": "Lanjutan",
+    "experimental": "Eksperimental",
     "wallet": "Dompet",
     "bridge": "Jembatan",
     "about": "Tentang"
@@ -88,6 +94,9 @@
     "enableAnonymousMode": "Aktifkan mode anonim",
     "homepage": "Halaman beranda",
     "homepageDesc": "Halaman yang ditampilkan saat membuka tab baru",
+    "customHomepage": "URL kustom",
+    "homepageAddress": "Alamat",
+    "homepageAddressInvalid": "Masukkan URL yang valid atau alamat .ton.",
     "startPage": "Halaman mulai",
     "tonStorage": "Penyimpanan TON",
     "restoreTabs": "Pulihkan tab",

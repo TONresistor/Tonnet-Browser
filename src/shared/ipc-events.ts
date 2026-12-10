@@ -56,7 +56,6 @@ export interface IpcEventMap {
   'chat:timeline': [item: import('./ipc-contract/chat').ChatTimelineItem]
   'chat:dm': [
     msg: {
-      room?: string
       id: string
       peerKey: string
       text: string

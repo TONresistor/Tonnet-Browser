@@ -6,6 +6,56 @@ import type { BridgeConfig } from '@shared/bridge-config'
 import type { WalletSectionHandle } from '../components/sections/WalletSection'
 import type { BridgeSectionHandle } from '../components/sections/BridgeSection'
 import type { Http402SectionHandle } from '../components/sections/Http402ExperimentalPanel'
+import { searchSettings } from '../components/constants'
+
+describe('settings search', () => {
+  const labels: Record<string, string> = {
+    'sections.appearance': 'Apparence',
+    'appearance.zoom.default': 'Zoom par défaut',
+    'general.homepage': "Page d'accueil",
+    'general.customHomepage': 'URL personnalisée',
+    'sections.experimental': 'Expérimental',
+    'advanced.experimental.title': 'Fonctionnalités expérimentales',
+    'advanced.experimental.http402': 'Paiements HTTP 402',
+  }
+  const translate = (key: string, options?: { defaultValue: string }) => labels[key] ?? options?.defaultValue ?? key
+
+  it('finds a localized setting without accents and returns its section and row label', () => {
+    expect(searchSettings('ZOOM defaut', translate)).toEqual([
+      {
+        key: 'appearance.zoom.default',
+        section: 'appearance',
+        sectionLabel: 'Apparence',
+        rowLabel: 'Zoom par défaut',
+      },
+    ])
+  })
+
+  it('finds sections and routes the custom URL alias to the homepage row', () => {
+    expect(searchSettings('appare', translate)).toEqual([
+      { key: 'appearance', section: 'appearance', sectionLabel: 'Apparence' },
+    ])
+    expect(searchSettings('URL personnalisee', translate)).toEqual([
+      { key: 'general.homepage', section: 'general', sectionLabel: 'General', rowLabel: "Page d'accueil" },
+    ])
+    expect(searchSettings(' ', translate)).toEqual([])
+    expect(searchSettings('unknown query', translate)).toEqual([])
+  })
+
+  it('finds the experimental page by its title and opens its payment setting there', () => {
+    expect(searchSettings('fonctionnalites experimentales', translate)).toEqual([
+      { key: 'experimental', section: 'experimental', sectionLabel: 'Expérimental' },
+    ])
+    expect(searchSettings('HTTP 402', translate)).toEqual([
+      {
+        key: 'advanced.experimental.http402',
+        section: 'experimental',
+        sectionLabel: 'Expérimental',
+        rowLabel: 'Paiements HTTP 402',
+      },
+    ])
+  })
+})
 
 const mocks = vi.hoisted(() => ({
   settingsListeners: new Set<(event: SettingsChangedEvent) => void>(),
@@ -116,9 +166,9 @@ function installDom(): void {
   for (const [name, value] of Object.entries(globals)) vi.stubGlobal(name, value)
 }
 
-async function renderSection(
-  component: React.ComponentType<Record<string, unknown>>,
-  props: Record<string, unknown>
+async function renderSection<Props extends object>(
+  component: React.ComponentType<Props>,
+  props: Props
 ): Promise<HTMLDivElement> {
   const React = await import('react')
   const { act } = React
@@ -270,9 +320,14 @@ describe('canonical settings sections', () => {
     mocks.getWalletSettings.mockResolvedValue(initial.wallet)
     const React = await import('react')
     const sectionRef = React.createRef<Http402SectionHandle | null>()
-    const { Http402ExperimentalPanel } = await import('../components/sections/Http402ExperimentalPanel')
-    const container = await renderSection(Http402ExperimentalPanel as React.ComponentType<Record<string, unknown>>, {
-      sectionRef,
+    const { ExperimentalSection } = await import('../components/sections/ExperimentalSection')
+    const { defaultPreferences } = await import('../preferences-store')
+    const onHttp402DirtyChange = vi.fn()
+    const container = await renderSection(ExperimentalSection, {
+      draft: defaultPreferences,
+      setDraft: vi.fn(),
+      http402SectionRef: sectionRef,
+      onHttp402DirtyChange,
     })
     const enabled = container.querySelector(
       '[role="switch"][aria-label="advanced.experimental.http402"]'
@@ -284,6 +339,7 @@ describe('canonical settings sections', () => {
 
     expect(enabled.getAttribute('aria-checked')).toBe('true')
     expect(sectionRef.current?.hasChanges).toBe(true)
+    expect(onHttp402DirtyChange).toHaveBeenLastCalledWith(true)
   })
 
   it('converges bridge settings without replacing the independent bridge config draft', async () => {

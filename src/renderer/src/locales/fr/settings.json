@@ -1,5 +1,10 @@
 {
   "title": "Paramètres",
+  "search": {
+    "placeholder": "Rechercher dans les réglages",
+    "results": "Résultats de recherche",
+    "noResults": "Aucun réglage ne correspond."
+  },
   "sections": {
     "general": "Général",
     "network": "Réseau et démons",
@@ -11,6 +16,7 @@
     "shortcuts": "Raccourcis",
     "bookmarks": "Favoris",
     "advanced": "Avancé",
+    "experimental": "Expérimental",
     "wallet": "Portefeuille",
     "bridge": "Passerelle",
     "about": "À propos"
@@ -89,6 +95,9 @@
     "enableAnonymousMode": "Activer le mode anonyme",
     "homepage": "Page d'accueil",
     "homepageDesc": "Page à afficher lors de l'ouverture d'un nouvel onglet",
+    "customHomepage": "URL personnalisée",
+    "homepageAddress": "Adresse",
+    "homepageAddressInvalid": "Saisissez une URL valide ou une adresse .ton.",
     "startPage": "Page de démarrage",
     "tonStorage": "Stockage TON",
     "restoreTabs": "Restaurer les onglets",

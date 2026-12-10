@@ -7,7 +7,6 @@ export interface DmMessage {
   text: string
   ts: number
   self: boolean
-  room: string
 }
 
 export interface DmConversation {
@@ -28,7 +27,7 @@ interface DirectMessageState {
 }
 
 function withMessage(conversation: DmConversation, message: DmMessage): DmConversation {
-  if (message.id && conversation.messages.some((item) => item.id === message.id && item.room === message.room)) {
+  if (message.id && conversation.messages.some((item) => item.id === message.id)) {
     return conversation
   }
   return { ...conversation, messages: [...conversation.messages, message].slice(-500) }
@@ -51,7 +50,6 @@ export const useDirectMessageStore = create<DirectMessageState>()((set) => ({
         text: message.text,
         ts: message.ts,
         self: message.direction === 'sent',
-        room: message.room ?? '',
       })
       return next === current ? state : { conversations: { ...state.conversations, [peerKey]: next } }
     }),

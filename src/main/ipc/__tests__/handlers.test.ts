@@ -991,7 +991,7 @@ describe('IPC Handlers', () => {
 
     it.each([
       ['INSUFFICIENT_BALANCE', 'Insufficient balance', false],
-      ['TRANSFER_PREFLIGHT_FAILED', 'Unable to verify transaction fees and recipient', true],
+      ['TRANSFER_PREFLIGHT_FAILED', 'Unable to prepare the transfer', true],
     ] as const)('preserves engine failure %s at the IPC boundary', async (code, message, retryable) => {
       vi.mocked(mockRegistry.walletManager.getState).mockReturnValue({
         isCreated: true,
@@ -1096,8 +1096,8 @@ describe('IPC Handlers', () => {
         expect.objectContaining({
           amount: '3 GRAM',
           rows: expect.arrayContaining([
-            { label: 'To 1', value: 'first · 1 GRAM' },
-            { label: 'To 2', value: 'second · 2 GRAM' },
+            { label: 'To 1', value: 'first 1 GRAM' },
+            { label: 'To 2', value: 'second 2 GRAM' },
           ]),
         }),
         expect.any(Function),

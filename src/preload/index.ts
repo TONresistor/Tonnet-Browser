@@ -3,6 +3,7 @@
  * Exposes safe IPC methods to the renderer process.
  */
 
+import type { SwapRoutePreference } from '../shared/wallet-swap'
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC_CHANNELS } from '../shared/ipc-channels'
 import { MAIN_RENDERER_EVENT_CHANNELS } from '../shared/ipc-contract/channels'
@@ -23,6 +24,8 @@ import type {
   walletPublishReserveKeysContract,
   walletGetBalanceContract,
   walletGetHistoryContract,
+  walletGetJettonsContract,
+  walletGetNftsContract,
   walletGetStateContract,
   walletGetSnapshotContract,
   walletDecryptCommentContract,
@@ -38,6 +41,12 @@ import type {
   walletRejectPaymentContract,
   walletResolveRecipientContract,
   walletSendContract,
+  walletGetSwapAssetsContract,
+  walletGetSwapAssetLogoContract,
+  walletGetSwapJettonBalanceContract,
+  walletQuoteSwapContract,
+  walletExecuteSwapContract,
+  WalletSendJetton,
   walletRetryOperationContract,
   walletSetupPasswordContract,
   walletUnlockContract,
@@ -335,21 +344,47 @@ const electronAPI = {
     retrySystemStorage: () =>
       invokeChannel<typeof walletRetrySystemStorageContract>(IPC_CHANNELS.WALLET_RETRY_SYSTEM_STORAGE),
     getBalance: () => invokeChannel<typeof walletGetBalanceContract>(IPC_CHANNELS.WALLET_GET_BALANCE),
-    send: (to: string, amount: string, comment?: string, encryptedComment?: boolean, operationId?: string) =>
+    send: (
+      to: string,
+      amount: string,
+      comment?: string,
+      encryptedComment?: boolean,
+      operationId?: string,
+      jetton?: WalletSendJetton
+    ) =>
       invokeChannel<typeof walletSendContract>(
         IPC_CHANNELS.WALLET_SEND,
         to,
         amount,
         comment,
         encryptedComment,
-        operationId
+        operationId,
+        jetton
       ),
+    getSwapAssets: () => invokeChannel<typeof walletGetSwapAssetsContract>(IPC_CHANNELS.WALLET_GET_SWAP_ASSETS),
+    getSwapAssetLogo: (master: string) =>
+      invokeChannel<typeof walletGetSwapAssetLogoContract>(IPC_CHANNELS.WALLET_GET_SWAP_ASSET_LOGO, master),
+    getSwapJettonBalance: (master: string) =>
+      invokeChannel<typeof walletGetSwapJettonBalanceContract>(IPC_CHANNELS.WALLET_GET_SWAP_JETTON_BALANCE, master),
+    quoteSwap: (from: string, to: string, amount: string, slippageBps: number, routePreference: SwapRoutePreference) =>
+      invokeChannel<typeof walletQuoteSwapContract>(
+        IPC_CHANNELS.WALLET_QUOTE_SWAP,
+        from,
+        to,
+        amount,
+        slippageBps,
+        routePreference
+      ),
+    executeSwap: (id: string) => invokeChannel<typeof walletExecuteSwapContract>(IPC_CHANNELS.WALLET_EXECUTE_SWAP, id),
     retryOperation: (id: string) =>
       invokeChannel<typeof walletRetryOperationContract>(IPC_CHANNELS.WALLET_RETRY_OPERATION, id),
     resolveRecipient: (input: string) =>
       invokeChannel<typeof walletResolveRecipientContract>(IPC_CHANNELS.WALLET_RESOLVE_RECIPIENT, input),
     getHistory: (limit?: number) =>
       invokeChannel<typeof walletGetHistoryContract>(IPC_CHANNELS.WALLET_GET_HISTORY, limit),
+    getJettons: (offset: number) =>
+      invokeChannel<typeof walletGetJettonsContract>(IPC_CHANNELS.WALLET_GET_JETTONS, offset),
+    getNfts: (offset: number) => invokeChannel<typeof walletGetNftsContract>(IPC_CHANNELS.WALLET_GET_NFTS, offset),
     clearHistory: () => invokeChannel<typeof walletClearHistoryContract>(IPC_CHANNELS.WALLET_CLEAR_HISTORY),
     exportKey: () => invokeChannel<typeof walletExportKeyContract>(IPC_CHANNELS.WALLET_EXPORT_KEY),
     approvePayment: (paymentId: string) =>
@@ -419,8 +454,8 @@ const electronAPI = {
       invokeChannel<typeof chatConnectContract>(IPC_CHANNELS.CHAT_CONNECT, room, node),
     send: (roomId: string, text: string) =>
       invokeChannel<typeof chatSendContract>(IPC_CHANNELS.CHAT_SEND, roomId, text),
-    dmSend: (roomId: string, peerKey: string, text: string) =>
-      invokeChannel<typeof chatDmSendContract>(IPC_CHANNELS.CHAT_DM_SEND, roomId, peerKey, text),
+    dmSend: (peerKey: string, text: string) =>
+      invokeChannel<typeof chatDmSendContract>(IPC_CHANNELS.CHAT_DM_SEND, peerKey, text),
     mutate: (
       roomId: string,
       mutation: {

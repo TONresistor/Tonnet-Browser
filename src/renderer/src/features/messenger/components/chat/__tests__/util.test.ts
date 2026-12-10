@@ -30,6 +30,8 @@ function system(kind: Exclude<ChatTimelineItem['kind'], 'message'>): ChatTimelin
     case 'admin-revoke':
     case 'moderator-grant':
     case 'moderator-revoke':
+    case 'ban':
+    case 'unban':
       return { ...base, kind, subjectKey: SUBJECT }
     case 'pin':
     case 'unpin':
@@ -66,6 +68,8 @@ describe('Messenger timeline', () => {
     expect(formatTimelineItem(system('admin-revoke'), labels)).toBe('alice.ton removed #bbbbbbbb as admin')
     expect(formatTimelineItem(system('moderator-grant'), labels)).toBe('alice.ton made #bbbbbbbb a moderator')
     expect(formatTimelineItem(system('moderator-revoke'), labels)).toBe('alice.ton removed #bbbbbbbb as moderator')
+    expect(formatTimelineItem(system('ban'), labels)).toBe('alice.ton banned #bbbbbbbb')
+    expect(formatTimelineItem(system('unban'), labels)).toBe('alice.ton unbanned #bbbbbbbb')
     expect(formatTimelineItem(system('metadata'), labels)).toBe('alice.ton updated the room details to “New room”')
     expect(formatTimelineItem(system('write-policy'), labels)).toBe('alice.ton limited posting to admins')
     expect(formatTimelineItem(system('pin'), labels)).toBe('alice.ton pinned message #1')

@@ -6,6 +6,7 @@
 import { errorMessage } from '@shared/errors'
 import type { HistoryStats } from '@shared/types'
 import { useState, useEffect, useRef, useCallback } from 'react'
+import { ChevronRight } from 'lucide-react'
 import { createLogger } from '@/logger'
 import { UI_NOTIFICATION_TIMEOUT_MS, UI_ERROR_TIMEOUT_MS } from '@shared/constants'
 import { usePreferencesStore } from '@/features/settings/preferences-store'
@@ -15,12 +16,16 @@ import { historyClient } from '@/features/history/client'
 import { settingsClient } from '@/features/settings/client'
 import { useTranslation } from 'react-i18next'
 import { useConfirmAction } from '@/hooks/useConfirmAction'
+import { normalizeHomepage } from '@/lib/url-utils'
 
 const log = createLogger('settings')
 import { SettingsLayout } from '@/features/settings/components/SettingsLayout'
 import { SettingsSidebar } from '@/features/settings/components/SettingsSidebar'
 import { SettingsActions } from '@/features/settings/components/SettingsActions'
 import { LoadingState } from '@/features/settings/components/shared/LoadingState'
+import { SectionHeader } from '@/features/settings/components/shared/SectionHeader'
+import { searchSettings, type SettingsSearchResult } from './constants'
+import type { SettingsSection } from './types'
 
 // Import sections
 import { GeneralSection } from '@/features/settings/components/sections/GeneralSection'
@@ -30,6 +35,7 @@ import { AppearanceSection } from '@/features/settings/components/sections/Appea
 import { PrivacySection } from '@/features/settings/components/sections/PrivacySection'
 import { NameServicesSection } from '@/features/settings/components/sections/NameServicesSection'
 import { AdvancedSection } from '@/features/settings/components/sections/AdvancedSection'
+import { ExperimentalSection } from '@/features/settings/components/sections/ExperimentalSection'
 import { AboutSection } from '@/features/settings/components/sections/AboutSection'
 import { WalletSection } from '@/features/settings/components/sections/WalletSection'
 import { BridgeSection } from '@/features/settings/components/sections/BridgeSection'
@@ -44,6 +50,8 @@ export function SettingsPage() {
   // State
   const activeSection = useUIStore((s) => s.settingsActiveSection)
   const setActiveSection = useUIStore((s) => s.setSettingsActiveSection)
+  const [search, setSearch] = useState('')
+  const [searchTarget, setSearchTarget] = useState<SettingsSearchResult | null>(null)
   const [clearing, setClearing] = useState(false)
   const [cleared, setCleared] = useState(false)
   const [changingHistoryMode, setChangingHistoryMode] = useState(false)
@@ -56,6 +64,8 @@ export function SettingsPage() {
 
   // Refs
   const clearTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const contentRef = useRef<HTMLDivElement | null>(null)
+  const searchResultsRef = useRef<HTMLDivElement | null>(null)
   const historyErrorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const walletSectionRef = useRef<WalletSectionHandle | null>(null)
   const bridgeSectionRef = useRef<BridgeSectionHandle | null>(null)
@@ -64,6 +74,7 @@ export function SettingsPage() {
   // Stores
   const {
     draft,
+    saved,
     isLoaded,
     hasChanges: prefsHasChanges,
     isSaving,
@@ -74,6 +85,51 @@ export function SettingsPage() {
     resetToDefaults,
   } = usePreferencesStore()
   const hasChanges = prefsHasChanges || walletDirty || bridgeDirty || http402Dirty
+  const isSearching = search.trim().length > 0
+  const results = isSearching ? searchSettings(search, t) : []
+
+  useEffect(() => {
+    if (isSearching && isLoaded) searchResultsRef.current?.scrollIntoView({ block: 'start' })
+  }, [isSearching, isLoaded])
+
+  useEffect(() => {
+    const content = contentRef.current
+    if (!isLoaded || !searchTarget || searchTarget.section !== activeSection || !content) return
+
+    const revealRow = () => {
+      const row = Array.from(content.querySelectorAll<HTMLElement>('[data-setting-label]')).find(
+        (candidate) => candidate.dataset.settingLabel === searchTarget.rowLabel
+      )
+      if (!row) return false
+      row.focus({ preventScroll: true })
+      row.scrollIntoView({ block: 'center' })
+      const card = row.closest<HTMLElement>('.settings-group')
+      if (card && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        const rowBounds = row.getBoundingClientRect()
+        const cardTop = card.getBoundingClientRect().top + card.clientTop
+        const top = Math.max(0, rowBounds.top - cardTop)
+        const bottom = Math.max(0, cardTop + card.clientHeight - rowBounds.bottom)
+        const clipPath = `inset(${top}px 0 ${bottom}px 0)`
+        card.animate(
+          { clipPath: [clipPath, clipPath, clipPath], opacity: [0, 1, 0], offset: [0, 0.18, 1] },
+          { duration: 900, easing: 'ease-out', pseudoElement: '::before' }
+        )
+      }
+      return true
+    }
+
+    if (searchTarget.rowLabel && revealRow()) return
+    content.focus({ preventScroll: true })
+    content.scrollIntoView({ block: 'start' })
+    if (!searchTarget.rowLabel) return
+
+    // Some settings rows render only after their section has loaded.
+    const observer = new MutationObserver(() => {
+      if (revealRow()) observer.disconnect()
+    })
+    observer.observe(content, { childList: true, subtree: true })
+    return () => observer.disconnect()
+  }, [activeSection, isLoaded, searchTarget])
 
   useEffect(() => {
     if (activeSection !== 'privacy') return
@@ -103,6 +159,22 @@ export function SettingsPage() {
   }, [])
 
   // Handlers
+  const handleSearchChange = (value: string) => {
+    setSearchTarget(null)
+    setSearch(value)
+  }
+
+  const handleSectionChange = (section: SettingsSection) => {
+    handleSearchChange('')
+    setActiveSection(section)
+  }
+
+  const openSearchResult = (result: SettingsSearchResult) => {
+    setSearch('')
+    setSearchTarget(result)
+    setActiveSection(result.section)
+  }
+
   const handleSelectFolder = async () => {
     try {
       const result = await storageClient.selectDownloadFolder()
@@ -133,6 +205,10 @@ export function SettingsPage() {
   }
 
   const handleSave = async () => {
+    if (draft.homepage !== saved.homepage && normalizeHomepage(draft.homepage) === null) {
+      handleSectionChange('general')
+      return
+    }
     try {
       await save()
       if (walletSectionRef.current?.hasChanges) {
@@ -226,6 +302,14 @@ export function SettingsPage() {
             setDraft={setDraft}
             onResetAll={handleResetAll}
             pendingReset={resetConfirm.isArmed()}
+          />
+        )
+
+      case 'experimental':
+        return (
+          <ExperimentalSection
+            draft={draft}
+            setDraft={setDraft}
             onHttp402DirtyChange={setHttp402Dirty}
             http402SectionRef={http402SectionRef}
           />
@@ -248,10 +332,60 @@ export function SettingsPage() {
     }
   }
 
+  const renderSearchResults = () => (
+    <div ref={searchResultsRef}>
+      <SectionHeader title={t('search.results')} />
+      {results.length === 0 ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {t('search.noResults')}
+        </p>
+      ) : (
+        <ul className="settings-group divide-y divide-border-subtle overflow-hidden">
+          {results.map((result) => (
+            <li key={result.key}>
+              <button
+                type="button"
+                onClick={() => openSearchResult(result)}
+                className="flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[15px] font-medium text-card-foreground">
+                    {result.rowLabel ?? result.sectionLabel}
+                  </span>
+                  {result.rowLabel && (
+                    <span className="block text-xs text-muted-foreground">{result.sectionLabel}</span>
+                  )}
+                </span>
+                <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+
   return (
     <SettingsLayout
-      sidebar={<SettingsSidebar activeSection={activeSection} onSectionChange={setActiveSection} />}
-      content={isLoaded ? renderContent() : <LoadingState />}
+      sidebar={
+        <SettingsSidebar
+          activeSection={activeSection}
+          onSectionChange={handleSectionChange}
+          search={search}
+          onSearchChange={handleSearchChange}
+          onSearchSubmit={() => {
+            if (isLoaded && results[0]) openSearchResult(results[0])
+          }}
+        />
+      }
+      content={
+        <>
+          <div ref={contentRef} hidden={isSearching && isLoaded} tabIndex={-1} className="outline-none">
+            {isLoaded ? renderContent() : <LoadingState />}
+          </div>
+          {isLoaded && isSearching && renderSearchResults()}
+        </>
+      }
       actions={
         <SettingsActions hasChanges={hasChanges} isSaving={isSaving} onSave={handleSave} onDiscard={handleDiscard} />
       }

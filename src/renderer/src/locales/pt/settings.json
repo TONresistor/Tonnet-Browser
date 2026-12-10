@@ -1,5 +1,10 @@
 {
   "title": "Configurações",
+  "search": {
+    "placeholder": "Pesquisar configurações",
+    "results": "Resultados da pesquisa",
+    "noResults": "Nenhuma configuração encontrada."
+  },
   "sections": {
     "general": "Geral",
     "network": "Rede",
@@ -10,6 +15,7 @@
     "shortcuts": "Atalhos",
     "bookmarks": "Favoritos",
     "advanced": "Avançado",
+    "experimental": "Experimental",
     "wallet": "Carteira",
     "bridge": "Ponte",
     "about": "Sobre"
@@ -88,6 +94,9 @@
     "enableAnonymousMode": "Ativar modo anônimo",
     "homepage": "Página inicial",
     "homepageDesc": "Página a ser exibida ao abrir uma nova aba",
+    "customHomepage": "URL personalizada",
+    "homepageAddress": "Endereço",
+    "homepageAddressInvalid": "Insira uma URL válida ou um endereço .ton.",
     "startPage": "Página inicial",
     "tonStorage": "Armazenamento TON",
     "restoreTabs": "Restaurar abas",

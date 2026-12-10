@@ -42,8 +42,7 @@ describe('Messenger local state', () => {
         direct.open(identity, peer)
       })
       const notify = () => direct.receive({ ...message, direction: 'sent', identity: { ...identity, name: 'alice' } })
-      const reply = () =>
-        direct.appendSelf(peer, { room, id: message.id, text: message.text, ts: message.ts, self: true })
+      const reply = () => direct.appendSelf(peer, { id: message.id, text: message.text, ts: message.ts, self: true })
       act(() => {
         if (order === 'notification-first') {
           notify()
@@ -55,7 +54,7 @@ describe('Messenger local state', () => {
       })
       expect(direct.conversations[peer].name).toBe('bob')
       expect(direct.conversations[peer].messages).toEqual([
-        { room, id: message.id, text: 'hello', ts: message.ts, self: true },
+        { id: message.id, text: 'hello', ts: message.ts, self: true },
       ])
       act(() => direct.receive({ ...message, id: 'E'.repeat(43), direction: 'received' }))
       expect(direct.conversations[peer].messages[1].self).toBe(false)

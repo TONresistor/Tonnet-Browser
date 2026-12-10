@@ -30,6 +30,7 @@ const ROOM_STATE = {
   admins: [],
   moderators: [],
   pinnedMessages: [],
+  banned: [],
   revisionSeqno: 0,
   latestSeqno: 0,
 }
@@ -458,7 +459,6 @@ describe('ChatPage', () => {
     await act(async () => {
       for (const listener of listeners.get('chat:dm') ?? [])
         listener({
-          room: ROOM,
           id: 'D'.repeat(43),
           peerKey: 'B'.repeat(43),
           text: 'private message',
@@ -475,7 +475,6 @@ describe('ChatPage', () => {
     await act(async () => {
       for (const listener of listeners.get('chat:dm') ?? [])
         listener({
-          room: ROOM,
           id: 'E'.repeat(43),
           peerKey: 'B'.repeat(43),
           text: 'received while browsing',
@@ -515,7 +514,6 @@ describe('ChatPage', () => {
       changeIdentity('A'.repeat(43))
       for (const listener of listeners.get('chat:dm') ?? [])
         listener({
-          room: ROOM,
           id: 'D'.repeat(43),
           peerKey: 'B'.repeat(43),
           text: 'arrived before opening',

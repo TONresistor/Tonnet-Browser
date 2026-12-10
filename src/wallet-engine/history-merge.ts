@@ -39,11 +39,23 @@ export function carryLocalMetadata(local: WalletTransaction, onChain: WalletTran
     (local.reserveKeyRegistration && local.status === 'confirmed') ||
     (onChain.reserveKeyRegistration && onChain.status === 'confirmed')
   if (local.reserveKeyRegistration) onChain.reserveKeyRegistration = true
+  if (local.hash && local.hash === onChain.hash) {
+    if (local.type === 'send' && local.jetton && !onChain.jetton) onChain.address = local.address
+    onChain.jetton ??= local.jetton
+    onChain.nft ??= local.nft
+  }
   if (local.operationId && local.operationState && !onChain.operationState) {
     onChain.operationId = local.operationId
     onChain.operationState = local.operationState
     onChain.execution = local.execution
     onChain.status = local.status
+  }
+  if (local.hash && local.hash === onChain.hash && onChain.type === 'send' && onChain.jetton) {
+    const settlement = onChain.jetton.settlement ?? local.jetton?.settlement
+    if (settlement) {
+      onChain.jetton = { ...onChain.jetton, settlement }
+      onChain.status = settlement
+    }
   }
   if (local.type === 'x402') {
     onChain.type = 'x402'

@@ -1,15 +1,142 @@
 {
+  "detail": {
+    "from": "보낸 주소",
+    "to": "받는 주소",
+    "site": "사이트",
+    "comment": "댓글",
+    "privacy": "개인정보 보호",
+    "fee": "네트워크 수수료",
+    "date": "날짜",
+    "status": "상태",
+    "hash": "해시",
+    "copyHash": "해시 복사",
+    "copyAddress": "주소 복사",
+    "decryptComment": "댓글 복호화",
+    "unlockToDecrypt": "잠금을 해제하여 읽기",
+    "decrypting": "복호화 중…",
+    "decryptFailed": "이 댓글을 복호화할 수 없습니다"
+  },
+  "nfts": {
+    "collection": "컬렉션",
+    "address": "NFT 주소",
+    "collectionAddress": "컬렉션 주소",
+    "owner": "소유자",
+    "index": "인덱스",
+    "saleStatus": "판매 상태",
+    "onSale": "판매 중",
+    "notOnSale": "판매 목록에 없음",
+    "attributes": "속성",
+    "copyAddress": "주소 복사",
+    "copyOwnerAddress": "소유자 주소 복사",
+    "copyCollectionAddress": "컬렉션 주소 복사",
+    "loading": "NFT 불러오는 중…",
+    "disabled": "NFT를 찾으려면 HTTP 인덱서를 활성화하세요.",
+    "error": "NFT를 불러오지 못했습니다. 새로고침해서 다시 시도하세요.",
+    "empty": "NFT를 찾을 수 없음",
+    "more": "더 보기",
+    "received": "NFT 수령"
+  },
+  "jettons": {
+    "loading": "제톤 불러오는 중…",
+    "disabled": "제톤을 찾으려면 HTTP 인덱서를 활성화하세요.",
+    "error": "제톤을 불러오지 못했습니다. 새로고침해서 다시 시도하세요.",
+    "empty": "제톤을 찾을 수 없음",
+    "more": "더 보기",
+    "baseUnits": "기본 단위 {{balance}}개"
+  },
   "page": {
     "title": "지갑",
     "refresh": "새로 고침",
     "noWalletTitle": "지갑 없음",
     "noWalletDesc": "새 지갑을 만들거나 기존 지갑을 가져와서 시작하세요.",
-    "createWallet": "지갑 만들기"
+    "createWallet": "지갑 만들기",
+    "openFull": "전체 지갑 열기"
   },
   "tabs": {
+    "swap": "스왑",
+    "nfts": "NFTs",
+    "transactions": "거래 내역",
+    "jettons": "제톤",
     "send": "보내기",
     "receive": "받기",
     "history": "내역"
+  },
+  "sidebarGate": {
+    "lockedTitle": "지갑 잠김",
+    "lockedDescription": "여기서 지갑을 사용하려면 비밀번호를 입력하세요.",
+    "unlock": "잠금 해제",
+    "setupTitle": "지갑 보호",
+    "setupDescription": "계속하려면 앱 비밀번호를 설정하세요.",
+    "backupTitle": "백업 필요",
+    "backupDescription": "전체 지갑을 열어 복구 문구를 저장하고 확인하세요.",
+    "pending": "잠시만 기다려 주세요…",
+    "forgotPassword": "비밀번호를 잊으셨나요?",
+    "unlockFailed": "지갑의 잠금을 해제할 수 없습니다. 비밀번호를 확인하고 다시 시도하세요.",
+    "setupFailed": "지갑 비밀번호를 설정할 수 없습니다."
+  },
+  "passwordFields": {
+    "password": "지갑 비밀번호",
+    "confirmation": "지갑 비밀번호 확인",
+    "showPassword": "비밀번호 표시",
+    "hidePassword": "비밀번호 숨기기",
+    "showConfirmation": "비밀번호 확인 표시",
+    "hideConfirmation": "비밀번호 확인 숨기기"
+  },
+  "systemStorage": {
+    "title": "지갑 접근 차단됨",
+    "description": "Tonnet이 시스템 보안 저장소에 접근할 수 없습니다. 지갑은 이 기기에 남아 있습니다.",
+    "retryDescription": "다시 시도해 Tonnet을 열고 접근을 허용하세요. 그다음 지갑 비밀번호를 입력합니다.",
+    "retry": "다시 시도",
+    "retrying": "다시 여는 중…",
+    "notNow": "나중에",
+    "retryFailed": "Tonnet을 다시 열 수 없습니다."
+  },
+  "forgotPassword": {
+    "title": "지갑 비밀번호를 잊으셨나요?",
+    "description": "비밀번호를 재설정할 수 없습니다. 24개 단어로 지갑을 복구하거나 이 기기에서 지갑을 제거하고 새로 만드세요.",
+    "recover": "24개 단어로 복구",
+    "removeDevice": "이 기기에서 제거",
+    "removeTitle": "이 기기에서 지갑을 제거할까요?",
+    "removeWarning": "비밀번호나 복구 문구가 없으면 자금에 영구적으로 접근하지 못할 수 있습니다. 암호화된 로컬 복구본은 보관됩니다.",
+    "confirmRemoval": "확인하려면 {{keyword}} 입력",
+    "removing": "제거 중…",
+    "removeWallet": "지갑 제거",
+    "backToUnlock": "잠금 해제로 돌아가기",
+    "removalFailed": "이 기기에서 지갑을 제거할 수 없습니다."
+  },
+  "swap": {
+    "poweredBy": "{{provider}} 제공",
+    "settings": "스왑 설정",
+    "maxSlippage": "최대 슬리피지",
+    "customSlippage": "직접 입력 %",
+    "applyOptions": "적용",
+    "slippageRange": "{{min}}에서 {{max}} 사이의 슬리피지를 입력하세요.",
+    "searchAssets": "이름, 심볼 또는 주소 검색",
+    "loadingAssets": "토큰 불러오는 중…",
+    "noAssets": "토큰을 찾을 수 없음",
+    "balance": "잔액: {{amount}} {{symbol}}",
+    "balanceUnavailable": "잔액을 확인할 수 없음",
+    "max": "최대",
+    "pay": "지불할 자산",
+    "payAsset": "보낼 자산",
+    "receive": "받을 자산",
+    "selectAsset": "토큰 선택",
+    "receiveAsset": "받을 자산 선택",
+    "reverse": "스왑 방향 바꾸기",
+    "route": "경로",
+    "routeAuto": "자동",
+    "minimum": "최소 수령량",
+    "gas": "가스 예산",
+    "lowGram": "스왑 금액과 가스에 필요한 GRAM이 부족합니다",
+    "quote": "견적 받기",
+    "quoting": "견적을 가져오는 중…",
+    "review": "스왑 검토",
+    "sending": "스왑을 준비하는 중…",
+    "sent": "스왑 요청 전송됨",
+    "amountSent": "보낸 수량",
+    "minimumExpected": "예상 최소 수령량",
+    "unconfirmed": "지갑에서 전송을 아직 확인하지 않았습니다. 다시 시도하기 전에 거래 내역을 확인하세요.",
+    "new": "새 스왑"
   },
   "send": {
     "recipientLabel": "수신자 주소",
@@ -38,7 +165,11 @@
     "encryptedLabel": "암호화됨",
     "encryptedAria": "댓글 암호화",
     "encryptedNote": "보낸 사람과 받는 사람만 읽을 수 있습니다",
-    "privacy": "개인정보"
+    "privacy": "개인정보",
+    "asset": "자산",
+    "jettonFee": "네트워크 수수료는 GRAM으로 지불합니다",
+    "invalidDomain": "도메인 형식이 올바르지 않습니다",
+    "transferExpired": "실행 전에 전송이 만료되었습니다"
   },
   "receive": {
     "addressLabel": "내 지갑 주소",
@@ -48,6 +179,20 @@
     "copyAria": "지갑 주소를 클립보드에 복사"
   },
   "history": {
+    "operation": {
+      "ready": "전송 준비 완료",
+      "submitting": "전송 중",
+      "submitted": "전송됨, TON 확인 대기 중",
+      "unknown": "전송 결과를 알 수 없음",
+      "handed-off": "사이트에 전달됨, TON 확인 대기 중",
+      "included": "TON에 포함됨",
+      "expired": "실행되지 않고 만료됨",
+      "seqno-consumed": "시퀀스 번호 사용됨, 결제 결과 미확인",
+      "legacy-pending": "이전 작업 확인 중",
+      "included-failed": "포함됨, 작업 실행 실패",
+      "included-partial": "포함됨, 일부 작업 생략",
+      "included-unknown": "포함됨, 작업 결과 미확인"
+    },
     "empty": "아직 거래 내역이 없습니다",
     "clear": "내역 지우기",
     "types": {
@@ -60,7 +205,9 @@
       "confirmed": "확인됨",
       "failed": "실패"
     },
-    "x402Payment": "HTTP 402 결제"
+    "x402Payment": "HTTP 402 결제",
+    "retrySameMessage": "같은 서명 메시지 다시 전송",
+    "retryFailed": "이 작업을 다시 시도할 수 없습니다"
   },
   "dropdown": {
     "title": "지갑",

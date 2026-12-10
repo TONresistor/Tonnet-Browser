@@ -122,7 +122,7 @@ export const PrivacySection = memo(function PrivacySection({
       </div>
 
       {/* History */}
-      <div className="mt-6 settings-group px-4">
+      <div className="mt-4 settings-group px-4">
         <SettingRow label={t('history.historyMode')} description={getModeDescription(draft.historyMode)}>
           <Segmented
             value={draft.historyMode}

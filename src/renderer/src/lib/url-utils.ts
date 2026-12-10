@@ -51,6 +51,23 @@ export function processNavigationInput(input: string): string {
   return `http://${asciiHost}${suffix}`
 }
 
+export function normalizeHomepage(input: string): string | null {
+  const address = input.trim()
+  if (address === 'ton://start' || address === 'ton://storage') return address
+  if (/[\t\r\n\\]/.test(address)) return null
+
+  const explicitUrl = /^(?:https?|tonsite):\/\/[^/]/i.test(address)
+  const tonDomain = /^[^/?#:\s@]+\.ton(?=[:/?#]|$)/i.test(address)
+  if (!explicitUrl && !tonDomain) return null
+
+  try {
+    const url = new URL(explicitUrl ? address.replace(/^tonsite:\/\//i, 'http://') : `http://${address}`)
+    return url.hostname && !url.username && !url.password ? url.href : null
+  } catch {
+    return null
+  }
+}
+
 /**
  * Decode a canonical Punycode hostname for optional address-bar display.
  * Navigation continues to use the original ASCII URL.

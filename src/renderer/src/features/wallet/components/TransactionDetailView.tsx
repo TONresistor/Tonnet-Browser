@@ -3,7 +3,7 @@ import { walletClient } from '../client'
 import { useWalletStore } from '../store'
 import { ArrowUp, ArrowDown, Globe } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { formatTonAmount } from '@/lib/ton-utils'
+import { formatJettonBalance, formatTonAmount } from '@/lib/ton-utils'
 import { InsetGroup } from '@/components/ui/ios/InsetGroup'
 import { AddressChip } from '@/components/ui/ios/AddressChip'
 import { useTranslation } from 'react-i18next'
@@ -80,11 +80,14 @@ export function TransactionDetailView({
   const Icon = isX402 ? Globe : isReceive ? ArrowDown : ArrowUp
   const amountColor = isReceive ? 'text-success' : 'text-foreground'
   const amountPrefix = isReceive ? '+' : '-'
-  const from = isReceive ? transaction.address : selfAddress
+  const jetton = transaction.jetton
+  const nft = transaction.nft
+  const title = nft ? t('nfts.received') : t(`history.types.${transaction.type}`)
+  const from = isReceive ? (nft?.sender ?? jetton?.sender ?? transaction.address) : selfAddress
   const to = isReceive ? selfAddress : transaction.address
 
   return (
-    <section className="min-w-0" aria-label={t(`history.types.${transaction.type}`)}>
+    <section className="min-w-0" aria-label={title}>
       <div
         className={cn('flex flex-col items-center gap-2 text-center', compact ? 'px-1 pb-4 pt-1' : 'px-5 pb-5 pt-2')}
       >
@@ -101,29 +104,64 @@ export function TransactionDetailView({
             aria-hidden="true"
           />
         </div>
-        <p className="text-[13px] font-medium text-muted-foreground">{t(`history.types.${transaction.type}`)}</p>
-        <p
-          className={cn(
-            'max-w-full break-all font-bold leading-none tabular-nums',
-            compact ? 'text-[26px]' : 'text-[32px]',
-            amountColor
-          )}
-        >
-          {amountPrefix}
-          {formatTonAmount(transaction.amount)}
-          <span className={cn('ml-1.5 font-semibold text-muted-foreground', compact ? 'text-base' : 'text-xl')}>
-            GRAM
-          </span>
-        </p>
+        <p className="text-[13px] font-medium text-muted-foreground">{title}</p>
+        {nft ? (
+          <div className="min-w-0 max-w-full text-center">
+            <p className="break-words text-xl font-semibold text-foreground" dir="auto">
+              {nft.name ?? t('tabs.nfts')}
+            </p>
+            {nft.collection && (
+              <p className="break-words text-sm text-muted-foreground" dir="auto">
+                {nft.collection}
+              </p>
+            )}
+          </div>
+        ) : (
+          <p
+            className={cn(
+              'max-w-full break-all font-bold leading-none tabular-nums',
+              compact ? 'text-[26px]' : 'text-[32px]',
+              amountColor
+            )}
+          >
+            {amountPrefix}
+            {jetton && jetton.decimals === undefined ? (
+              t('jettons.baseUnits', { balance: jetton.amount })
+            ) : (
+              <>
+                {jetton && jetton.decimals !== undefined
+                  ? formatJettonBalance(jetton.amount, jetton.decimals)
+                  : formatTonAmount(transaction.amount)}
+                <span className={cn('ml-1.5 font-semibold text-muted-foreground', compact ? 'text-base' : 'text-xl')}>
+                  {jetton ? (jetton.symbol ?? t('tabs.jettons')) : 'GRAM'}
+                </span>
+              </>
+            )}
+          </p>
+        )}
       </div>
 
       <div className="space-y-4">
         <InsetGroup>
           <DetailRow label={t('detail.from', { defaultValue: 'From' })} compact={compact}>
-            <AddressChip address={from} startChars={8} endChars={6} className="bg-transparent px-0" />
+            <AddressChip
+              address={from}
+              startChars={8}
+              endChars={6}
+              label={t('detail.copyAddress')}
+              copiedLabel={t('receive.copied')}
+              className="bg-transparent px-0"
+            />
           </DetailRow>
           <DetailRow label={t('detail.to', { defaultValue: 'To' })} compact={compact}>
-            <AddressChip address={to} startChars={8} endChars={6} className="bg-transparent px-0" />
+            <AddressChip
+              address={to}
+              startChars={8}
+              endChars={6}
+              label={t('detail.copyAddress')}
+              copiedLabel={t('receive.copied')}
+              className="bg-transparent px-0"
+            />
           </DetailRow>
           {isX402 && transaction.x402Domain && (
             <DetailRow label={t('detail.site', { defaultValue: 'Site' })} compact={compact}>
@@ -209,6 +247,7 @@ export function TransactionDetailView({
                 startChars={8}
                 endChars={8}
                 label={t('detail.copyHash', { defaultValue: 'Copy hash' })}
+                copiedLabel={t('receive.copied')}
                 className="bg-transparent px-0"
               />
             </DetailRow>

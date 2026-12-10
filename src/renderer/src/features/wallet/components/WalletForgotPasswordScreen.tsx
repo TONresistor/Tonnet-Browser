@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { AlertTriangle, ArrowLeft, RotateCcw, Upload, X } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { errorMessage } from '@shared/errors'
 import { AppIcon } from '@/components/ui/AppIcon'
 import { ActionButton } from '@/components/ui/ios/ActionButton'
@@ -20,6 +21,7 @@ export function WalletForgotPasswordScreen({
   onBack: () => void
   onClose?: () => void
 }) {
+  const { t } = useTranslation('wallet')
   const [confirmingRemoval, setConfirmingRemoval] = useState(false)
   const [confirmation, setConfirmation] = useState('')
   const [pending, setPending] = useState(false)
@@ -32,7 +34,7 @@ export function WalletForgotPasswordScreen({
       await onForget()
       onBack()
     } catch (caught) {
-      setError(errorMessage(caught))
+      setError(caught instanceof Error ? errorMessage(caught) : t('forgotPassword.removalFailed'))
     } finally {
       setPending(false)
     }
@@ -52,11 +54,9 @@ export function WalletForgotPasswordScreen({
     >
       <div>
         <h2 className={cn('font-semibold text-heading', compact ? 'text-sm' : 'text-base')}>
-          Forgot your wallet password?
+          {t('forgotPassword.title')}
         </h2>
-        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-          The password cannot be reset. Recover with your 24 words, or remove this wallet locally and create another.
-        </p>
+        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t('forgotPassword.description')}</p>
       </div>
 
       {!confirmingRemoval ? (
@@ -67,7 +67,7 @@ export function WalletForgotPasswordScreen({
             onClick={handleRecover}
             icon={<Upload className="h-4 w-4" />}
           >
-            Recover with 24 words
+            {t('forgotPassword.recover')}
           </ActionButton>
           <ActionButton
             type="button"
@@ -76,7 +76,7 @@ export function WalletForgotPasswordScreen({
             onClick={() => setConfirmingRemoval(true)}
             icon={<RotateCcw className="h-4 w-4" />}
           >
-            Remove from this device
+            {t('forgotPassword.removeDevice')}
           </ActionButton>
         </div>
       ) : (
@@ -93,17 +93,14 @@ export function WalletForgotPasswordScreen({
             />
             <div>
               <p className={cn('font-medium text-foreground', compact ? 'text-xs' : 'text-sm')}>
-                Remove this wallet locally?
+                {t('forgotPassword.removeTitle')}
               </p>
-              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                Without the password or recovery phrase, its funds may become permanently inaccessible. An encrypted
-                local recovery copy will be preserved.
-              </p>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t('forgotPassword.removeWarning')}</p>
             </div>
           </div>
           <div className="space-y-2">
             <label htmlFor="wallet-remove-confirmation" className="text-xs font-medium text-foreground">
-              Type REMOVE to confirm
+              {t('forgotPassword.confirmRemoval', { keyword: 'REMOVE' })}
             </label>
             <Input
               id="wallet-remove-confirmation"
@@ -125,7 +122,7 @@ export function WalletForgotPasswordScreen({
               disabled={pending}
               onClick={() => setConfirmingRemoval(false)}
             >
-              Cancel
+              {t('common:buttons.cancel')}
             </Button>
             <Button
               type="button"
@@ -134,7 +131,7 @@ export function WalletForgotPasswordScreen({
               disabled={confirmation !== 'REMOVE' || pending}
               onClick={() => void handleForget()}
             >
-              {pending ? 'Removing…' : 'Remove wallet'}
+              {t(pending ? 'forgotPassword.removing' : 'forgotPassword.removeWallet')}
             </Button>
           </div>
           {error && (
@@ -146,9 +143,9 @@ export function WalletForgotPasswordScreen({
       )}
 
       {!confirmingRemoval && (
-        <Button type="button" variant="ghost" size="sm" onClick={onBack} className="w-full text-muted-foreground">
+        <Button type="button" variant="glass" size="sm" onClick={onBack} className="w-full">
           <ArrowLeft className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-          Back to unlock
+          {t('forgotPassword.backToUnlock')}
         </Button>
       )}
     </div>
@@ -163,10 +160,16 @@ export function WalletForgotPasswordScreen({
       <div className="flex items-center justify-between border-b border-border px-4 py-3">
         <div className="flex items-center gap-2">
           <AppIcon name="wallet" className="h-4 w-4 text-icon" />
-          <span className="text-sm font-semibold text-heading">Wallet</span>
+          <span className="text-sm font-semibold text-heading">{t('page.title')}</span>
         </div>
         {onClose && (
-          <Button variant="ghost" size="icon" className="h-6 w-6 rounded-full" onClick={onClose}>
+          <Button
+            variant="glass"
+            size="icon"
+            className="size-8"
+            onClick={onClose}
+            aria-label={t('common:buttons.close')}
+          >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
         )}

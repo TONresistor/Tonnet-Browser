@@ -3,8 +3,7 @@ export const messengerClient = {
   disconnect: () => window.electron.chat.disconnect(),
   leave: (roomId: string) => window.electron.chat.leave(roomId),
   send: (roomId: string, text: string) => window.electron.chat.send(roomId, text),
-  sendDirectMessage: (roomId: string, peerKey: string, text: string) =>
-    window.electron.chat.dmSend(roomId, peerKey, text),
+  sendDirectMessage: (peerKey: string, text: string) => window.electron.chat.dmSend(peerKey, text),
   mutate: (roomId: string, mutation: Parameters<typeof window.electron.chat.mutate>[1]) =>
     window.electron.chat.mutate(roomId, mutation),
   getPending: (roomId: string) => window.electron.chat.pending(roomId),

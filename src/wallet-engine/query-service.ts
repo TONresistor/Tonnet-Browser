@@ -3,7 +3,7 @@ const TON_DOMAIN_REGEX = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+ton$/
 const RECIPIENT_CACHE_MS = 10_000
 import { createLogger, type WalletLogger } from './logger'
 import { decodeCommentBody } from './comment'
-import { isEncryptedCommentBody } from './encrypted-comment'
+import { readEncryptedTransferComment } from './encrypted-comment'
 import { parseMainnetAddress } from './address-utils'
 import type { BridgeTransaction } from './network-types'
 import { isReserveKeyMessage } from './reserve-keys'
@@ -146,7 +146,8 @@ export class WalletQueryService {
     const registration = wallet ? outbound.find((message) => isReserveKeyMessage(wallet, message)) : undefined
     const message = isSend ? (registration ?? outbound[0]) : inbound
     const amount = message?.value ?? '0'
-    if (amount === '0') return null
+    const encryptedComment = readEncryptedTransferComment(message?.source, message?.body, isSend ? 'send' : 'receive')
+    if (amount === '0' && !encryptedComment) return null
 
     const timestamp = Number(transaction.now)
     if (!timestamp || !Number.isFinite(timestamp)) return null
@@ -161,14 +162,9 @@ export class WalletQueryService {
       hash: transaction.hash ?? '',
       lt: transaction.lt || undefined,
       fee: transaction.total_fees,
-      comment: decodeCommentBody(message?.body),
+      comment: encryptedComment ? undefined : decodeCommentBody(message?.body),
       ...(registration && { reserveKeyRegistration: true }),
-      ...(isEncryptedCommentBody(message?.body)
-        ? {
-            commentEncrypted: true,
-            encryptedComment: { sender: message!.source, body: message!.body! },
-          }
-        : {}),
+      ...(encryptedComment && { commentEncrypted: true, encryptedComment }),
     }
   }
 }

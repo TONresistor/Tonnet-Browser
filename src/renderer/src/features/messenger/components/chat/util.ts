@@ -59,6 +59,10 @@ export function formatTimelineItem(item: ChatTimelineItem, labels: TimelineIdent
       return `${actor} made ${timelineIdentityLabel(item.subjectKey, labels)} a moderator`
     case 'moderator-revoke':
       return `${actor} removed ${timelineIdentityLabel(item.subjectKey, labels)} as moderator`
+    case 'ban':
+      return actor + ' banned ' + timelineIdentityLabel(item.subjectKey, labels)
+    case 'unban':
+      return actor + ' unbanned ' + timelineIdentityLabel(item.subjectKey, labels)
     case 'metadata':
       return `${actor} updated the room details to “${item.name}”`
     case 'write-policy':

@@ -53,8 +53,8 @@ describe('WalletManagementPanel', () => {
   it('shows the new password fields immediately when recovery opens import', async () => {
     await act(async () => root.render(<WalletManagementPanel />))
 
-    expect(container.querySelector('input[placeholder="Wallet password"]')).not.toBeNull()
-    expect(container.querySelector('input[placeholder="Confirm wallet password"]')).not.toBeNull()
+    expect(container.querySelector('input[placeholder="passwordFields.password"]')).not.toBeNull()
+    expect(container.querySelector('input[placeholder="passwordFields.confirmation"]')).not.toBeNull()
     expect(useUIStore.getState().walletManagementIntent).toBeNull()
   })
 
@@ -68,11 +68,11 @@ describe('WalletManagementPanel', () => {
     const passwordButton = container.querySelector<HTMLButtonElement>('[aria-controls="wallet-password-panel"]')
     expect(recoveryButton?.getAttribute('aria-expanded')).toBe('false')
     expect(passwordButton?.getAttribute('aria-expanded')).toBe('false')
-    expect(container.querySelector('input[placeholder="Wallet password"]')).toBeNull()
+    expect(container.querySelector('input[placeholder="passwordFields.password"]')).toBeNull()
 
     await act(async () => recoveryButton?.click())
     expect(recoveryButton?.getAttribute('aria-expanded')).toBe('true')
-    expect(container.querySelector('input[placeholder="Wallet password"]')).not.toBeNull()
+    expect(container.querySelector('input[placeholder="passwordFields.password"]')).not.toBeNull()
 
     await act(async () => passwordButton?.click())
     expect(recoveryButton?.getAttribute('aria-expanded')).toBe('false')

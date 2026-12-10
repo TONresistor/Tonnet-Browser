@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
 import { createLogger } from '@/logger'
 import type { TonConnectSession } from '@shared/types'
+import { GroupHeader } from '../shared/GroupHeader'
 
 const log = createLogger('tonconnect-settings')
 
@@ -39,10 +40,8 @@ export const ConnectedAppsPanel = memo(function ConnectedAppsPanel() {
   if (loading) return null
 
   return (
-    <div className="mt-6">
-      <h3 className="mb-2 px-1 text-[13px] font-medium uppercase tracking-wide text-muted-foreground">
-        {t('wallet.connectedApps', { defaultValue: 'Connected apps' })}
-      </h3>
+    <div className="mt-4">
+      <GroupHeader title={t('wallet.connectedApps', { defaultValue: 'Connected apps' })} />
       {sessions.length === 0 ? (
         <div className="settings-group px-4 py-3">
           <p className="text-[13px] text-muted-foreground">

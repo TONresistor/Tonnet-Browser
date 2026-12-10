@@ -34,7 +34,7 @@ export const AppearanceSection = memo(function AppearanceSection({ draft, setDra
       </div>
 
       {/* Other appearance settings */}
-      <div className="mt-6 settings-group px-4">
+      <div className="mt-4 settings-group px-4">
         <SettingRow label={t('appearance.zoom.default')} description={t('appearance.zoom.defaultDesc')}>
           <SliderInput
             value={draft.defaultZoom}

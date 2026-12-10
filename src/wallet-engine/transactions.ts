@@ -35,6 +35,7 @@ export interface TransferIntent {
   requestHash?: string
   comment?: string
   commentEncrypted?: boolean
+  jetton?: WalletOperation['jetton']
 }
 export interface TransferReview {
   operationId: string
@@ -448,6 +449,7 @@ export class WalletTransfers {
       requestHash: intent.requestHash,
       comment: intent.comment,
       commentEncrypted: intent.commentEncrypted,
+      ...(intent.jetton && { jetton: intent.jetton }),
       messages: structuredClone(intent.messages),
       estimatedFee: review.estimatedFee,
       seqno: signed.seqno,

@@ -5,12 +5,13 @@
 
 import { errorMessage } from '@shared/errors'
 import { useState, useEffect, memo } from 'react'
+import type { WalletJetton, WalletSendJetton } from '@shared/ipc-contract/wallet'
 import { UI_NOTIFICATION_TIMEOUT_MS, WALLET_MAX_COMMENT_BYTES } from '@shared/constants'
-import { ArrowLeft, LoaderCircle, CheckCircle2 } from 'lucide-react'
+import { ArrowLeft, LoaderCircle, CheckCircle2, ChevronDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
-import { tonToNano, formatTonAmount } from '@/lib/ton-utils'
+import { formatJettonBalance, formatTonAmount } from '@/lib/ton-utils'
 import { walletClient } from '@/features/wallet/client'
 import { isValidTonAddress, isValidRecipientInput, TX_FEE_RESERVE_NANO, utf8ByteLength } from '@/lib/ton-utils'
 import { useTranslation } from 'react-i18next'
@@ -22,6 +23,7 @@ type ResolveState =
   | { status: 'idle' }
   | { status: 'loading' }
   | { status: 'resolved'; address: string; domain: string }
+  | { status: 'invalid-domain' }
   | { status: 'error'; message: string }
 
 function truncateAddress(addr: string | undefined): string {
@@ -31,28 +33,63 @@ function truncateAddress(addr: string | undefined): string {
 }
 
 interface SendFormProps {
-  onSend: (to: string, amount: string, comment?: string, encryptedComment?: boolean) => Promise<void>
+  onSend: (
+    to: string,
+    amount: string,
+    comment?: string,
+    encryptedComment?: boolean,
+    jetton?: WalletSendJetton
+  ) => Promise<void>
   isSending: boolean
   error: string | null
   balance: string // nanoTON
 }
 
-// Validates a TON amount string (non-zero, positive, valid decimal)
-function isValidAmount(val: string): boolean {
-  if (!val || val === '0' || val === '0.') return false
-  if (!/^\d+(\.\d{0,9})?$/.test(val)) return false
-  try {
-    const nano = tonToNano(val)
-    return BigInt(nano) > 0n
-  } catch {
-    return false
-  }
+function parseAssetAmount(value: string, decimals: number): bigint {
+  if (!/^\d{1,37}(\.\d*)?$/.test(value)) return 0n
+  const [whole, fraction = ''] = value.split('.')
+  if (fraction.length > decimals) return 0n
+  const units = BigInt(whole + fraction.padEnd(decimals, '0'))
+  return units < 1n << 120n ? units : 0n
+}
+
+function jettonLabel(jetton: WalletJetton): string {
+  return jetton.symbol ?? jetton.name ?? truncateAddress(jetton.master)
 }
 
 export const SendForm = memo(function SendForm({ onSend, isSending, error, balance }: SendFormProps) {
   const { t } = useTranslation('wallet')
   const [to, setTo] = useState('')
   const [amount, setAmount] = useState('')
+  const [jettons, setJettons] = useState<WalletJetton[]>([])
+  const [selectedMaster, setSelectedMaster] = useState('')
+  const jetton = jettons.find((asset) => asset.master === selectedMaster)
+  const symbol = jetton ? jettonLabel(jetton) : 'GRAM'
+  const decimals = jetton?.decimals ?? 9
+  const assetBalance = BigInt(jetton?.balance ?? balance ?? '0')
+  const amountUnits = parseAssetAmount(amount, decimals)
+
+  useEffect(() => {
+    let current = true
+    async function load() {
+      let offset: number | null = 0
+      while (current && offset !== null) {
+        const result = await walletClient.getJettons(offset)
+        if (!current || result.status === 'disabled') return
+        const available = result.jettons.filter((asset) => asset.decimals !== undefined)
+        setJettons((previous) => {
+          const byMaster = new Map(previous.map((asset) => [asset.master, asset]))
+          for (const asset of available) byMaster.set(asset.master, asset)
+          return [...byMaster.values()]
+        })
+        offset = result.nextOffset
+      }
+    }
+    void load().catch(() => undefined)
+    return () => {
+      current = false
+    }
+  }, [])
   const [comment, setComment] = useState('')
   const [encryptedComment, setEncryptedComment] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -72,7 +109,7 @@ export const SendForm = memo(function SendForm({ onSend, isSending, error, balan
       return
     }
     if (!isValidRecipientInput(v)) {
-      setResolve({ status: 'error', message: 'Invalid domain format' })
+      setResolve({ status: 'invalid-domain' })
       return
     }
     let cancelled = false
@@ -97,8 +134,8 @@ export const SendForm = memo(function SendForm({ onSend, isSending, error, balan
 
   const toEndsWithTon = to.toLowerCase().endsWith('.ton')
   const toValid = isValidTonAddress(to) || (resolve.status === 'resolved' && resolve.domain === to.trim().toLowerCase())
-  const amountValid = isValidAmount(amount)
-  const exceedsBalance = amountValid && BigInt(tonToNano(amount)) > BigInt(balance || '0')
+  const amountValid = amountUnits > 0n
+  const exceedsBalance = amountUnits > assetBalance
   // Count and gate on the trimmed value — that is what actually gets sent and
   // validated downstream, so leading/trailing whitespace never blocks a valid memo.
   const trimmedComment = comment.trim()
@@ -107,11 +144,9 @@ export const SendForm = memo(function SendForm({ onSend, isSending, error, balan
   const canProceed = toValid && amountValid && !exceedsBalance && !commentTooLong
 
   const handleMax = () => {
-    const balanceBig = BigInt(balance || '0')
-    const maxNano = balanceBig > TX_FEE_RESERVE_NANO ? balanceBig - TX_FEE_RESERVE_NANO : 0n
+    const maxNano = jetton ? assetBalance : assetBalance > TX_FEE_RESERVE_NANO ? assetBalance - TX_FEE_RESERVE_NANO : 0n
     if (maxNano > 0n) {
-      // Convert nanoTON to TON display string
-      setAmount(formatTonAmount(maxNano.toString()))
+      setAmount(jetton ? formatJettonBalance(maxNano.toString(), decimals) : formatTonAmount(maxNano.toString()))
     }
   }
 
@@ -129,12 +164,30 @@ export const SendForm = memo(function SendForm({ onSend, isSending, error, balan
 
   const handleSend = async () => {
     try {
-      const nanoAmount = tonToNano(amount)
-      await onSend(to, nanoAmount, trimmedComment || undefined, encryptedComment && Boolean(trimmedComment))
+      if (jetton) {
+        await onSend(
+          to,
+          amountUnits.toString(),
+          trimmedComment || undefined,
+          encryptedComment && Boolean(trimmedComment),
+          {
+            master: jetton.master,
+            decimals,
+          }
+        )
+      } else {
+        await onSend(
+          to,
+          amountUnits.toString(),
+          trimmedComment || undefined,
+          encryptedComment && Boolean(trimmedComment)
+        )
+      }
       setSuccess(true)
       setConfirming(false)
       setTo('')
       setAmount('')
+      setSelectedMaster('')
       setComment('')
       setEncryptedComment(false)
       setTimeout(() => setSuccess(false), UI_NOTIFICATION_TIMEOUT_MS)
@@ -165,11 +218,13 @@ export const SendForm = memo(function SendForm({ onSend, isSending, error, balan
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">{t('send.amount')}</span>
-              <span className="font-medium text-foreground">{amount} GRAM</span>
+              <span className="font-medium text-foreground">
+                {amount} {symbol}
+              </span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">{t('send.fee')}</span>
-              <span className="text-muted-foreground">{t('send.estimatedFee')}</span>
+              <span className="text-muted-foreground">{jetton ? t('send.jettonFee') : t('send.estimatedFee')}</span>
             </div>
             {trimmedComment && (
               <div className="flex justify-between gap-3">
@@ -194,7 +249,7 @@ export const SendForm = memo(function SendForm({ onSend, isSending, error, balan
         <div className="flex gap-2">
           <Button
             type="button"
-            variant="outline"
+            variant="glass"
             className="flex-1"
             onClick={() => setConfirming(false)}
             disabled={isSending}
@@ -244,6 +299,9 @@ export const SendForm = memo(function SendForm({ onSend, isSending, error, balan
           <p className="text-xs text-muted-foreground font-mono">{truncateAddress(resolve.address)}</p>
         )}
         {toEndsWithTon && resolve.status === 'error' && <p className="text-xs text-destructive">{resolve.message}</p>}
+        {toEndsWithTon && resolve.status === 'invalid-domain' && (
+          <p className="text-xs text-destructive">{t('send.invalidDomain')}</p>
+        )}
       </div>
 
       <div className="space-y-2">
@@ -257,10 +315,10 @@ export const SendForm = memo(function SendForm({ onSend, isSending, error, balan
             onChange={handleAmountChange}
             placeholder="0.0"
             inputMode="decimal"
-            className={cn('pr-24', amount && !amountValid && 'border-destructive focus-visible:ring-destructive')}
+            className={cn('pr-40', amount && !amountValid && 'border-destructive focus-visible:ring-destructive')}
             aria-invalid={amount ? !amountValid : undefined}
           />
-          <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+          <div className="absolute inset-y-1 right-1 flex items-center gap-1.5">
             <button
               type="button"
               onClick={handleMax}
@@ -268,12 +326,35 @@ export const SendForm = memo(function SendForm({ onSend, isSending, error, balan
             >
               {t('send.max')}
             </button>
-            <span className="text-sm text-foreground pointer-events-none">GRAM</span>
+            <div className="relative flex h-full">
+              <select
+                value={selectedMaster}
+                aria-label={t('send.asset')}
+                className="h-full max-w-28 cursor-pointer appearance-none truncate rounded-full bg-muted pl-2.5 pr-6 text-sm font-medium text-foreground focus-visible:outline focus-visible:outline-ring"
+                onChange={(event) => {
+                  setSelectedMaster(event.target.value)
+                  setAmount('')
+                }}
+              >
+                <option value="">GRAM</option>
+                {jettons.map((asset) => (
+                  <option key={asset.master} value={asset.master}>
+                    {jettonLabel(asset)}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                className="pointer-events-none absolute right-1.5 top-1/2 size-3 -translate-y-1/2"
+                aria-hidden="true"
+              />
+            </div>
           </div>
         </div>
         {amount && !amountValid && <p className="text-xs text-destructive">{t('send.invalidAmount')}</p>}
         {exceedsBalance && <p className="text-xs text-destructive">{t('send.insufficientBalance')}</p>}
-        <p className="text-xs text-muted-foreground">{t('send.feeNote', { fee: '~0.01' })}</p>
+        <p className="text-xs text-muted-foreground">
+          {jetton ? t('send.jettonFee') : t('send.feeNote', { fee: '~0.01' })}
+        </p>
       </div>
 
       <div className="space-y-2">

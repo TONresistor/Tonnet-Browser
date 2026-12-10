@@ -5,20 +5,16 @@
 import { memo, useEffect, useState } from 'react'
 import { RotateCcw } from 'lucide-react'
 import { SectionHeader } from '../shared/SectionHeader'
+import { GroupHeader } from '../shared/GroupHeader'
 import { SettingRow } from '../shared/SettingRow'
-import { Toggle } from '../shared/Toggle'
 import { Segmented } from '@/components/ui/ios/Segmented'
 import type { SectionProps } from '../types'
 import { useTranslation } from 'react-i18next'
-import { Http402ExperimentalPanel } from './Http402ExperimentalPanel'
-import type { Http402SectionHandle } from './Http402ExperimentalPanel'
 import { settingsClient } from '@/features/settings/client'
 
 interface AdvancedSectionProps extends SectionProps {
   onResetAll: () => void
   pendingReset?: boolean
-  onHttp402DirtyChange?: (dirty: boolean) => void
-  http402SectionRef?: React.RefObject<Http402SectionHandle | null>
 }
 
 export const AdvancedSection = memo(function AdvancedSection({
@@ -26,8 +22,6 @@ export const AdvancedSection = memo(function AdvancedSection({
   setDraft,
   onResetAll,
   pendingReset,
-  onHttp402DirtyChange,
-  http402SectionRef,
 }: AdvancedSectionProps) {
   const { t } = useTranslation('settings')
   const [diagnostics, setDiagnostics] = useState<{ enabled: boolean; until: number | null }>({
@@ -87,12 +81,8 @@ export const AdvancedSection = memo(function AdvancedSection({
   return (
     <div>
       <SectionHeader title={t('advanced.title')} description={t('advanced.description')} />
+      <GroupHeader title={t('advanced.diagnostics.title')} />
       <div className="settings-group px-4">
-        <div className="border-b border-border-subtle py-3.5">
-          <p className="text-[13px] font-semibold uppercase tracking-wide text-muted-foreground">
-            {t('advanced.diagnostics.title')}
-          </p>
-        </div>
         <SettingRow label={t('advanced.proxyVerbosity')} description={t('advanced.proxyVerbosityDesc')}>
           <Segmented
             value={String(draft.proxyVerbosity)}
@@ -139,44 +129,8 @@ export const AdvancedSection = memo(function AdvancedSection({
         </SettingRow>
       </div>
 
-      <div className="mt-6 settings-group px-4">
-        <div className="border-b border-border-subtle py-3.5">
-          <p className="text-[13px] font-semibold uppercase tracking-wide text-muted-foreground">
-            {t('advanced.experimental.title')}
-          </p>
-        </div>
-        <SettingRow label={t('advanced.experimental.messenger')} description={t('advanced.experimental.messengerDesc')}>
-          <Toggle
-            checked={draft.messengerAutostart}
-            onChange={(v) => setDraft('messengerAutostart', v)}
-            ariaLabel={t('advanced.experimental.messenger')}
-          />
-        </SettingRow>
-        <SettingRow
-          label={t('advanced.experimental.unicodeDomains')}
-          description={t('advanced.experimental.unicodeDomainsDesc')}
-        >
-          <Toggle
-            checked={draft.displayUnicodeDomains}
-            onChange={(v) => setDraft('displayUnicodeDomains', v)}
-            ariaLabel={t('advanced.experimental.unicodeDomains')}
-          />
-        </SettingRow>
-        <SettingRow
-          label={t('advanced.experimental.tonConnect')}
-          description={t('advanced.experimental.tonConnectDesc')}
-        >
-          <Toggle
-            checked={draft.tonConnectEnabled}
-            onChange={(v) => setDraft('tonConnectEnabled', v)}
-            ariaLabel={t('advanced.experimental.tonConnect')}
-          />
-        </SettingRow>
-        <Http402ExperimentalPanel onDirtyChange={onHttp402DirtyChange} sectionRef={http402SectionRef} />
-      </div>
-
-      <div className="mt-6 settings-group border-destructive/30 bg-destructive/5 px-4">
-        <div className="flex items-center justify-between gap-4 py-4">
+      <div className="mt-4 settings-group border-destructive/30 bg-destructive/5 px-4">
+        <div className="flex items-center justify-between gap-4 py-2.5">
           <div className="min-w-0">
             <p className="text-[15px] font-medium text-destructive">{t('advanced.danger.title')}</p>
             <p className="mt-0.5 text-[13px] leading-snug text-muted-foreground">{t('advanced.danger.description')}</p>

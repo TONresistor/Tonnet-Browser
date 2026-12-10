@@ -1,5 +1,10 @@
 {
   "title": "설정",
+  "search": {
+    "placeholder": "설정 검색",
+    "results": "검색 결과",
+    "noResults": "일치하는 설정이 없습니다."
+  },
   "sections": {
     "general": "일반",
     "network": "네트워크",
@@ -10,6 +15,7 @@
     "shortcuts": "단축키",
     "bookmarks": "북마크",
     "advanced": "고급",
+    "experimental": "실험 기능",
     "wallet": "지갑",
     "bridge": "브리지",
     "about": "정보"
@@ -88,6 +94,9 @@
     "enableAnonymousMode": "익명 모드 활성화",
     "homepage": "홈페이지",
     "homepageDesc": "새 탭을 열 때 표시할 페이지",
+    "customHomepage": "사용자 지정 URL",
+    "homepageAddress": "주소",
+    "homepageAddressInvalid": "유효한 URL 또는 .ton 주소를 입력하세요.",
     "startPage": "시작 페이지",
     "tonStorage": "TON 저장소",
     "restoreTabs": "탭 복원",

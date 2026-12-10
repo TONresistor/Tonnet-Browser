@@ -30,6 +30,41 @@ export function isEncryptedCommentBody(body?: string): boolean {
   }
 }
 
+/** Read direct GRAM comments and comments forwarded in standard jetton messages. */
+export function readEncryptedTransferComment(
+  source: string | null | undefined,
+  body: string | null | undefined,
+  direction: 'send' | 'receive'
+): DecryptCommentRequest | undefined {
+  if (!source || !body || body.length > 8192) return undefined
+  if (isEncryptedCommentBody(body)) return { sender: source, body }
+  try {
+    const slice = Cell.fromBase64(body).beginParse()
+    const opcode = slice.loadUint(32)
+    let sender = source
+    if (direction === 'receive' && opcode === 0x7362d09c) {
+      // transfer_notification: the jetton wallet is the message source.
+      slice.skip(64)
+      slice.loadCoins()
+      sender = slice.loadAddress().toString({ bounceable: false })
+    } else if (direction === 'send' && opcode === 0x0f8a7ea5) {
+      slice.skip(64)
+      slice.loadCoins()
+      slice.loadAddress()
+      slice.loadMaybeAddress()
+      slice.loadMaybeRef()
+      slice.loadCoins()
+    } else {
+      return undefined
+    }
+    const payload = slice.loadBit() ? slice.loadRef() : slice.asCell()
+    const encoded = payload.toBoc().toString('base64')
+    return isEncryptedCommentBody(encoded) ? { sender, body: encoded } : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export function validateEncryptedCommentBody(body: string): Buffer {
   if (!body || body.length > 8192) throw new Error('Invalid encrypted comment body')
   let slice = Cell.fromBase64(body).beginParse()

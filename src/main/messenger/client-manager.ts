@@ -13,7 +13,7 @@ const READY_TIMEOUT_MS = 30_000
 const MAX_LINE_BYTES = 64 * 1024
 const RECOVERY_DELAYS = [1_000, 2_000, 4_000]
 const readySchema = z.object({ identity: rpcIdentitySchema })
-const infoSchema = z.object({ protocol: z.literal('0.4.0'), room_transport: z.literal('ton-quic') })
+const infoSchema = z.object({ protocol: z.literal('0.5.0'), room_transport: z.literal('ton-quic') })
 const errorSchema = z.object({
   code: z.number().int(),
   message: z.string(),

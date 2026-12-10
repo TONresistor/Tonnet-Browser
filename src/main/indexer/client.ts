@@ -1,11 +1,21 @@
+import { Address } from '@ton/core'
 import { z } from 'zod'
+import type { WalletJetton, WalletNft, WalletTransaction } from '../../shared/ipc-contract/wallet'
 import { isAllowedTonIndexerEndpoint } from '../../shared/schemas'
 
 const DEFAULT_TIMEOUT_MS = 15_000
 const ANONYMOUS_REQUEST_INTERVAL_MS = 1_100
 const MAX_RATE_LIMIT_RETRIES = 2
+const JETTON_METADATA_BATCH_SIZE = 50
+const JETTON_METADATA_CACHE_LIMIT = 1_000
 
 const DecimalStringSchema = z.string().regex(/^(?:0|[1-9]\d*)$/)
+const JettonDecimalsSchema = z
+  .union([z.number(), DecimalStringSchema])
+  .transform(Number)
+  .pipe(z.number().int().min(0).max(255))
+  .optional()
+  .catch(undefined)
 
 const TonIndexerMessageContentSchema = z
   .object({
@@ -47,7 +57,14 @@ export const TonIndexerTransactionSchema = z
 
 export const TonIndexerNftItemSchema = z
   .object({
-    content: z.record(z.string(), z.unknown()).nullable().optional(),
+    address: z.string(),
+    owner_address: z.string().nullish(),
+    collection_address: z.string().nullish(),
+    index: DecimalStringSchema.nullish().catch(undefined),
+    on_sale: z.boolean().nullish().catch(undefined),
+    init: z.boolean().optional(),
+    content: z.record(z.string(), z.unknown()).nullish(),
+    collection: z.object({ collection_content: z.record(z.string(), z.unknown()).nullish() }).nullish(),
   })
   .passthrough()
 
@@ -60,8 +77,177 @@ const TransactionsResponseSchema = z
 const NftItemsResponseSchema = z
   .object({
     nft_items: z.array(TonIndexerNftItemSchema).default([]),
+    metadata: z.record(z.string(), z.unknown()).nullish(),
   })
   .passthrough()
+
+const JettonWalletsResponseSchema = z.object({
+  jetton_wallets: z.array(
+    z.object({
+      owner: z.string(),
+      jetton: z.string(),
+      balance: DecimalStringSchema,
+    })
+  ),
+  metadata: z.record(z.string(), z.unknown()).nullish(),
+})
+
+const TokenMetadataSchema = z.object({
+  token_info: z.array(
+    z.object({
+      type: z.string().nullish(),
+      valid: z.boolean().nullish(),
+      name: z.string().trim().min(1).max(120).nullish().catch(undefined),
+      description: z.string().trim().min(1).max(4000).nullish().catch(undefined),
+      symbol: z.string().trim().min(1).max(24).nullish().catch(undefined),
+      decimals: JettonDecimalsSchema,
+      extra: z
+        .object({
+          decimals: JettonDecimalsSchema,
+          _image_small: z.string().optional(),
+          _image_medium: z.string().optional(),
+          attributes: z.unknown().optional(),
+        })
+        .nullish()
+        .catch(undefined),
+    })
+  ),
+})
+
+const JettonMasterSchema = z.object({
+  address: z.string(),
+  jetton_content: z
+    .object({
+      name: z.string().trim().min(1).max(120).optional().catch(undefined),
+      symbol: z.string().trim().min(1).max(24).optional().catch(undefined),
+      decimals: JettonDecimalsSchema,
+    })
+    .nullish(),
+})
+
+const JettonMastersResponseSchema = z.object({
+  jetton_masters: z.array(z.unknown()),
+  metadata: z.record(z.string(), z.unknown()).nullish(),
+})
+
+const ActionsResponseSchema = z.object({
+  actions: z.array(z.unknown()),
+  metadata: z.record(z.string(), z.unknown()).nullish(),
+})
+
+const JettonActionTransactionSchema = z.object({
+  account: z.string(),
+  hash: z.string(),
+  now: z.number().int().nonnegative(),
+  in_msg: z.object({ source: z.string().nullish(), opcode: z.string().nullish() }).nullish(),
+})
+
+const JettonTransferActionSchema = z.object({
+  type: z.literal('jetton_transfer'),
+  success: z.boolean(),
+  transactions: z.array(z.string()),
+  transactions_full: z.array(JettonActionTransactionSchema).optional(),
+  finality: z.string().optional(),
+  details: z.object({
+    asset: z.string(),
+    sender: z.string(),
+    receiver: z.string(),
+    receiver_jetton_wallet: z.string().nullish(),
+    amount: DecimalStringSchema,
+  }),
+})
+
+const NftTransferActionSchema = z.object({
+  type: z.enum(['nft_transfer', 'nft_purchase']),
+  success: z.literal(true),
+  transactions_full: z.array(
+    z.object({
+      account: z.string(),
+      hash: z.string(),
+      now: z.number().int().nonnegative(),
+      total_fees: DecimalStringSchema.optional(),
+      in_msg: z.object({ source: z.string().nullish(), opcode: z.string().nullish() }).nullish(),
+    })
+  ),
+  details: z.object({
+    nft_item: z.string(),
+    nft_collection: z.string().nullish(),
+    old_owner: z.string(),
+    real_old_owner: z.string().nullish(),
+    new_owner: z.string(),
+  }),
+})
+
+function getTokenMetadata(metadata: Record<string, unknown> | null | undefined, address: Address, type: string) {
+  const raw = address.toRawString()
+  return TokenMetadataSchema.safeParse(metadata?.[raw] ?? metadata?.[raw.toUpperCase()]).data?.token_info.find(
+    (token) => token.type === type && token.valid !== false
+  )
+}
+
+const DisplayNameSchema = z.string().trim().min(1).max(120)
+const DescriptionSchema = z.string().trim().min(1).max(4000)
+
+const NftAttributeSchema = z.object({
+  trait_type: DisplayNameSchema,
+  value: z.union([z.string().trim().min(1).max(256), z.number(), z.boolean()]),
+})
+
+function getNftAttributes(raw: unknown): WalletNft['attributes'] {
+  if (!Array.isArray(raw)) return undefined
+  const attributes = raw.slice(0, 64).flatMap((entry) => {
+    const { data } = NftAttributeSchema.safeParse(entry)
+    return data ? [{ label: data.trait_type, value: String(data.value) }] : []
+  })
+  return attributes.length ? attributes : undefined
+}
+function getNftMetadata(
+  metadata: Record<string, unknown> | null | undefined,
+  item: Address,
+  collectionAddress?: string | null,
+  content?: Record<string, unknown> | null,
+  collectionContent?: Record<string, unknown> | null
+) {
+  const nft = getTokenMetadata(metadata, item, 'nft_items')
+  const collection = collectionAddress
+    ? getTokenMetadata(metadata, Address.parse(collectionAddress), 'nft_collections')
+    : undefined
+  return {
+    name: nft?.name ?? DisplayNameSchema.safeParse(content?.name).data,
+    description: nft?.description ?? DescriptionSchema.safeParse(content?.description).data,
+    collectionDescription: collection?.description ?? DescriptionSchema.safeParse(collectionContent?.description).data,
+    collection: collection?.name ?? DisplayNameSchema.safeParse(collectionContent?.name).data,
+    thumbnailUrl: nft?.extra?._image_small,
+    previewUrl: nft?.extra?._image_medium,
+    attributes: getNftAttributes(nft?.extra?.attributes) ?? getNftAttributes(content?.attributes),
+  }
+}
+
+type JettonMetadata = Pick<WalletJetton, 'name' | 'symbol' | 'decimals'> & { logoUrl?: string }
+type JettonMetadataMap = ReadonlyMap<string, JettonMetadata>
+
+function getJettonMetadata(metadata: Record<string, unknown> | null | undefined, master: Address): JettonMetadata {
+  const info = getTokenMetadata(metadata, master, 'jetton_masters')
+  return {
+    name: info?.name ?? undefined,
+    symbol: info?.symbol ?? undefined,
+    logoUrl: info?.extra?._image_small,
+    decimals: info?.extra?.decimals ?? info?.decimals,
+  }
+}
+
+function mergeJettonMetadata(preferred: JettonMetadata, fallback?: JettonMetadata): JettonMetadata {
+  return {
+    name: preferred.name ?? fallback?.name,
+    symbol: preferred.symbol ?? fallback?.symbol,
+    logoUrl: preferred.logoUrl ?? fallback?.logoUrl,
+    decimals: preferred.decimals ?? fallback?.decimals,
+  }
+}
+
+function needsJettonMetadata(info: JettonMetadata): boolean {
+  return info.decimals === undefined || !info.symbol
+}
 
 export type TonIndexerMessage = z.infer<typeof TonIndexerMessageSchema>
 export type TonIndexerTransaction = z.infer<typeof TonIndexerTransactionSchema>
@@ -77,6 +263,8 @@ interface TonIndexerClientDependencies {
   fetch?: (input: string | URL, init?: RequestInit) => Promise<Response>
   sleep?: (milliseconds: number) => Promise<void>
   now?: () => number
+  getCachedCatalogueJettonMetadata?: () => JettonMetadataMap
+  getCatalogueJettonMetadata?: () => Promise<JettonMetadataMap>
 }
 
 interface TransactionsQuery {
@@ -88,7 +276,8 @@ interface TransactionsQuery {
 
 interface NftItemsQuery {
   ownerAddress: string
-  collectionAddress: string
+  collectionAddress?: string
+  offset?: number
   limit: number
 }
 
@@ -103,6 +292,9 @@ export class TonIndexerClient {
   private readonly fetchFn: NonNullable<TonIndexerClientDependencies['fetch']>
   private readonly sleep: NonNullable<TonIndexerClientDependencies['sleep']>
   private readonly now: NonNullable<TonIndexerClientDependencies['now']>
+  private readonly getCachedCatalogueJettonMetadata?: TonIndexerClientDependencies['getCachedCatalogueJettonMetadata']
+  private readonly getCatalogueJettonMetadata?: TonIndexerClientDependencies['getCatalogueJettonMetadata']
+  private readonly jettonMastersCache = new Map<string, { info: JettonMetadata; expiresAt: number }>()
   private requestChain: Promise<void> = Promise.resolve()
   private lastRequestAt = 0
 
@@ -113,6 +305,8 @@ export class TonIndexerClient {
     this.fetchFn = dependencies.fetch ?? globalThis.fetch
     this.sleep = dependencies.sleep ?? ((milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)))
     this.now = dependencies.now ?? Date.now
+    this.getCachedCatalogueJettonMetadata = dependencies.getCachedCatalogueJettonMetadata
+    this.getCatalogueJettonMetadata = dependencies.getCatalogueJettonMetadata
   }
 
   isEnabled(): boolean {
@@ -127,7 +321,7 @@ export class TonIndexerClient {
     }
     if (query.beforeLt === '0') return []
 
-    const parameters: Record<string, string | number> = {
+    const parameters: Record<string, string | number | string[]> = {
       account: query.account,
       limit: query.limit,
       sort: query.sort ?? 'desc',
@@ -138,31 +332,332 @@ export class TonIndexerClient {
     return TransactionsResponseSchema.parse(response).transactions
   }
 
-  async getNftItems(query: NftItemsQuery): Promise<TonIndexerNftItem[]> {
-    assertLimit(query.limit)
-    if (!query.ownerAddress || !query.collectionAddress) throw new TypeError('Indexer NFT query is incomplete')
-    const response = await this.get('/nft/items', {
-      owner_address: query.ownerAddress,
-      collection_address: query.collectionAddress,
-      limit: query.limit,
+  async getJettonWallets(
+    ownerAddress: string,
+    offset: number,
+    limit: number,
+    masterAddress?: string,
+    onLogoAvailable?: (url: string) => void
+  ): Promise<{
+    jettons: Array<WalletJetton & { logoUrl?: string }>
+    nextOffset: number | null
+  }> {
+    assertLimit(limit)
+    const owner = Address.parse(ownerAddress)
+    const { jetton_wallets: wallets, metadata } = JettonWalletsResponseSchema.parse(
+      await this.get('/jetton/wallets', {
+        owner_address: owner.toRawString(),
+        exclude_zero_balance: 'true',
+        ...(masterAddress && { jetton_address: masterAddress }),
+        offset,
+        limit,
+      })
+    )
+
+    const held = wallets.filter(
+      ({ owner: indexedOwner, balance }) => balance !== '0' && Address.parse(indexedOwner).equals(owner)
+    )
+    const masters = held.map(({ jetton }) => Address.parse(jetton))
+    const info = await this.resolveJettonMetadata(masters, metadata, onLogoAvailable)
+    const jettons = held.map(({ balance }, index) => {
+      const master = masters[index].toRawString()
+      return { master, balance, ...info.get(master) }
     })
-    return NftItemsResponseSchema.parse(response).nft_items
+    return { jettons, nextOffset: wallets.length === limit ? offset + limit : null }
   }
 
-  private get(pathname: string, parameters: Record<string, string | number>): Promise<unknown> {
+  async getReceivedJettonActions(address: string, limit: number) {
+    assertLimit(limit)
+    const owner = Address.parse(address)
+    const { actions, metadata } = ActionsResponseSchema.parse(
+      await this.get('/actions', {
+        account: owner.toRawString(),
+        action_type: 'jetton_transfer',
+        include_transactions: 'true',
+        limit,
+      })
+    )
+    const received = actions.flatMap((raw) => {
+      const action = JettonTransferActionSchema.safeParse(raw).data
+      if (!action || (action.finality && action.finality !== 'finalized')) return []
+      const { details, transactions } = action
+      if (!action.success || !details.receiver_jetton_wallet || !Address.parse(details.receiver).equals(owner))
+        return []
+      const master = Address.parse(details.asset)
+      const wallet = Address.parse(details.receiver_jetton_wallet)
+      const notification = action.transactions_full?.find(
+        (tx) =>
+          tx.in_msg?.opcode === '0x7362d09c' &&
+          Address.parse(tx.account).equals(owner) &&
+          tx.in_msg.source &&
+          Address.parse(tx.in_msg.source).equals(wallet)
+      )
+      const receipt =
+        notification ??
+        action.transactions_full?.find(
+          (tx) => tx.in_msg?.opcode === '0x178d4519' && Address.parse(tx.account).equals(wallet)
+        )
+      return [
+        {
+          transactions: notification ? [notification.hash] : receipt ? [] : transactions,
+          receipt: receipt && { hash: receipt.hash, timestamp: receipt.now * 1000 },
+          wallet,
+          jetton: {
+            master: master.toRawString(),
+            sender: Address.parse(details.sender).toString({ bounceable: false }),
+            amount: details.amount,
+          },
+        },
+      ]
+    })
+    const info = await this.resolveJettonMetadata(
+      received.map(({ jetton }) => Address.parse(jetton.master)),
+      metadata
+    )
+    return received.map((receipt) => {
+      const { symbol, decimals } = info.get(receipt.jetton.master) ?? {}
+      return { ...receipt, jetton: { ...receipt.jetton, symbol, decimals } }
+    })
+  }
+
+  async getSentJettonSettlements(address: string, transactions: readonly WalletTransaction[]) {
+    const owner = Address.parse(address)
+    const unindexed = transactions.filter(
+      (tx) => tx.type === 'send' && tx.hash && tx.jetton && !tx.jetton.settlement && tx.status !== 'failed'
+    )
+    const settlements = new Map<string, 'confirmed' | 'failed'>()
+    // Keep the list of hashes small enough for the indexer's GET endpoint.
+    for (let offset = 0; offset < unindexed.length; offset += 25) {
+      const page = unindexed.slice(offset, offset + 25)
+      const byHash = new Map(page.map((tx) => [tx.hash!, tx]))
+      const { actions } = ActionsResponseSchema.parse(
+        await this.get('/actions', {
+          account: owner.toRawString(),
+          action_type: 'jetton_transfer',
+          tx_hash: [...byHash.keys()],
+          include_transactions: 'true',
+          limit: 100,
+        })
+      )
+      for (const raw of actions) {
+        const action = JettonTransferActionSchema.safeParse(raw).data
+        if (!action || (action.finality && action.finality !== 'finalized')) continue
+        const { details } = action
+        if (!Address.parse(details.sender).equals(owner)) continue
+        for (const entry of action.transactions_full ?? []) {
+          const hash = Buffer.from(entry.hash, /^[0-9a-f]{64}$/i.test(entry.hash) ? 'hex' : 'base64').toString('hex')
+          const tx = byHash.get(hash)
+          if (!tx?.jetton || !Address.parse(entry.account).equals(owner)) continue
+          if (
+            !Address.parse(details.receiver).equals(Address.parse(tx.address)) ||
+            !Address.parse(details.asset).equals(Address.parse(tx.jetton.master)) ||
+            details.amount !== tx.jetton.amount
+          )
+            continue
+          settlements.set(hash, action.success ? 'confirmed' : 'failed')
+        }
+      }
+    }
+    return settlements
+  }
+
+  async getReceivedNftActions(address: string, limit: number) {
+    assertLimit(limit)
+    const owner = Address.parse(address)
+    const { actions, metadata } = ActionsResponseSchema.parse(
+      await this.get('/actions', {
+        account: owner.toRawString(),
+        action_type: ['nft_transfer', 'nft_purchase'],
+        include_transactions: 'true',
+        limit,
+      })
+    )
+    return actions.flatMap((raw) => {
+      const action = NftTransferActionSchema.safeParse(raw).data
+      if (!action) return []
+      const { details, transactions_full: transactions } = action
+      if (!Address.parse(details.new_owner).equals(owner)) return []
+      const item = Address.parse(details.nft_item)
+      const notification = transactions.find(
+        (tx) =>
+          tx.in_msg?.opcode === '0x05138d91' &&
+          Address.parse(tx.account).equals(owner) &&
+          tx.in_msg.source &&
+          Address.parse(tx.in_msg.source).equals(item)
+      )
+      const transfer =
+        notification ??
+        transactions.find((tx) => tx.in_msg?.opcode === '0x5fcc3d14' && Address.parse(tx.account).equals(item))
+      if (!transfer) return []
+      const { name, collection } = getNftMetadata(metadata, item, details.nft_collection)
+      return [
+        {
+          hash: transfer.hash,
+          timestamp: transfer.now * 1000,
+          fee: notification?.total_fees,
+          nft: {
+            address: item.toRawString(),
+            sender: Address.parse(details.real_old_owner ?? details.old_owner).toString({ bounceable: false }),
+            name,
+            collection,
+          },
+        },
+      ]
+    })
+  }
+
+  async getNftItems(query: NftItemsQuery): Promise<{
+    nfts: Array<WalletNft & { thumbnailUrl?: string; previewUrl?: string }>
+    nextOffset: number | null
+  }> {
+    assertLimit(query.limit)
+    const owner = Address.parse(query.ownerAddress)
+    const offset = query.offset ?? 0
+    const { nft_items: items, metadata } = NftItemsResponseSchema.parse(
+      await this.get('/nft/items', {
+        owner_address: owner.toRawString(),
+        ...(query.collectionAddress && { collection_address: query.collectionAddress }),
+        offset,
+        limit: query.limit,
+      })
+    )
+    const nfts = items.flatMap((item) => {
+      if (item.init === false || !item.owner_address || !Address.parse(item.owner_address).equals(owner)) return []
+      const address = Address.parse(item.address)
+      return [
+        {
+          address: address.toRawString(),
+          ownerAddress: owner.toString({ bounceable: false }),
+          collectionAddress: item.collection_address
+            ? Address.parse(item.collection_address).toString({ bounceable: false })
+            : undefined,
+          index: item.index ?? undefined,
+          onSale: item.on_sale ?? undefined,
+          ...getNftMetadata(
+            metadata,
+            address,
+            item.collection_address,
+            item.content,
+            item.collection?.collection_content
+          ),
+        },
+      ]
+    })
+    return { nfts, nextOffset: items.length === query.limit ? offset + query.limit : null }
+  }
+
+  private async resolveJettonMetadata(
+    masters: Address[],
+    index: Record<string, unknown> | null | undefined,
+    onLogoAvailable?: (url: string) => void
+  ) {
+    const resolved = new Map(masters.map((master) => [master.toRawString(), getJettonMetadata(index, master)]))
+    for (const info of resolved.values()) if (info.logoUrl) onLogoAvailable?.(info.logoUrl)
+    const incomplete = [...resolved].filter(([, info]) => needsJettonMetadata(info))
+    if (!incomplete.length) return resolved
+
+    const endpoint = this.config().endpoint
+    const now = this.now()
+    const cachedCatalogue = this.getCachedCatalogueJettonMetadata?.()
+    const missing: string[] = []
+    for (const [master, info] of incomplete) {
+      const cached = this.jettonMastersCache.get(`${endpoint}/${master}`)
+      const freshCache = cached && cached.expiresAt > now ? cached.info : undefined
+      const combined = mergeJettonMetadata(mergeJettonMetadata(info, freshCache), cachedCatalogue?.get(master))
+      resolved.set(master, combined)
+      if (combined.logoUrl && combined.logoUrl !== info.logoUrl) onLogoAvailable?.(combined.logoUrl)
+      if (needsJettonMetadata(combined) && !freshCache) missing.push(master)
+    }
+    if (!missing.length) return resolved
+
+    const lookup = new AbortController()
+    const catalogue = this.getCatalogueJettonMetadata?.().catch(() => undefined) ?? Promise.resolve(undefined)
+    const indexed = this.fetchJettonMasters(missing, endpoint, lookup.signal)
+    const first = await Promise.race([
+      catalogue.then((data) => ({ data, source: 'catalogue' as const })),
+      indexed.then((data) => ({ data, source: 'indexer' as const })),
+    ])
+    const firstResolved = missing.map((master) =>
+      mergeJettonMetadata(resolved.get(master) ?? {}, first.data?.get(master))
+    )
+    for (const info of firstResolved) if (info.logoUrl) onLogoAvailable?.(info.logoUrl)
+    const complete = firstResolved.every((info) => !needsJettonMetadata(info))
+    if (complete && first.source === 'catalogue') lookup.abort()
+    const second = complete ? undefined : await (first.source === 'catalogue' ? indexed : catalogue)
+    const catalogueData = first.source === 'catalogue' ? first.data : second
+    const indexedData = first.source === 'indexer' ? first.data : second
+
+    for (const master of missing) {
+      const fallback = mergeJettonMetadata(catalogueData?.get(master) ?? {}, indexedData?.get(master))
+      const info = mergeJettonMetadata(resolved.get(master) ?? {}, fallback)
+      if (info.logoUrl) onLogoAvailable?.(info.logoUrl)
+      resolved.set(master, info)
+      const key = `${endpoint}/${master}`
+      this.jettonMastersCache.delete(key)
+      const ttl = needsJettonMetadata(info) ? 30_000 : 10 * 60_000
+      this.jettonMastersCache.set(key, { info: fallback, expiresAt: this.now() + ttl })
+    }
+
+    while (this.jettonMastersCache.size > JETTON_METADATA_CACHE_LIMIT) {
+      const oldest = this.jettonMastersCache.keys().next().value
+      if (oldest === undefined) break
+      this.jettonMastersCache.delete(oldest)
+    }
+    return resolved
+  }
+
+  private async fetchJettonMasters(missing: string[], endpoint: string, signal: AbortSignal) {
+    const metadata = new Map<string, JettonMetadata>()
+    for (let offset = 0; offset < missing.length; offset += JETTON_METADATA_BATCH_SIZE) {
+      const addresses = missing.slice(offset, offset + JETTON_METADATA_BATCH_SIZE)
+      if (signal.aborted || this.config().endpoint !== endpoint) break
+      let batch: z.infer<typeof JettonMastersResponseSchema> | undefined
+      try {
+        const response = await this.get('/jetton/masters', { address: addresses, limit: addresses.length }, signal)
+        batch = JettonMastersResponseSchema.safeParse(response).data
+      } catch {
+        // An unavailable metadata endpoint must not hide balances or receipts.
+      }
+      for (const row of batch?.jetton_masters ?? []) {
+        const master = JettonMasterSchema.safeParse(row).data
+        if (!master) continue
+        let address: Address
+        try {
+          address = Address.parse(master.address)
+        } catch {
+          continue
+        }
+        metadata.set(
+          address.toRawString(),
+          mergeJettonMetadata(getJettonMetadata(batch?.metadata, address), master.jetton_content ?? undefined)
+        )
+      }
+
+      if (!batch) break
+    }
+    return metadata
+  }
+
+  private get(
+    pathname: string,
+    parameters: Record<string, string | number | string[]>,
+    signal?: AbortSignal
+  ): Promise<unknown> {
     const current = this.config()
     if (!current.enabled) throw new TonIndexerDisabledError()
     const config = normalizeConfig(current)
     const interval = config.apiKey ? 0 : ANONYMOUS_REQUEST_INTERVAL_MS
-    return this.enqueue(interval, () => this.request(config, pathname, parameters, interval))
+    return this.enqueue(interval, () => this.request(config, pathname, parameters, interval, signal), signal)
   }
 
-  private enqueue<T>(interval: number, operation: () => Promise<T>): Promise<T> {
+  private enqueue<T>(interval: number, operation: () => Promise<T>, signal?: AbortSignal): Promise<T> {
     const result = this.requestChain
       .catch(() => undefined)
       .then(async () => {
+        signal?.throwIfAborted()
         const wait = Math.max(0, this.lastRequestAt + interval - this.now())
         if (wait > 0) await this.sleep(wait)
+        signal?.throwIfAborted()
         this.lastRequestAt = this.now()
         return operation()
       })
@@ -176,17 +671,20 @@ export class TonIndexerClient {
   private async request(
     config: NormalizedTonIndexerConfig,
     pathname: string,
-    parameters: Record<string, string | number>,
-    interval: number
+    parameters: Record<string, string | number | string[]>,
+    interval: number,
+    signal?: AbortSignal
   ): Promise<unknown> {
     const url = buildUrl(config.endpoint, pathname, parameters)
     const headers: Record<string, string> = { Accept: 'application/json' }
     if (config.apiKey) headers['X-Api-Key'] = config.apiKey
 
     for (let attempt = 0; attempt <= MAX_RATE_LIMIT_RETRIES; attempt += 1) {
+      signal?.throwIfAborted()
+      const timeout = AbortSignal.timeout(DEFAULT_TIMEOUT_MS)
       const response = await this.fetchFn(url, {
         headers,
-        signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+        signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
       })
       if (response.status !== 429) {
         if (!response.ok) throw new Error(`Indexer HTTP ${response.status}`)
@@ -224,10 +722,12 @@ function normalizeConfig(config: TonIndexerConfig): NormalizedTonIndexerConfig {
   return { enabled: config.enabled, endpoint, ...(apiKey ? { apiKey } : {}) }
 }
 
-function buildUrl(endpoint: URL, pathname: string, parameters: Record<string, string | number>): URL {
+function buildUrl(endpoint: URL, pathname: string, parameters: Record<string, string | number | string[]>): URL {
   const url = new URL(endpoint.toString())
   url.pathname = `${url.pathname.replace(/\/+$/, '')}/${pathname.replace(/^\/+/, '')}`
-  for (const [key, value] of Object.entries(parameters)) url.searchParams.set(key, String(value))
+  for (const [key, value] of Object.entries(parameters)) {
+    for (const entry of Array.isArray(value) ? value : [value]) url.searchParams.append(key, String(entry))
+  }
   return url
 }
 

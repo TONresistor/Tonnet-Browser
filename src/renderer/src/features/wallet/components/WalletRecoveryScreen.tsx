@@ -48,13 +48,7 @@ export function WalletRecoveryScreen(props: {
           </div>
           <div className="space-y-3 rounded-card border border-border-subtle bg-elevation-2 p-5">
             {props.onBack && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={props.onBack}
-                className="-ml-2 text-muted-foreground"
-              >
+              <Button type="button" variant="glass" size="sm" onClick={props.onBack}>
                 <ArrowLeft className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
                 Back to unlock
               </Button>

@@ -243,7 +243,7 @@ export const Http402ExperimentalPanel = memo(function Http402ExperimentalPanel({
                 />
               </SettingRow>
 
-              <GroupHeader title={t('wallet.spendingLimits')} description={t('wallet.spendingLimitsDesc')} />
+              <GroupHeader inset title={t('wallet.spendingLimits')} description={t('wallet.spendingLimitsDesc')} />
 
               <SettingRow label={t('wallet.perRequest')} description={t('wallet.perRequestDesc')}>
                 <TonStepperField
@@ -277,7 +277,7 @@ export const Http402ExperimentalPanel = memo(function Http402ExperimentalPanel({
 
               {draft.sitePolicies.length > 0 && (
                 <>
-                  <GroupHeader title={t('wallet.sitePolicies')} description={t('wallet.sitePoliciesDesc')} />
+                  <GroupHeader inset title={t('wallet.sitePolicies')} description={t('wallet.sitePoliciesDesc')} />
                   <div className="divide-y divide-border">
                     {draft.sitePolicies.map((policy: SitePolicy) => (
                       <div key={policy.domain} className="flex items-center gap-3 py-3">

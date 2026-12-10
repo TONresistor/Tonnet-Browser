@@ -9,23 +9,6 @@ import { useEffect, useRef } from 'react'
 
 type SidebarGateMode = 'unlock' | 'setup' | 'backup'
 
-const COPY: Record<SidebarGateMode, { title: string; description: string; action?: string }> = {
-  unlock: {
-    title: 'Wallet locked',
-    description: 'Enter your password to use the wallet here.',
-    action: 'Unlock',
-  },
-  setup: {
-    title: 'Protect wallet',
-    description: 'Set an app password to continue.',
-    action: 'Protect wallet',
-  },
-  backup: {
-    title: 'Backup required',
-    description: 'Open the full wallet to save and confirm your recovery phrase.',
-  },
-}
-
 export function WalletSidebarGate({
   mode,
   password,
@@ -52,7 +35,20 @@ export function WalletSidebarGate({
   onClose: () => void
 }) {
   const { t } = useTranslation('wallet')
-  const copy = COPY[mode]
+  const title = t(
+    mode === 'unlock'
+      ? 'sidebarGate.lockedTitle'
+      : mode === 'setup'
+        ? 'sidebarGate.setupTitle'
+        : 'sidebarGate.backupTitle'
+  )
+  const description = t(
+    mode === 'unlock'
+      ? 'sidebarGate.lockedDescription'
+      : mode === 'setup'
+        ? 'sidebarGate.setupDescription'
+        : 'sidebarGate.backupDescription'
+  )
   const ready = password.length >= 10 && (mode !== 'setup' || password === confirmation)
   const passwordInputRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
@@ -68,7 +64,7 @@ export function WalletSidebarGate({
           <AppIcon name="wallet" className="h-4 w-4 text-icon" />
           <span className="text-sm font-semibold text-heading">{t('page.title')}</span>
         </div>
-        <Button variant="ghost" size="icon" className="h-6 w-6 rounded-full" onClick={onClose}>
+        <Button variant="glass" size="icon" className="size-8" onClick={onClose} aria-label={t('common:buttons.close')}>
           <X className="h-3.5 w-3.5" aria-hidden="true" />
         </Button>
       </div>
@@ -76,8 +72,8 @@ export function WalletSidebarGate({
       <div className="flex flex-1 items-center justify-center p-4">
         <div className="w-full max-w-xs space-y-4 text-center">
           <div>
-            <h2 className="text-sm font-semibold text-heading">{copy.title}</h2>
-            <p className="mt-1 text-xs text-muted-foreground">{copy.description}</p>
+            <h2 className="text-sm font-semibold text-heading">{title}</h2>
+            <p className="mt-1 text-xs text-muted-foreground">{description}</p>
           </div>
           {mode !== 'backup' && (
             <form
@@ -103,7 +99,9 @@ export function WalletSidebarGate({
                 disabled={!ready || pending}
                 icon={<SecureLockIcon className="h-4 w-4" />}
               >
-                {pending ? 'Please wait…' : copy.action}
+                {t(
+                  pending ? 'sidebarGate.pending' : mode === 'setup' ? 'sidebarGate.setupTitle' : 'sidebarGate.unlock'
+                )}
               </ActionButton>
               {error && (
                 <p role="alert" className="text-xs text-destructive">
@@ -116,7 +114,7 @@ export function WalletSidebarGate({
                   onClick={onForgotPassword}
                   className="w-full text-center text-xs font-medium text-primary hover:text-primary/80"
                 >
-                  Forgot password?
+                  {t('sidebarGate.forgotPassword')}
                 </button>
               )}
             </form>
@@ -131,7 +129,7 @@ export function WalletSidebarGate({
           className="flex w-full items-center justify-center gap-1.5 text-xs font-medium text-primary transition-colors hover:text-primary/80"
         >
           <ExternalLink className="h-3 w-3" aria-hidden="true" />
-          {t('page.openFull', { defaultValue: 'Open full wallet' })}
+          {t('page.openFull')}
         </button>
       </div>
     </div>

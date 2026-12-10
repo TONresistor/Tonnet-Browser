@@ -8,9 +8,10 @@
 import { ElectronSafeStorageAdapter } from './adapters/electron-secure-storage'
 import { ProxyManager } from './proxy/manager'
 import { StorageManager } from './storage/daemon'
-import { fetchHistoryViaIndexer } from './wallet/indexer-client'
+import { enrichReceivedAssets, fetchHistoryViaIndexer } from './wallet/indexer-client'
 import { WalletManager } from './wallet/manager'
 import { WalletHistoryManager } from './wallet/history'
+import { getCachedCatalogueJettonMetadata, getCatalogueJettonMetadata } from './wallet/swap-catalog'
 import { PaymentInterceptor } from './wallet/payment-interceptor'
 import { PaymentPolicyStore } from './wallet/payment-policy'
 import { OverlayManager } from './windows/overlay-manager'
@@ -105,14 +106,17 @@ export function createServices(): ServiceRegistry {
   const historyManager = new HistoryManager()
   const bridgePermissionStore = new BridgePermissionStore()
   const walletHistoryManager = new WalletHistoryManager()
-  const tonIndexerClient = new TonIndexerClient(() => {
-    const settings = getSetting('wallet')
-    return {
-      enabled: settings.indexerEnabled,
-      endpoint: settings.indexerEndpoint,
-      apiKey: settings.indexerApiKey,
-    }
-  })
+  const tonIndexerClient = new TonIndexerClient(
+    () => {
+      const settings = getSetting('wallet')
+      return {
+        enabled: settings.indexerEnabled,
+        endpoint: settings.indexerEndpoint,
+        apiKey: settings.indexerApiKey,
+      }
+    },
+    { getCachedCatalogueJettonMetadata, getCatalogueJettonMetadata }
+  )
   const bridgeInterceptor = new BridgePermissionInterceptor(bridgePermissionStore, overlayManager)
   const tonBridgeRuntime = new TonBridgeRuntime()
   const tonBridgeProviders: TonBridgeProviders = {
@@ -126,7 +130,8 @@ export function createServices(): ServiceRegistry {
     tonBridgeProviders.wallet,
     walletHistoryManager,
     async (address, limit) =>
-      tonIndexerClient.isEnabled() ? fetchHistoryViaIndexer(tonIndexerClient, address, limit) : []
+      tonIndexerClient.isEnabled() ? fetchHistoryViaIndexer(tonIndexerClient, address, limit) : [],
+    (address, history, includeUnmatched) => enrichReceivedAssets(tonIndexerClient, address, history, includeUnmatched)
   )
   lifecycleRegistrations.add(
     onEmitter(walletManager, 'journal-opened', (operations: import('../wallet-engine').WalletOperation[]) => {

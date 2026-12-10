@@ -79,14 +79,17 @@ vi.mock('../browser', () => ({
   },
 }))
 
+const preferencesState = vi.hoisted(() => ({ saved: { homepage: 'ton://start' }, draft: { homepage: 'ton://start' } }))
 vi.mock('@/features/settings/preferences-store', () => ({
   usePreferencesStore: {
-    getState: () => ({ saved: { homepage: 'ton://start' } }),
+    getState: () => preferencesState,
   },
 }))
 
 beforeEach(() => {
   uuidCounter = 0
+  preferencesState.saved.homepage = 'ton://start'
+  preferencesState.draft.homepage = 'ton://start'
   vi.clearAllMocks()
   mockElectron.navigate.mockReset().mockResolvedValue({ success: true })
   // Reset store state
@@ -121,6 +124,21 @@ describe('getInternalPageTitle', () => {
 })
 
 describe('tabs store', () => {
+  it.each(['ton://start', 'ton://storage', 'http://example.ton/home'])(
+    'opens the saved homepage %s in the active tab',
+    async (homepage) => {
+      await useTabsStore.getState().addTab('ton://settings')
+      const { activeTabId } = useTabsStore.getState()
+      preferencesState.saved.homepage = homepage
+      preferencesState.draft.homepage = 'http://unsaved.ton/'
+
+      await useTabsStore.getState().goHome()
+
+      expect(mockElectron.navigate).toHaveBeenCalledWith(homepage, activeTabId)
+      expect(useTabsStore.getState().tabs).toMatchObject([{ id: activeTabId, url: homepage }])
+    }
+  )
+
   it('clears loading on internal navigation and restores it if navigation fails', async () => {
     await useTabsStore.getState().addTab('http://loading.ton')
     const id = useTabsStore.getState().activeTabId!

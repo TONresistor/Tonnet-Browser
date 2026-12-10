@@ -62,7 +62,9 @@ export const ChatTimelineMessageSchema = TimelineBaseSchema.extend({
   identity: ChatIdentityInfoSchema,
 })
 
-const roleTimelineItem = <TKind extends 'admin-grant' | 'admin-revoke' | 'moderator-grant' | 'moderator-revoke'>(
+const roleTimelineItem = <
+  TKind extends 'admin-grant' | 'admin-revoke' | 'moderator-grant' | 'moderator-revoke' | 'ban' | 'unban',
+>(
   kind: TKind
 ) => TimelineBaseSchema.extend({ kind: z.literal(kind), subjectKey: IdentityKeySchema })
 const pinTimelineItem = <TKind extends 'pin' | 'unpin'>(kind: TKind) =>
@@ -73,6 +75,8 @@ export const ChatTimelineSystemSchema = z.discriminatedUnion('kind', [
   roleTimelineItem('admin-revoke'),
   roleTimelineItem('moderator-grant'),
   roleTimelineItem('moderator-revoke'),
+  roleTimelineItem('ban'),
+  roleTimelineItem('unban'),
   pinTimelineItem('pin'),
   pinTimelineItem('unpin'),
   TimelineBaseSchema.extend({
@@ -112,6 +116,8 @@ export const ChatPendingOperationSchema = z.object({
     'admin-revoke',
     'moderator-grant',
     'moderator-revoke',
+    'ban',
+    'unban',
   ]),
   summary: z.string().max(4096),
   text: z.string().max(2048).optional(),
@@ -142,6 +148,7 @@ export const ChatRoomStateSchema = z.object({
   writePolicy: z.enum(['everyone', 'admins']),
   admins: z.array(IdentityKeySchema).max(64),
   moderators: z.array(IdentityKeySchema).max(256),
+  banned: z.array(IdentityKeySchema).max(256),
   pinnedMessages: z.array(z.string().regex(/^[1-9]\d*$/)).max(100),
   revisionSeqno: z.number().int().nonnegative(),
   latestSeqno: z.number().int().nonnegative(),
@@ -221,7 +228,7 @@ export const chatSendContract = defineRequest({
 export const chatDmSendContract = defineRequest({
   ...mainBase,
   channel: CHAT_CHANNELS.dmSend,
-  input: z.tuple([IdentityKeySchema, IdentityKeySchema, z.string().max(16_384)]),
+  input: z.tuple([IdentityKeySchema, z.string().max(16_384)]),
   output: sendResult.extend({ id: z.string().optional(), ts: z.number().finite().optional() }),
   errors: ['CHAT_DISCONNECTED', 'INVALID_RECIPIENT', 'SEND_FAILED', ...ChatPublicErrorCodes],
   redaction: 'secret',
@@ -342,7 +349,6 @@ export const chatTimelineBeforeContract = defineRequest({
   errors: ['CHAT_DISCONNECTED', 'HISTORY_FAILED', ...ChatPublicErrorCodes],
 })
 export const ChatDmMessageSchema = z.object({
-  room: z.string().optional(),
   id: z.string().min(1),
   peerKey: IdentityKeySchema,
   text: z.string().max(4_000),

@@ -269,26 +269,25 @@ function ChatPage(): React.JSX.Element {
   const sendDm = useCallback(async () => {
     const text = dmInput.trim()
     const convo = conversations[activeDm]
-    const targetRoom = roomRef.current
-    if (!text || !convo || status !== 'connected') return
+    if (!text || !convo) return
     setDmInput('')
     setDmError(null)
     try {
-      const res = await messengerClient.sendDirectMessage(targetRoom, convo.peerKey, text)
+      const res = await messengerClient.sendDirectMessage(convo.peerKey, text)
       if (res.identity) setIdentity(res.identity)
       if (!res.sent) {
-        if (roomRef.current !== targetRoom || activeDmRef.current !== activeDm) return
+        if (activeDmRef.current !== activeDm) return
         setDmInput(text)
         setDmError('Message was not sent.')
         return
       }
-      appendSelf(activeDm, { id: res.id ?? '', text, ts: res.ts ?? Date.now(), self: true, room: targetRoom })
+      appendSelf(activeDm, { id: res.id ?? '', text, ts: res.ts ?? Date.now(), self: true })
     } catch (e) {
-      if (roomRef.current !== targetRoom || activeDmRef.current !== activeDm) return
+      if (activeDmRef.current !== activeDm) return
       setDmInput(text)
       setDmError(e instanceof Error ? e.message : String(e))
     }
-  }, [dmInput, conversations, activeDm, appendSelf, status])
+  }, [dmInput, conversations, activeDm, appendSelf])
 
   const dmList = useMemo(() => {
     const last = (c: { messages: { ts: number }[] }): number => c.messages[c.messages.length - 1]?.ts ?? 0
@@ -499,7 +498,7 @@ function ChatPage(): React.JSX.Element {
       {activeDm && conversations[activeDm] ? (
         <DmView
           conversation={conversations[activeDm]}
-          connected={status === 'connected'}
+          connected={Boolean(identity?.identityKey)}
           error={dmError}
           input={dmInput}
           onInput={setDmInput}

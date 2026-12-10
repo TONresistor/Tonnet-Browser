@@ -57,7 +57,7 @@ export const StorageSection = memo(function StorageSection({
         </SettingRow>
       </div>
 
-      <div className="mt-6 settings-group px-4">
+      <div className="mt-4 settings-group px-4">
         <SettingRow label={t('storage.downloadFolder')} description={t('storage.downloadFolderDesc')}>
           <button
             onClick={onSelectFolder}

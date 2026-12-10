@@ -1,5 +1,5 @@
 {
-  "go_version": "1.26.10",
+  "go_version": "1.26.11",
   "binaries": [
     {
       "name": "tonutils-proxy",
@@ -21,8 +21,8 @@
     {
       "name": "tonnet-messenger",
       "repo": "TONresistor/tonnet-messenger",
-      "version": "v0.4.2",
-      "commit": "bfbfb8cd05c883b772634b1a939eddf50db10a71",
+      "version": "v0.5.0",
+      "commit": "2b115dce6c5e7d4a2af4b7bb466f83a10748317d",
       "entry_point": "./cmd/tonnet-messenger",
       "ldflags": "-s -w -X 'github.com/TONresistor/tonnet-messenger/internal/clientcli.Version=${VERSION}'"
     },

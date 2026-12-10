@@ -1,5 +1,10 @@
 {
   "title": "Настройки",
+  "search": {
+    "placeholder": "Поиск по настройкам",
+    "results": "Результаты поиска",
+    "noResults": "Подходящие настройки не найдены."
+  },
   "sections": {
     "general": "Общие",
     "network": "Сеть",
@@ -10,6 +15,7 @@
     "shortcuts": "Горячие клавиши",
     "bookmarks": "Закладки",
     "advanced": "Дополнительно",
+    "experimental": "Эксперименты",
     "wallet": "Кошелёк",
     "bridge": "Шлюз",
     "about": "О программе"
@@ -88,6 +94,9 @@
     "enableAnonymousMode": "Включить анонимный режим",
     "homepage": "Домашняя страница",
     "homepageDesc": "Страница для отображения при открытии новой вкладки",
+    "customHomepage": "Свой URL",
+    "homepageAddress": "Адрес",
+    "homepageAddressInvalid": "Введите действительный URL или адрес .ton.",
     "startPage": "Стартовая страница",
     "tonStorage": "TON Хранилище",
     "restoreTabs": "Восстановить вкладки",

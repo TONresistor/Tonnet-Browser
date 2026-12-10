@@ -16,14 +16,14 @@ import { useWalletStore } from '@/features/wallet/store'
 import { formatTonAmount } from '@/lib/ton-utils'
 import { cn } from '@/lib/utils'
 import { SendForm } from '@/features/wallet/components/SendForm'
+import { SwapForm, SwapIcon, SwapSettingsButton } from './SwapForm'
 import { WalletReceiveTransition } from '@/features/wallet/components/ReceivePanel'
-import { TransactionList } from '@/features/wallet/components/TransactionList'
+import { WalletNftDetail, WalletOverviewTabs, useWalletNftDetail } from '@/features/wallet/components/TransactionList'
 import { TransactionDetailView } from '@/features/wallet/components/TransactionDetailView'
 import { useWalletContentView } from '@/features/wallet/components/wallet-view-state'
 import { ActionButton } from '@/components/ui/ios/ActionButton'
 import { ActionTile } from '@/components/ui/ios/ActionTile'
 import { BalanceCard } from '@/components/ui/ios/BalanceHero'
-import { InsetGroup } from '@/components/ui/ios/InsetGroup'
 import { UI_COPY_FEEDBACK_MS } from '@shared/constants'
 import { useTranslation } from 'react-i18next'
 import { WalletPasswordFields } from './WalletPasswordFields'
@@ -55,6 +55,7 @@ export function WalletPage() {
     systemStorageBlocked,
     weakEncryption,
     isLocked,
+    sessionRevision,
     needsPasswordSetup,
     passwordProtected,
     backupVerified,
@@ -85,6 +86,7 @@ export function WalletPage() {
       systemStorageBlocked: s.systemStorageBlocked,
       weakEncryption: s.weakEncryption,
       isLocked: s.isLocked,
+      sessionRevision: s.sessionRevision,
       needsPasswordSetup: s.needsPasswordSetup,
       passwordProtected: s.passwordProtected,
       backupVerified: s.backupVerified,
@@ -123,10 +125,17 @@ export function WalletPage() {
   const [manualRecovery, setManualRecovery] = useState(false)
   const mnemonicTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingBackupPasswordRef = useRef<string | undefined>(undefined)
-  const { view, selectedTransaction, showOverview, showSend, toggleReceive, showTransaction } = useWalletContentView(
-    transactions,
-    isCreated && !isLocked && !needsPasswordSetup && backupVerified
-  )
+  const { selectedNft, openNft, closeNft } = useWalletNftDetail(`${address}:${sessionRevision}`)
+  const {
+    view,
+    selectedTransaction,
+    showOverview,
+    showSend,
+    showSwap,
+    showSwapSettings,
+    toggleReceive,
+    showTransaction,
+  } = useWalletContentView(transactions, isCreated && !isLocked && !needsPasswordSetup && backupVerified)
   useEffect(() => {
     if (newMnemonic) {
       mnemonicTimerRef.current = setTimeout(() => {
@@ -213,7 +222,9 @@ export function WalletPage() {
     init()
     loadHistory()
   }, [init, loadHistory])
+  const [assetRefresh, setAssetRefresh] = useState(0)
   const handleRefresh = () => {
+    setAssetRefresh((value) => value + 1)
     refreshBalance()
     loadHistory()
   }
@@ -455,21 +466,35 @@ export function WalletPage() {
     )
   }
 
-  if (view.kind === 'send' || (view.kind === 'transaction' && selectedTransaction)) {
+  if (view.kind === 'send' || view.kind === 'swap' || (view.kind === 'transaction' && selectedTransaction)) {
+    const swapSettingsOpen = view.kind === 'swap' && Boolean(view.settingsOpen)
     return (
       <div className="h-full bg-background-secondary overflow-auto" style={{ fontFamily: 'Inter, sans-serif' }}>
         <div className="p-5 max-w-md mx-auto">
-          <div className="mb-4">
-            <button
+          <div className="mb-4 flex items-center justify-between">
+            <Button
               type="button"
-              onClick={showOverview}
-              className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
+              variant="glass"
+              size="sm"
+              className="gap-1.5"
+              onClick={swapSettingsOpen ? () => showSwapSettings(false) : showOverview}
             >
-              <ArrowLeft className="h-4 w-4" />
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               {t('send.back')}
-            </button>
+            </Button>
+            {view.kind === 'swap' && (
+              <SwapSettingsButton open={swapSettingsOpen} onClick={() => showSwapSettings(!swapSettingsOpen)} />
+            )}
           </div>
           {view.kind === 'send' && <SendForm onSend={send} isSending={isSending} error={error} balance={balance} />}
+          {view.kind === 'swap' && (
+            <SwapForm
+              key={`${address}:${sessionRevision}`}
+              balance={balance}
+              settingsOpen={swapSettingsOpen}
+              onCloseSettings={() => showSwapSettings(false)}
+            />
+          )}
           {view.kind === 'transaction' && selectedTransaction && (
             <TransactionDetailView transaction={selectedTransaction} selfAddress={address} onBack={showOverview} />
           )}
@@ -479,103 +504,115 @@ export function WalletPage() {
   }
 
   return (
-    <div className="h-full bg-background-secondary overflow-auto" style={{ fontFamily: 'Inter, sans-serif' }}>
-      <div className={cn('mx-auto max-w-4xl px-5 pb-5', isCreated ? 'pt-3' : 'pt-5')}>
-        {/* Header */}
-        <div className={cn('flex items-center justify-center gap-2', isCreated ? 'mb-3' : 'mb-5')}>
-          <AppIcon name="wallet" className="h-5 w-5 text-icon" />
-          <h1 className="text-xl font-semibold text-heading">{t('page.title')}</h1>
-          {isCreated && (
-            <div className="ml-1 flex items-center gap-1">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="h-6 w-6"
-                onClick={handleRefresh}
-                title={t('page.refresh')}
-                aria-label={t('page.refresh')}
-              >
-                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-              </Button>
-              {passwordProtected && (
+    <div className="relative h-full">
+      <div
+        inert={Boolean(selectedNft)}
+        className="h-full bg-background-secondary overflow-auto"
+        style={{ fontFamily: 'Inter, sans-serif' }}
+      >
+        <div className={cn('mx-auto max-w-4xl px-5 pb-5', isCreated ? 'pt-3' : 'pt-5')}>
+          {/* Header */}
+          <div className={cn('flex items-center justify-center gap-2', isCreated ? 'mb-3' : 'mb-5')}>
+            <AppIcon name="wallet" className="h-5 w-5 text-icon" />
+            <h1 className="text-xl font-semibold text-heading">{t('page.title')}</h1>
+            {isCreated && (
+              <div className="ml-1 flex items-center gap-1">
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon"
                   className="h-6 w-6"
-                  onClick={() => void lock()}
-                  title="Lock wallet"
-                  aria-label="Lock wallet"
+                  onClick={handleRefresh}
+                  title={t('page.refresh')}
+                  aria-label={t('page.refresh')}
                 >
-                  <SecureLockIcon className="h-3.5 w-3.5" />
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                 </Button>
+                {passwordProtected && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-6 w-6"
+                    onClick={() => void lock()}
+                    title="Lock wallet"
+                    aria-label="Lock wallet"
+                  >
+                    <SecureLockIcon className="h-3.5 w-3.5" />
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {!isCreated ? (
+            /* Empty state */
+            <div className="flex flex-col items-center justify-center gap-4 py-10 text-center">
+              <Lottie animationData={explorerAnimation} className="mb-1 h-24 w-24" loop autoplay />
+              <div>
+                <h2 className="text-base font-semibold text-heading">{t('page.noWalletTitle')}</h2>
+                <p className="mt-1 max-w-xs text-sm text-muted-foreground">{t('page.noWalletDesc')}</p>
+              </div>
+              {error && <p className="text-sm text-destructive">{error}</p>}
+              <div className="w-full max-w-xs">
+                <WalletPasswordFields
+                  password={walletPassword}
+                  confirmation={walletPasswordConfirm}
+                  onPasswordChange={setWalletPassword}
+                  onConfirmationChange={setWalletPasswordConfirm}
+                  disabled={isLoading}
+                />
+              </div>
+              {securityError && <p className="text-xs text-destructive">{securityError}</p>}
+              <ActionButton
+                variant="filled"
+                onClick={handleCreate}
+                disabled={isLoading}
+                className="w-full max-w-xs"
+                icon={
+                  isLoading ? (
+                    <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                  )
+                }
+              >
+                {t('page.createWallet')}
+              </ActionButton>
+            </div>
+          ) : (
+            <div className="max-w-lg mx-auto">
+              {/* Weak encryption banner */}
+              {weakEncryption && (
+                <div className="flex items-center gap-2 px-3 py-2 mb-4 bg-muted rounded-lg border border-border">
+                  <AlertTriangle className="h-3.5 w-3.5 text-warning shrink-0" aria-hidden="true" />
+                  <p className="text-xs text-muted-foreground">{t('recovery.weakEncryption')}</p>
+                </div>
               )}
+
+              <AccountPanel
+                balance={balance}
+                address={address}
+                receiving={view.kind === 'receive'}
+                onSend={showSend}
+                onSwap={showSwap}
+                onReceive={toggleReceive}
+                t={t}
+              />
+
+              <WalletReserveKeys key={address} passwordProtected={passwordProtected} transactions={transactions} />
+              <WalletOverviewTabs
+                key={`${address}:${sessionRevision}`}
+                transactions={transactions}
+                onSelect={showTransaction}
+                onSelectNft={openNft}
+                assetRefresh={assetRefresh}
+              />
             </div>
           )}
         </div>
-
-        {!isCreated ? (
-          /* Empty state */
-          <div className="flex flex-col items-center justify-center gap-4 py-10 text-center">
-            <Lottie animationData={explorerAnimation} className="mb-1 h-24 w-24" loop autoplay />
-            <div>
-              <h2 className="text-base font-semibold text-heading">{t('page.noWalletTitle')}</h2>
-              <p className="mt-1 max-w-xs text-sm text-muted-foreground">{t('page.noWalletDesc')}</p>
-            </div>
-            {error && <p className="text-sm text-destructive">{error}</p>}
-            <div className="w-full max-w-xs">
-              <WalletPasswordFields
-                password={walletPassword}
-                confirmation={walletPasswordConfirm}
-                onPasswordChange={setWalletPassword}
-                onConfirmationChange={setWalletPasswordConfirm}
-                disabled={isLoading}
-              />
-            </div>
-            {securityError && <p className="text-xs text-destructive">{securityError}</p>}
-            <ActionButton
-              variant="filled"
-              onClick={handleCreate}
-              disabled={isLoading}
-              className="w-full max-w-xs"
-              icon={
-                isLoading ? (
-                  <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Plus className="h-4 w-4" aria-hidden="true" />
-                )
-              }
-            >
-              {t('page.createWallet')}
-            </ActionButton>
-          </div>
-        ) : (
-          <div className="max-w-lg mx-auto">
-            {/* Weak encryption banner */}
-            {weakEncryption && (
-              <div className="flex items-center gap-2 px-3 py-2 mb-4 bg-muted rounded-lg border border-border">
-                <AlertTriangle className="h-3.5 w-3.5 text-warning shrink-0" aria-hidden="true" />
-                <p className="text-xs text-muted-foreground">{t('recovery.weakEncryption')}</p>
-              </div>
-            )}
-
-            <AccountPanel
-              balance={balance}
-              address={address}
-              receiving={view.kind === 'receive'}
-              onSend={showSend}
-              onReceive={toggleReceive}
-              t={t}
-            />
-
-            <WalletReserveKeys key={address} passwordProtected={passwordProtected} transactions={transactions} />
-            <InsetGroup title={t('overview.recent')} bodyClassName="py-1">
-              <TransactionList transactions={transactions} onSelect={showTransaction} />
-            </InsetGroup>
-          </div>
-        )}
       </div>
+      {selectedNft && <WalletNftDetail nft={selectedNft} onBack={closeNft} />}
     </div>
   )
 }
@@ -589,16 +626,17 @@ interface AccountPanelProps {
   address: string
   receiving: boolean
   onSend: () => void
+  onSwap: () => void
   onReceive: () => void
   t: ReturnType<typeof useTranslation>['t']
 }
 
-function AccountPanel({ balance, address, receiving, onSend, onReceive, t }: AccountPanelProps) {
+function AccountPanel({ balance, address, receiving, onSend, onSwap, onReceive, t }: AccountPanelProps) {
   const actionClassName = 'w-auto min-w-20 gap-1 rounded-xl px-3 py-2'
   const receiveAction = useRef<HTMLButtonElement>(null)
 
   return (
-    <div className="mb-4 space-y-3">
+    <div className="mb-2 space-y-3">
       <WalletReceiveTransition
         address={address}
         receiving={receiving}
@@ -617,7 +655,7 @@ function AccountPanel({ balance, address, receiving, onSend, onReceive, t }: Acc
         }
       />
 
-      <div className="mx-auto grid w-fit grid-cols-2 gap-2">
+      <div className="mx-auto grid w-fit grid-cols-3 gap-2">
         <ActionTile
           className={actionClassName}
           icon={<ArrowUp className="size-5" strokeWidth={2.5} />}
@@ -631,6 +669,12 @@ function AccountPanel({ balance, address, receiving, onSend, onReceive, t }: Acc
           label={t('tabs.receive')}
           aria-expanded={receiving}
           onClick={onReceive}
+        />
+        <ActionTile
+          className={actionClassName}
+          icon={<SwapIcon className="size-5" />}
+          label={t('tabs.swap')}
+          onClick={onSwap}
         />
       </div>
     </div>
