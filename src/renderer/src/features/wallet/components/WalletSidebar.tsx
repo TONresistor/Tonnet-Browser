@@ -39,7 +39,6 @@ import { TON_WALLET_PAGE, UI_COPY_FEEDBACK_MS } from '@shared/constants'
 import { copySensitiveText } from '@/features/wallet/sensitive-clipboard'
 import { WalletSidebarGate } from './WalletSidebarGate'
 import { WalletForgotPasswordScreen } from './WalletForgotPasswordScreen'
-import { errorMessage } from '@shared/errors'
 import { openWalletRecoverySettings } from '@/features/settings/public'
 import { WalletSystemStorageGate } from './WalletSystemStorageGate'
 import { WalletReserveKeys } from './WalletReserveKeys'
@@ -179,12 +178,12 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
       else await unlock(walletPassword)
       setWalletPassword('')
       setWalletPasswordConfirm('')
-    } catch (error) {
-      setSecurityError(errorMessage(error))
+    } catch {
+      setSecurityError(t(needsPasswordSetup ? 'sidebarGate.setupFailed' : 'sidebarGate.unlockFailed'))
     } finally {
       setSecurityPending(false)
     }
-  }, [needsPasswordSetup, setupPassword, unlock, walletPassword])
+  }, [needsPasswordSetup, setupPassword, t, unlock, walletPassword])
 
   const handleRecoverWallet = useCallback(() => {
     openWalletRecoverySettings()
@@ -290,8 +289,8 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
             size="icon"
             className="size-8"
             onClick={onClose}
-            title={t('page.close', { defaultValue: 'Close' })}
-            aria-label={t('page.close', { defaultValue: 'Close' })}
+            title={t('common:buttons.close')}
+            aria-label={t('common:buttons.close')}
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
@@ -423,8 +422,8 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
               size="icon"
               className={showingSwap ? swapNavigationClass : 'h-7 w-7 rounded-full text-icon hover:text-icon'}
               onClick={onClose}
-              title={t('page.close', { defaultValue: 'Close' })}
-              aria-label={t('page.close', { defaultValue: 'Close' })}
+              title={t('common:buttons.close')}
+              aria-label={t('common:buttons.close')}
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </Button>
@@ -458,7 +457,7 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
                 transition-colors font-medium"
               >
                 <ExternalLink className="h-3 w-3" />
-                {t('page.openFull', { defaultValue: 'Open full wallet' })}
+                {t('page.openFull')}
               </button>
             </div>
           </>

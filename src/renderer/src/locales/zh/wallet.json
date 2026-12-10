@@ -1,18 +1,142 @@
 {
+  "detail": {
+    "from": "发送方",
+    "to": "接收方",
+    "site": "网站",
+    "comment": "备注",
+    "privacy": "隐私",
+    "fee": "网络手续费",
+    "date": "日期",
+    "status": "状态",
+    "hash": "哈希",
+    "copyHash": "复制哈希",
+    "copyAddress": "复制地址",
+    "decryptComment": "解密备注",
+    "unlockToDecrypt": "解锁后查看",
+    "decrypting": "正在解密…",
+    "decryptFailed": "无法解密此备注"
+  },
+  "nfts": {
+    "collection": "合集",
+    "address": "NFT 地址",
+    "collectionAddress": "合集地址",
+    "owner": "所有者",
+    "index": "索引",
+    "saleStatus": "出售状态",
+    "onSale": "已挂牌出售",
+    "notOnSale": "未挂牌",
+    "attributes": "属性",
+    "copyAddress": "复制地址",
+    "copyOwnerAddress": "复制所有者地址",
+    "copyCollectionAddress": "复制合集地址",
+    "loading": "正在加载 NFT…",
+    "disabled": "请启用 HTTP 索引器以查找 NFT。",
+    "error": "无法加载 NFT，请刷新后重试。",
+    "empty": "未找到 NFT",
+    "more": "加载更多",
+    "received": "已收到 NFT"
+  },
+  "jettons": {
+    "loading": "正在加载 Jetton…",
+    "disabled": "请启用 HTTP 索引器以查找 Jetton。",
+    "error": "无法加载 Jetton，请刷新后重试。",
+    "empty": "未找到 Jetton",
+    "more": "加载更多",
+    "baseUnits": "{{balance}} 个最小单位"
+  },
   "page": {
     "title": "钱包",
     "refresh": "刷新",
     "noWalletTitle": "无钱包",
     "noWalletDesc": "创建新钱包或导入现有钱包以开始使用。",
-    "createWallet": "创建钱包"
+    "createWallet": "创建钱包",
+    "openFull": "打开完整钱包"
   },
   "tabs": {
+    "swap": "兑换",
     "nfts": "NFTs",
     "transactions": "交易",
     "jettons": "代币",
     "send": "发送",
     "receive": "接收",
     "history": "历史"
+  },
+  "sidebarGate": {
+    "lockedTitle": "钱包已锁定",
+    "lockedDescription": "输入密码即可在此使用钱包。",
+    "unlock": "解锁",
+    "setupTitle": "保护钱包",
+    "setupDescription": "设置应用密码后继续。",
+    "backupTitle": "需要备份",
+    "backupDescription": "打开完整钱包以保存并确认助记词。",
+    "pending": "请稍候…",
+    "forgotPassword": "忘记密码？",
+    "unlockFailed": "无法解锁钱包。请检查密码后重试。",
+    "setupFailed": "无法设置钱包密码。"
+  },
+  "passwordFields": {
+    "password": "钱包密码",
+    "confirmation": "确认钱包密码",
+    "showPassword": "显示密码",
+    "hidePassword": "隐藏密码",
+    "showConfirmation": "显示确认密码",
+    "hideConfirmation": "隐藏确认密码"
+  },
+  "systemStorage": {
+    "title": "钱包访问受阻",
+    "description": "Tonnet 无法访问系统安全存储。你的钱包仍在此设备上。",
+    "retryDescription": "请重试以重新打开 Tonnet 并允许访问，随后输入钱包密码。",
+    "retry": "重试",
+    "retrying": "正在重新打开…",
+    "notNow": "暂不",
+    "retryFailed": "无法重新打开 Tonnet。"
+  },
+  "forgotPassword": {
+    "title": "忘记钱包密码？",
+    "description": "密码无法重置。你可以用 24 个助记词恢复钱包，也可以从此设备移除钱包并创建新钱包。",
+    "recover": "使用 24 个助记词恢复",
+    "removeDevice": "从此设备移除",
+    "removeTitle": "从此设备移除此钱包？",
+    "removeWarning": "如果没有密码或助记词，你可能永久失去资金访问权限。系统会保留一份本地加密恢复副本。",
+    "confirmRemoval": "输入 {{keyword}} 以确认",
+    "removing": "正在移除…",
+    "removeWallet": "移除钱包",
+    "backToUnlock": "返回解锁",
+    "removalFailed": "无法从此设备移除钱包。"
+  },
+  "swap": {
+    "poweredBy": "由 {{provider}} 提供支持",
+    "settings": "兑换设置",
+    "maxSlippage": "最大滑点",
+    "customSlippage": "自定义百分比",
+    "applyOptions": "应用",
+    "slippageRange": "请输入 {{min}} 至 {{max}} 之间的滑点。",
+    "searchAssets": "搜索名称、符号或地址",
+    "loadingAssets": "正在加载代币…",
+    "noAssets": "未找到代币",
+    "balance": "余额：{{amount}} {{symbol}}",
+    "balanceUnavailable": "无法读取余额",
+    "max": "最大",
+    "pay": "你支付",
+    "payAsset": "你发送",
+    "receive": "你收到",
+    "selectAsset": "选择代币",
+    "receiveAsset": "接收资产",
+    "reverse": "反转兑换方向",
+    "route": "路线",
+    "routeAuto": "自动",
+    "minimum": "最少收到",
+    "gas": "Gas 预算",
+    "lowGram": "GRAM 余额不足以支付兑换金额和 Gas",
+    "quote": "获取报价",
+    "quoting": "正在获取报价…",
+    "review": "核对兑换",
+    "sending": "正在准备兑换…",
+    "sent": "兑换请求已发送",
+    "amountSent": "已发送金额",
+    "minimumExpected": "预计最少收到",
+    "unconfirmed": "钱包尚未确认发送。请先查看交易记录，再重试。",
+    "new": "新兑换"
   },
   "send": {
     "recipientLabel": "收款地址",
@@ -41,7 +165,11 @@
     "encryptedLabel": "已加密",
     "encryptedAria": "加密备注",
     "encryptedNote": "只有发送者和接收者可以阅读",
-    "privacy": "隐私"
+    "privacy": "隐私",
+    "asset": "资产",
+    "jettonFee": "网络手续费以 GRAM 支付",
+    "invalidDomain": "域名格式无效",
+    "transferExpired": "转账在执行前已过期"
   },
   "receive": {
     "addressLabel": "您的钱包地址",
@@ -51,6 +179,20 @@
     "copyAria": "复制钱包地址到剪贴板"
   },
   "history": {
+    "operation": {
+      "ready": "可发送",
+      "submitting": "正在提交",
+      "submitted": "已提交，等待 TON 确认",
+      "unknown": "提交结果未知",
+      "handed-off": "已交给网站，等待 TON 确认",
+      "included": "已录入 TON",
+      "expired": "已过期，未执行",
+      "seqno-consumed": "序列号已使用，支付结果未核实",
+      "legacy-pending": "正在核实上一笔操作",
+      "included-failed": "已录入，操作执行失败",
+      "included-partial": "已录入，部分操作被跳过",
+      "included-unknown": "已录入，操作结果未核实"
+    },
     "empty": "暂无交易",
     "clear": "清除历史",
     "types": {
@@ -63,7 +205,9 @@
       "confirmed": "已确认",
       "failed": "失败"
     },
-    "x402Payment": "HTTP 402 支付"
+    "x402Payment": "HTTP 402 支付",
+    "retrySameMessage": "重新发送同一条已签名消息",
+    "retryFailed": "无法重试此操作"
   },
   "dropdown": {
     "title": "钱包",

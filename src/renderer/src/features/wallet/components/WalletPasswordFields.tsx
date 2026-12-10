@@ -1,6 +1,7 @@
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Eye, EyeOff } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { useState, type Ref } from 'react'
 
 interface WalletPasswordFieldsProps {
@@ -24,6 +25,7 @@ export function WalletPasswordFields({
   passwordInputRef,
   labels,
 }: WalletPasswordFieldsProps) {
+  const { t } = useTranslation('wallet')
   const [visible, setVisible] = useState(false)
   return (
     <div className="w-full space-y-2">
@@ -33,7 +35,7 @@ export function WalletPasswordFields({
           type={visible ? 'text' : 'password'}
           value={password}
           onChange={(event) => onPasswordChange(event.target.value)}
-          placeholder={labels?.password ?? 'Wallet password'}
+          placeholder={labels?.password ?? t('passwordFields.password')}
           autoComplete="new-password"
           autoFocus={autoFocus}
           disabled={disabled}
@@ -47,8 +49,8 @@ export function WalletPasswordFields({
           disabled={disabled}
           aria-label={
             visible
-              ? (labels?.hidePassword ?? 'Hide wallet password')
-              : (labels?.showPassword ?? 'Show wallet password')
+              ? (labels?.hidePassword ?? t('passwordFields.hidePassword'))
+              : (labels?.showPassword ?? t('passwordFields.showPassword'))
           }
           className="absolute right-0 top-0 h-9 w-9 text-muted-foreground hover:text-foreground"
         >
@@ -61,7 +63,7 @@ export function WalletPasswordFields({
             type={visible ? 'text' : 'password'}
             value={confirmation ?? ''}
             onChange={(event) => onConfirmationChange(event.target.value)}
-            placeholder="Confirm wallet password"
+            placeholder={t('passwordFields.confirmation')}
             autoComplete="new-password"
             disabled={disabled}
             className="pr-10"
@@ -72,7 +74,7 @@ export function WalletPasswordFields({
             size="icon"
             onClick={() => setVisible((current) => !current)}
             disabled={disabled}
-            aria-label={visible ? 'Hide wallet password confirmation' : 'Show wallet password confirmation'}
+            aria-label={t(visible ? 'passwordFields.hideConfirmation' : 'passwordFields.showConfirmation')}
             className="absolute right-0 top-0 h-9 w-9 text-muted-foreground hover:text-foreground"
           >
             {visible ? (

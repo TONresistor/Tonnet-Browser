@@ -1,18 +1,142 @@
 {
+  "detail": {
+    "from": "Dari",
+    "to": "Ke",
+    "site": "Situs",
+    "comment": "Komentar",
+    "privacy": "Privasi",
+    "fee": "Biaya jaringan",
+    "date": "Tanggal",
+    "status": "Status",
+    "hash": "Hash",
+    "copyHash": "Salin hash",
+    "copyAddress": "Salin alamat",
+    "decryptComment": "Dekripsi komentar",
+    "unlockToDecrypt": "Buka kunci untuk membaca",
+    "decrypting": "Mendekripsi…",
+    "decryptFailed": "Komentar tidak dapat didekripsi"
+  },
+  "nfts": {
+    "collection": "Koleksi",
+    "address": "Alamat NFT",
+    "collectionAddress": "Alamat koleksi",
+    "owner": "Pemilik",
+    "index": "Indeks",
+    "saleStatus": "Status penjualan",
+    "onSale": "Dijual",
+    "notOnSale": "Tidak dijual",
+    "attributes": "Atribut",
+    "copyAddress": "Salin alamat",
+    "copyOwnerAddress": "Salin alamat pemilik",
+    "copyCollectionAddress": "Salin alamat koleksi",
+    "loading": "Memuat NFT…",
+    "disabled": "Aktifkan pengindeks HTTP untuk menemukan NFT.",
+    "error": "NFT tidak dapat dimuat. Segarkan untuk mencoba lagi.",
+    "empty": "NFT tidak ditemukan",
+    "more": "Muat lagi",
+    "received": "NFT diterima"
+  },
+  "jettons": {
+    "loading": "Memuat jetton…",
+    "disabled": "Aktifkan pengindeks HTTP untuk menemukan jetton.",
+    "error": "Jetton tidak dapat dimuat. Segarkan untuk mencoba lagi.",
+    "empty": "Jetton tidak ditemukan",
+    "more": "Muat lagi",
+    "baseUnits": "{{balance}} unit dasar"
+  },
   "page": {
     "title": "Dompet",
     "refresh": "Segarkan",
     "noWalletTitle": "Tidak Ada Dompet",
     "noWalletDesc": "Buat dompet baru atau impor yang sudah ada untuk memulai.",
-    "createWallet": "Buat Dompet"
+    "createWallet": "Buat Dompet",
+    "openFull": "Buka dompet lengkap"
   },
   "tabs": {
+    "swap": "Tukar",
     "nfts": "NFTs",
     "transactions": "Transaksi",
     "jettons": "Jetton",
     "send": "Kirim",
     "receive": "Terima",
     "history": "Riwayat"
+  },
+  "sidebarGate": {
+    "lockedTitle": "Dompet terkunci",
+    "lockedDescription": "Masukkan kata sandi untuk menggunakan dompet di sini.",
+    "unlock": "Buka kunci",
+    "setupTitle": "Lindungi dompet",
+    "setupDescription": "Atur kata sandi aplikasi untuk melanjutkan.",
+    "backupTitle": "Cadangan diperlukan",
+    "backupDescription": "Buka dompet lengkap untuk menyimpan dan mengonfirmasi frasa pemulihan.",
+    "pending": "Mohon tunggu…",
+    "forgotPassword": "Lupa kata sandi?",
+    "unlockFailed": "Dompet tidak dapat dibuka. Periksa kata sandi dan coba lagi.",
+    "setupFailed": "Kata sandi dompet tidak dapat diatur."
+  },
+  "passwordFields": {
+    "password": "Kata sandi dompet",
+    "confirmation": "Konfirmasi kata sandi dompet",
+    "showPassword": "Tampilkan kata sandi",
+    "hidePassword": "Sembunyikan kata sandi",
+    "showConfirmation": "Tampilkan konfirmasi kata sandi",
+    "hideConfirmation": "Sembunyikan konfirmasi kata sandi"
+  },
+  "systemStorage": {
+    "title": "Akses dompet terblokir",
+    "description": "Tonnet tidak dapat mengakses penyimpanan aman sistem. Dompet Anda masih ada di perangkat ini.",
+    "retryDescription": "Coba lagi untuk membuka Tonnet dan mengizinkan akses. Setelah itu, masukkan kata sandi dompet.",
+    "retry": "Coba lagi",
+    "retrying": "Membuka kembali…",
+    "notNow": "Nanti saja",
+    "retryFailed": "Tonnet tidak dapat dibuka kembali."
+  },
+  "forgotPassword": {
+    "title": "Lupa kata sandi dompet?",
+    "description": "Kata sandi tidak dapat diatur ulang. Pulihkan dompet dengan 24 kata atau hapus dari perangkat ini lalu buat dompet baru.",
+    "recover": "Pulihkan dengan 24 kata",
+    "removeDevice": "Hapus dari perangkat ini",
+    "removeTitle": "Hapus dompet ini dari perangkat?",
+    "removeWarning": "Tanpa kata sandi atau frasa pemulihan, akses ke dana dapat hilang secara permanen. Cadangan lokal terenkripsi akan disimpan.",
+    "confirmRemoval": "Ketik {{keyword}} untuk mengonfirmasi",
+    "removing": "Menghapus…",
+    "removeWallet": "Hapus dompet",
+    "backToUnlock": "Kembali ke layar buka kunci",
+    "removalFailed": "Dompet tidak dapat dihapus dari perangkat ini."
+  },
+  "swap": {
+    "poweredBy": "Didukung oleh {{provider}}",
+    "settings": "Pengaturan penukaran",
+    "maxSlippage": "Slippage maksimum",
+    "customSlippage": "Kustom %",
+    "applyOptions": "Terapkan",
+    "slippageRange": "Masukkan slippage antara {{min}} dan {{max}}.",
+    "searchAssets": "Cari nama, simbol, atau alamat",
+    "loadingAssets": "Memuat token…",
+    "noAssets": "Token tidak ditemukan",
+    "balance": "Saldo: {{amount}} {{symbol}}",
+    "balanceUnavailable": "Saldo tidak tersedia",
+    "max": "MAKS",
+    "pay": "Anda membayar",
+    "payAsset": "Anda mengirim",
+    "receive": "Anda menerima",
+    "selectAsset": "Pilih token",
+    "receiveAsset": "Aset yang diterima",
+    "reverse": "Balik arah penukaran",
+    "route": "Rute",
+    "routeAuto": "Otomatis",
+    "minimum": "Minimum diterima",
+    "gas": "Anggaran gas",
+    "lowGram": "Saldo GRAM tidak cukup untuk jumlah dan gas",
+    "quote": "Dapatkan kuotasi",
+    "quoting": "Meminta kuotasi…",
+    "review": "Tinjau penukaran",
+    "sending": "Menyiapkan penukaran…",
+    "sent": "Penukaran dikirim",
+    "amountSent": "Jumlah terkirim",
+    "minimumExpected": "Minimum yang diharapkan",
+    "unconfirmed": "Dompet belum mengonfirmasi pengiriman. Periksa transaksi sebelum mencoba lagi.",
+    "new": "Penukaran baru"
   },
   "send": {
     "recipientLabel": "Alamat Penerima",
@@ -41,7 +165,11 @@
     "encryptedLabel": "Terenkripsi",
     "encryptedAria": "Enkripsi komentar",
     "encryptedNote": "Hanya pengirim dan penerima yang dapat membacanya",
-    "privacy": "Privasi"
+    "privacy": "Privasi",
+    "asset": "Aset",
+    "jettonFee": "Biaya jaringan dibayar dengan GRAM",
+    "invalidDomain": "Format domain tidak valid",
+    "transferExpired": "Transfer kedaluwarsa sebelum dijalankan"
   },
   "receive": {
     "addressLabel": "Alamat Dompet Anda",
@@ -51,6 +179,20 @@
     "copyAria": "Salin alamat dompet ke clipboard"
   },
   "history": {
+    "operation": {
+      "ready": "Siap dikirim",
+      "submitting": "Pengiriman berlangsung",
+      "submitted": "Dikirim dan menunggu konfirmasi TON",
+      "unknown": "Hasil pengiriman belum diketahui",
+      "handed-off": "Diserahkan ke situs dan menunggu konfirmasi TON",
+      "included": "Tercatat di TON",
+      "expired": "Kedaluwarsa tanpa eksekusi",
+      "seqno-consumed": "Nomor urut telah digunakan, hasil pembayaran belum terverifikasi",
+      "legacy-pending": "Operasi sebelumnya sedang diverifikasi",
+      "included-failed": "Tercatat dengan tindakan yang gagal",
+      "included-partial": "Tercatat dengan beberapa tindakan dilewati",
+      "included-unknown": "Tercatat, hasil tindakan belum terverifikasi"
+    },
     "empty": "Belum ada transaksi",
     "clear": "Hapus Riwayat",
     "types": {
@@ -63,7 +205,9 @@
       "confirmed": "Dikonfirmasi",
       "failed": "Gagal"
     },
-    "x402Payment": "Pembayaran HTTP 402"
+    "x402Payment": "Pembayaran HTTP 402",
+    "retrySameMessage": "Kirim ulang pesan bertanda tangan yang sama",
+    "retryFailed": "Operasi tidak dapat dicoba ulang"
   },
   "dropdown": {
     "title": "Dompet",

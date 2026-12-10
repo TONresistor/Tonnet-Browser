@@ -108,7 +108,7 @@ export const SendForm = memo(function SendForm({ onSend, isSending, error, balan
       return
     }
     if (!isValidRecipientInput(v)) {
-      setResolve({ status: 'error', message: 'Invalid domain format' })
+      setResolve({ status: 'error', message: t('send.invalidDomain') })
       return
     }
     let cancelled = false
@@ -129,7 +129,7 @@ export const SendForm = memo(function SendForm({ onSend, isSending, error, balan
     return () => {
       cancelled = true
     }
-  }, [debouncedTo])
+  }, [debouncedTo, t])
 
   const toEndsWithTon = to.toLowerCase().endsWith('.ton')
   const toValid = isValidTonAddress(to) || (resolve.status === 'resolved' && resolve.domain === to.trim().toLowerCase())

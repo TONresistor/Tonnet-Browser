@@ -4,6 +4,19 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WalletForgotPasswordScreen } from '../WalletForgotPasswordScreen'
 
+vi.mock('react-i18next', async () => {
+  const { default: wallet } = await import('@/locales/en/wallet.json')
+  return {
+    useTranslation: () => ({
+      t: (key: string) =>
+        key
+          .split('.')
+          .reduce<unknown>((value, part) => (value as Readonly<Record<string, unknown>> | undefined)?.[part], wallet) ??
+        key,
+    }),
+  }
+})
+
 describe('WalletForgotPasswordScreen', () => {
   let container: HTMLDivElement
   let root: Root

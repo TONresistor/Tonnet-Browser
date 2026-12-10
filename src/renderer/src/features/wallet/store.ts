@@ -9,6 +9,7 @@ import { create } from 'zustand'
 import type { WalletTransaction, WalletSnapshot, PaymentNotificationData, NotificationStyle } from '@shared/types'
 import { WALLET_TX_DISPLAY_CAP } from '@shared/constants'
 import { walletClient } from '@/features/wallet/client'
+import i18n from '@/i18n'
 import type { WalletAccountCandidate } from '@shared/ipc-contract/wallet'
 
 interface WalletStore {
@@ -304,7 +305,7 @@ export const useWalletStore = create<WalletStore>((set, get) => {
         void refreshSnapshot().catch(() => undefined)
         if (transaction.status === 'failed')
           throw new Error(
-            transaction.operationState === 'expired' ? 'Transfer expired without execution' : 'Transfer failed'
+            i18n.t(transaction.operationState === 'expired' ? 'wallet:send.transferExpired' : 'wallet:send.error')
           )
       } catch (err) {
         set({ error: errorMessage(err) })

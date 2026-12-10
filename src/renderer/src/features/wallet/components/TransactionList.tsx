@@ -175,7 +175,7 @@ export function WalletNftDetail({
   const backButton = useRef<HTMLButtonElement>(null)
   const chainFields = [
     { label: t('nfts.address'), value: nft.address, copy: t('nfts.copyAddress') },
-    { label: t('nfts.owner'), value: nft.ownerAddress, copy: `${t('nfts.copyAddress')} · ${t('nfts.owner')}` },
+    { label: t('nfts.owner'), value: nft.ownerAddress, copy: t('nfts.copyOwnerAddress') },
     {
       label: t('nfts.saleStatus'),
       value: nft.onSale === undefined ? undefined : t(nft.onSale ? 'nfts.onSale' : 'nfts.notOnSale'),
@@ -213,7 +213,7 @@ export function WalletNftDetail({
               size="icon"
               className="size-8"
               onClick={onClose}
-              aria-label={t('page.close', { defaultValue: 'Close' })}
+              aria-label={t('common:buttons.close')}
             >
               <X className="size-3.5" aria-hidden="true" />
             </Button>
@@ -250,7 +250,7 @@ export function WalletNftDetail({
                       <AddressChip
                         address={nft.collectionAddress}
                         displayAddress=""
-                        label={`${t('nfts.copyAddress')} · ${t('nfts.collection')}`}
+                        label={t('nfts.copyCollectionAddress')}
                         copiedLabel={t('receive.copied')}
                         className="size-6 shrink-0 justify-center bg-transparent p-0 [&>span:first-child]:hidden"
                       />

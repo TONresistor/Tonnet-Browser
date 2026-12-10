@@ -4,9 +4,18 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WalletSidebarGate } from '../WalletSidebarGate'
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (_key: string, options?: { defaultValue?: string }) => options?.defaultValue ?? _key }),
-}))
+vi.mock('react-i18next', async () => {
+  const { default: wallet } = await import('@/locales/en/wallet.json')
+  return {
+    useTranslation: () => ({
+      t: (key: string) =>
+        key
+          .split('.')
+          .reduce<unknown>((value, part) => (value as Readonly<Record<string, unknown>> | undefined)?.[part], wallet) ??
+        key,
+    }),
+  }
+})
 
 describe('WalletSidebarGate', () => {
   let container: HTMLDivElement

@@ -180,13 +180,13 @@ describe('wallet transaction navigation', () => {
     await act(async () => transactionRow?.click())
 
     expect(container.querySelector('section[aria-label="history.types.send"]')).not.toBeNull()
-    expect(container.textContent).not.toContain('Open full wallet')
+    expect(container.textContent).not.toContain('page.openFull')
     expect(document.querySelector('[role="dialog"]')).toBeNull()
 
     const back = container.querySelector<HTMLButtonElement>('button[aria-label="send.back"]')
     await act(async () => back?.click())
 
-    expect(container.textContent).toContain('Open full wallet')
+    expect(container.textContent).toContain('page.openFull')
     expect(container.querySelector('summary')?.textContent).toBe('reserveKeys.prepare')
     expect(container.querySelector('section[aria-label="history.types.send"]')).toBeNull()
   })
@@ -329,7 +329,7 @@ describe('wallet transaction navigation', () => {
     walletMock.state = { ...walletMock.state, transactions: [] }
     await act(async () => root.render(<WalletSidebar onClose={onClose} />))
 
-    expect(container.textContent).toContain('Open full wallet')
+    expect(container.textContent).toContain('page.openFull')
     expect(container.querySelector('section[aria-label="history.types.send"]')).toBeNull()
   })
   it('locks through the page action and replaces the overview with the unlock gate', async () => {

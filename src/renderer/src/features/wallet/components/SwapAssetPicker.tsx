@@ -288,7 +288,7 @@ export function SwapAssetPicker({
               variant="ghost"
               size="icon"
               className="size-7"
-              aria-label={t('page.close', { defaultValue: 'Close' })}
+              aria-label={t('common:buttons.close')}
               onClick={() => dialog.current?.close()}
             >
               <X className="size-4" aria-hidden="true" />

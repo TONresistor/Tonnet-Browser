@@ -144,10 +144,24 @@ export function TransactionDetailView({
       <div className="space-y-4">
         <InsetGroup>
           <DetailRow label={t('detail.from', { defaultValue: 'From' })} compact={compact}>
-            <AddressChip address={from} startChars={8} endChars={6} className="bg-transparent px-0" />
+            <AddressChip
+              address={from}
+              startChars={8}
+              endChars={6}
+              label={t('detail.copyAddress')}
+              copiedLabel={t('receive.copied')}
+              className="bg-transparent px-0"
+            />
           </DetailRow>
           <DetailRow label={t('detail.to', { defaultValue: 'To' })} compact={compact}>
-            <AddressChip address={to} startChars={8} endChars={6} className="bg-transparent px-0" />
+            <AddressChip
+              address={to}
+              startChars={8}
+              endChars={6}
+              label={t('detail.copyAddress')}
+              copiedLabel={t('receive.copied')}
+              className="bg-transparent px-0"
+            />
           </DetailRow>
           {isX402 && transaction.x402Domain && (
             <DetailRow label={t('detail.site', { defaultValue: 'Site' })} compact={compact}>
@@ -233,6 +247,7 @@ export function TransactionDetailView({
                 startChars={8}
                 endChars={8}
                 label={t('detail.copyHash', { defaultValue: 'Copy hash' })}
+                copiedLabel={t('receive.copied')}
                 className="bg-transparent px-0"
               />
             </DetailRow>

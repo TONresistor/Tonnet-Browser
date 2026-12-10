@@ -5,7 +5,6 @@ import { AppIcon } from '@/components/ui/AppIcon'
 import { Button } from '@/components/ui/button'
 import { ActionButton } from '@/components/ui/ios/ActionButton'
 import { walletClient } from '@/features/wallet/client'
-import { errorMessage } from '@shared/errors'
 import { SecureLockIcon } from '@/components/ui/SecureLockIcon'
 
 type WalletSystemStorageGateVariant = 'page' | 'sidebar' | 'settings'
@@ -32,9 +31,9 @@ export function WalletSystemStorageGate({
     setError(null)
     try {
       await walletClient.retrySystemStorage()
-    } catch (retryError) {
+    } catch {
       setPending(false)
-      setError(errorMessage(retryError))
+      setError(t('systemStorage.retryFailed'))
     }
   }
 
@@ -106,7 +105,7 @@ export function WalletSystemStorageGate({
               size="icon"
               className="size-8"
               onClick={onClose}
-              aria-label={t('page.close', { defaultValue: 'Close' })}
+              aria-label={t('common:buttons.close')}
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </Button>
@@ -123,7 +122,7 @@ export function WalletSystemStorageGate({
               className="flex w-full items-center justify-center gap-1.5 text-xs font-medium text-primary transition-colors hover:text-primary/80"
             >
               <ExternalLink className="h-3 w-3" aria-hidden="true" />
-              {t('page.openFull', { defaultValue: 'Open full wallet' })}
+              {t('page.openFull')}
             </button>
           </div>
         )}

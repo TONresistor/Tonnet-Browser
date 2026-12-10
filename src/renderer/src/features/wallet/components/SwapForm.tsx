@@ -123,7 +123,7 @@ function SwapSettingsPanel({
               aria-pressed={route === routePreference}
               onClick={() => setRoutePreference(route)}
             >
-              {SWAP_ROUTE_LABELS[route]}
+              {route === 'auto' ? t('swap.routeAuto') : SWAP_ROUTE_LABELS[route]}
             </Button>
           ))}
         </div>
@@ -267,13 +267,7 @@ export function SwapForm({
       const quoteAmount = maxJetton === null ? amount.replace(',', '.') : formatJettonBalance(maxJetton, from.decimals)
       setQuote(await walletClient.quoteSwap(from.master, to.master, quoteAmount, slippageBps, routePreference))
     } catch (reason) {
-      if (reason && typeof reason === 'object' && 'code' in reason && reason.code === 'SWAP_NO_ROUTE') {
-        setError(
-          routePreference === 'auto'
-            ? t('swap.noRoute')
-            : t('swap.noRouteOn', { dex: SWAP_ROUTE_LABELS[routePreference] })
-        )
-      } else setError(errorMessage(reason))
+      setError(errorMessage(reason))
     } finally {
       setWorking(null)
     }

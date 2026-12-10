@@ -1,18 +1,142 @@
 {
+  "detail": {
+    "from": "Von",
+    "to": "An",
+    "site": "Website",
+    "comment": "Kommentar",
+    "privacy": "Datenschutz",
+    "fee": "Netzwerkgebühr",
+    "date": "Datum",
+    "status": "Status",
+    "hash": "Hash",
+    "copyHash": "Hash kopieren",
+    "copyAddress": "Adresse kopieren",
+    "decryptComment": "Kommentar entschlüsseln",
+    "unlockToDecrypt": "Zum Lesen entsperren",
+    "decrypting": "Wird entschlüsselt…",
+    "decryptFailed": "Kommentar konnte nicht entschlüsselt werden"
+  },
+  "nfts": {
+    "collection": "Sammlung",
+    "address": "NFT-Adresse",
+    "collectionAddress": "Adresse der Sammlung",
+    "owner": "Eigentümer",
+    "index": "Index",
+    "saleStatus": "Verkaufsstatus",
+    "onSale": "Zum Verkauf angeboten",
+    "notOnSale": "Nicht zum Verkauf angeboten",
+    "attributes": "Attribute",
+    "copyAddress": "Adresse kopieren",
+    "copyOwnerAddress": "Adresse des Eigentümers kopieren",
+    "copyCollectionAddress": "Adresse der Sammlung kopieren",
+    "loading": "NFTs werden geladen…",
+    "disabled": "Aktivieren Sie den HTTP-Indexer, um NFTs zu finden.",
+    "error": "NFTs konnten nicht geladen werden. Aktualisieren Sie die Ansicht und versuchen Sie es erneut.",
+    "empty": "Keine NFTs gefunden",
+    "more": "Mehr laden",
+    "received": "NFT empfangen"
+  },
+  "jettons": {
+    "loading": "Jettons werden geladen…",
+    "disabled": "Aktivieren Sie den HTTP-Indexer, um Jettons zu finden.",
+    "error": "Jettons konnten nicht geladen werden. Aktualisieren Sie die Ansicht und versuchen Sie es erneut.",
+    "empty": "Keine Jettons gefunden",
+    "more": "Mehr laden",
+    "baseUnits": "{{balance}} Basiseinheiten"
+  },
   "page": {
     "title": "Geldbörse",
     "refresh": "Aktualisieren",
     "noWalletTitle": "Keine Geldbörse",
     "noWalletDesc": "Erstellen Sie eine neue Geldbörse oder importieren Sie eine vorhandene, um loszulegen.",
-    "createWallet": "Geldbörse erstellen"
+    "createWallet": "Geldbörse erstellen",
+    "openFull": "Vollständige Geldbörse öffnen"
   },
   "tabs": {
+    "swap": "Tauschen",
     "nfts": "NFTs",
     "transactions": "Transaktionen",
     "jettons": "Jettons",
     "send": "Senden",
     "receive": "Empfangen",
     "history": "Verlauf"
+  },
+  "sidebarGate": {
+    "lockedTitle": "Geldbörse gesperrt",
+    "lockedDescription": "Geben Sie Ihr Passwort ein, um die Geldbörse zu verwenden.",
+    "unlock": "Entsperren",
+    "setupTitle": "Geldbörse schützen",
+    "setupDescription": "Legen Sie ein App-Passwort fest, um fortzufahren.",
+    "backupTitle": "Sicherung erforderlich",
+    "backupDescription": "Öffnen Sie die vollständige Geldbörse, um Ihre Wiederherstellungsphrase zu speichern und zu bestätigen.",
+    "pending": "Bitte warten…",
+    "forgotPassword": "Passwort vergessen?",
+    "unlockFailed": "Die Geldbörse konnte nicht entsperrt werden. Prüfen Sie Ihr Passwort und versuchen Sie es erneut.",
+    "setupFailed": "Das Passwort der Geldbörse konnte nicht festgelegt werden."
+  },
+  "passwordFields": {
+    "password": "Passwort der Geldbörse",
+    "confirmation": "Passwort der Geldbörse bestätigen",
+    "showPassword": "Passwort anzeigen",
+    "hidePassword": "Passwort ausblenden",
+    "showConfirmation": "Passwortbestätigung anzeigen",
+    "hideConfirmation": "Passwortbestätigung ausblenden"
+  },
+  "systemStorage": {
+    "title": "Zugriff auf die Geldbörse gesperrt",
+    "description": "Tonnet konnte nicht auf den sicheren Systemspeicher zugreifen. Ihre Geldbörse befindet sich weiterhin auf diesem Gerät.",
+    "retryDescription": "Versuchen Sie es erneut, um Tonnet zu öffnen und den Zugriff zu erlauben. Danach wird Ihr Passwort abgefragt.",
+    "retry": "Erneut versuchen",
+    "retrying": "Tonnet wird erneut geöffnet…",
+    "notNow": "Nicht jetzt",
+    "retryFailed": "Tonnet konnte nicht erneut geöffnet werden."
+  },
+  "forgotPassword": {
+    "title": "Passwort der Geldbörse vergessen?",
+    "description": "Das Passwort lässt sich nicht zurücksetzen. Stellen Sie Ihre Geldbörse mit Ihren 24 Wörtern wieder her oder entfernen Sie sie von diesem Gerät und erstellen Sie eine neue.",
+    "recover": "Mit 24 Wörtern wiederherstellen",
+    "removeDevice": "Von diesem Gerät entfernen",
+    "removeTitle": "Diese Geldbörse von diesem Gerät entfernen?",
+    "removeWarning": "Ohne Passwort oder Wiederherstellungsphrase können Sie den Zugriff auf Ihr Guthaben dauerhaft verlieren. Eine verschlüsselte lokale Sicherung bleibt erhalten.",
+    "confirmRemoval": "Geben Sie {{keyword}} zur Bestätigung ein",
+    "removing": "Wird entfernt…",
+    "removeWallet": "Geldbörse entfernen",
+    "backToUnlock": "Zurück zum Entsperren",
+    "removalFailed": "Die Geldbörse konnte nicht von diesem Gerät entfernt werden."
+  },
+  "swap": {
+    "poweredBy": "Bereitgestellt von {{provider}}",
+    "settings": "Tauscheinstellungen",
+    "maxSlippage": "Maximale Slippage",
+    "customSlippage": "Benutzerdefiniert %",
+    "applyOptions": "Anwenden",
+    "slippageRange": "Geben Sie eine Slippage zwischen {{min}} und {{max}} ein.",
+    "searchAssets": "Name, Symbol oder Adresse suchen",
+    "loadingAssets": "Tokens werden geladen…",
+    "noAssets": "Keine Tokens gefunden",
+    "balance": "Guthaben: {{amount}} {{symbol}}",
+    "balanceUnavailable": "Guthaben nicht verfügbar",
+    "max": "MAX",
+    "pay": "Sie zahlen",
+    "payAsset": "Sie senden",
+    "receive": "Sie erhalten",
+    "selectAsset": "Token auswählen",
+    "receiveAsset": "Zu empfangender Token",
+    "reverse": "Tauschrichtung umkehren",
+    "route": "Route",
+    "routeAuto": "Automatisch",
+    "minimum": "Mindestbetrag",
+    "gas": "Gasbudget",
+    "lowGram": "Nicht genug GRAM für Betrag und Gas",
+    "quote": "Kursangebot einholen",
+    "quoting": "Kursangebot wird geladen…",
+    "review": "Tausch prüfen",
+    "sending": "Tausch wird vorbereitet…",
+    "sent": "Tausch gesendet",
+    "amountSent": "Gesendeter Betrag",
+    "minimumExpected": "Erwarteter Mindestbetrag",
+    "unconfirmed": "Der Versand wurde noch nicht bestätigt. Prüfen Sie die Transaktionen, bevor Sie es erneut versuchen.",
+    "new": "Neuer Tausch"
   },
   "send": {
     "recipientLabel": "Empfängeradresse",
@@ -41,7 +165,11 @@
     "encryptedLabel": "Verschlüsselt",
     "encryptedAria": "Kommentar verschlüsseln",
     "encryptedNote": "Nur Absender und Empfänger können ihn lesen",
-    "privacy": "Datenschutz"
+    "privacy": "Datenschutz",
+    "asset": "Vermögenswert",
+    "jettonFee": "Netzwerkgebühren werden in GRAM bezahlt",
+    "invalidDomain": "Ungültiges Domainformat",
+    "transferExpired": "Überweisung vor Ausführung abgelaufen"
   },
   "receive": {
     "addressLabel": "Ihre Geldbörsen-Adresse",
@@ -51,6 +179,20 @@
     "copyAria": "Geldbörsen-Adresse in Zwischenablage kopieren"
   },
   "history": {
+    "operation": {
+      "ready": "Versandbereit",
+      "submitting": "Versand läuft",
+      "submitted": "Gesendet und wartet auf Bestätigung auf TON",
+      "unknown": "Ergebnis des Versands unbekannt",
+      "handed-off": "An die Website übergeben und wartet auf Bestätigung auf TON",
+      "included": "Auf TON aufgenommen",
+      "expired": "Ohne Ausführung abgelaufen",
+      "seqno-consumed": "Sequenznummer verbraucht, Zahlungsergebnis ungeprüft",
+      "legacy-pending": "Vorheriger Vorgang wird geprüft",
+      "included-failed": "Aufgenommen, Aktionen fehlgeschlagen",
+      "included-partial": "Aufgenommen, einige Aktionen übersprungen",
+      "included-unknown": "Aufgenommen, Ergebnis der Aktionen ungeprüft"
+    },
     "empty": "Noch keine Transaktionen",
     "clear": "Verlauf löschen",
     "types": {
@@ -63,7 +205,9 @@
       "confirmed": "Bestätigt",
       "failed": "Fehlgeschlagen"
     },
-    "x402Payment": "HTTP 402 Zahlung"
+    "x402Payment": "HTTP 402 Zahlung",
+    "retrySameMessage": "Dieselbe signierte Nachricht erneut senden",
+    "retryFailed": "Der Vorgang konnte nicht erneut versucht werden"
   },
   "dropdown": {
     "title": "Geldbörse",
