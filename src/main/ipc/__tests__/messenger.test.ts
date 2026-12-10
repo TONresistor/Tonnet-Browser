@@ -73,6 +73,7 @@ const STATE = {
   admins: [],
   moderators: [],
   pinned_messages: [],
+  banned: [],
   revision_seqno: '0',
   latest_seqno: '1',
 }
@@ -84,7 +85,8 @@ const JOIN = {
   timeline: { items: [EVENT], has_more: false },
 }
 const DIRECT = {
-  room: ROOM,
+  status: 'stored',
+  receipts: [ROOM],
   id: 'D'.repeat(43),
   peer_key: 'B'.repeat(43),
   text: 'hello',
@@ -185,6 +187,11 @@ describe('standalone Messenger IPC', () => {
     expect(manager.invalidate).toHaveBeenCalledTimes(1)
   })
 
+  it('sends a DM before joining a room', async () => {
+    await expect(invoke('chat:dm:send', DIRECT.peer_key, 'hello')).resolves.toMatchObject({ sent: true, id: DIRECT.id })
+    expect(manager.request).toHaveBeenCalledExactlyOnceWith('dm.send', { recipient: DIRECT.peer_key, text: 'hello' })
+  })
+
   it('converts canonical and direct timestamps to renderer milliseconds', async () => {
     const joined = (await invoke('chat:connect', ROOM)) as { timeline: { items: { ts: number }[] } }
     expect(new Date(joined.timeline.items[0].ts).toISOString()).toBe('2026-09-04T20:21:20.000Z')
@@ -193,8 +200,9 @@ describe('standalone Messenger IPC', () => {
       expect.anything(),
       expect.objectContaining({ ts: TIMESTAMP * 1000, self: true })
     )
-    const sent = await invoke('chat:dm:send', ROOM, DIRECT.peer_key, 'hello')
+    const sent = await invoke('chat:dm:send', DIRECT.peer_key, 'hello')
     expect(sent).toMatchObject({ ts: TIMESTAMP * 1000 })
+    expect(manager.request).toHaveBeenCalledWith('dm.send', { recipient: DIRECT.peer_key, text: 'hello' })
     manager.emit('dm.message', DIRECT)
     expect(mocks.emit).toHaveBeenLastCalledWith(
       expect.anything(),

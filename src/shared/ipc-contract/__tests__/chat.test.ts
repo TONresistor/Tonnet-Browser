@@ -19,6 +19,7 @@ const state = {
   admins: [identityKey],
   moderators: [identityKey],
   pinnedMessages: [],
+  banned: [],
   revisionSeqno: 9,
   latestSeqno: 9,
 }

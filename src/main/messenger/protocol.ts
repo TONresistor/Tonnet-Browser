@@ -43,6 +43,8 @@ export const rpcPendingEventSchema = z.discriminatedUnion('kind', [
   pendingEvent.extend({ kind: z.literal('admin-revoke'), subject_key: key }),
   pendingEvent.extend({ kind: z.literal('moderator-grant'), subject_key: key }),
   pendingEvent.extend({ kind: z.literal('moderator-revoke'), subject_key: key }),
+  pendingEvent.extend({ kind: z.literal('ban'), subject_key: key }),
+  pendingEvent.extend({ kind: z.literal('unban'), subject_key: key }),
 ])
 
 export const rpcPendingOperationSchema = z.object({
@@ -64,6 +66,8 @@ export const rpcEventSchema = z.discriminatedUnion('kind', [
   event.extend({ kind: z.literal('admin-revoke'), subject_key: key }),
   event.extend({ kind: z.literal('moderator-grant'), subject_key: key }),
   event.extend({ kind: z.literal('moderator-revoke'), subject_key: key }),
+  event.extend({ kind: z.literal('ban'), subject_key: key }),
+  event.extend({ kind: z.literal('unban'), subject_key: key }),
 ])
 
 export const rpcStateSchema = z.object({
@@ -74,6 +78,7 @@ export const rpcStateSchema = z.object({
   admins: z.array(key).max(64),
   moderators: z.array(key).max(256),
   pinned_messages: z.array(sequence).max(100),
+  banned: z.array(key).max(256),
   revision_seqno: sequence,
   latest_seqno: sequence,
 })
@@ -112,7 +117,6 @@ export const rpcConnectionSchema = z
     (value) => value.status !== 'connected' || (value.state.room === value.room && value.presence.room === value.room)
   )
 export const rpcDirectSchema = z.object({
-  room: key,
   id: key,
   peer_key: key,
   text: z.string().max(1400),
@@ -120,6 +124,12 @@ export const rpcDirectSchema = z.object({
   direction: z.enum(['sent', 'received']),
   author_name: z.string().max(64),
   domain: z.string().max(126).optional(),
+})
+
+export const rpcStoredDirectSchema = rpcDirectSchema.extend({
+  direction: z.literal('sent'),
+  status: z.literal('stored'),
+  receipts: z.array(key).min(1).max(5),
 })
 
 export type RpcIdentity = z.infer<typeof rpcIdentitySchema>

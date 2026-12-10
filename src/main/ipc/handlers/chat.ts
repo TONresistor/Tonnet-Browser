@@ -47,6 +47,7 @@ import {
   rpcPresenceSchema,
   rpcConnectionSchema,
   rpcDirectSchema,
+  rpcStoredDirectSchema,
   rpcPageSchema,
   rpcPendingResultSchema,
   rpcJoinSchema,
@@ -83,6 +84,8 @@ interface RpcEvent {
     | 'admin-revoke'
     | 'moderator-grant'
     | 'moderator-revoke'
+    | 'ban'
+    | 'unban'
   text?: string
   target_message_id?: string
   subject_key?: string
@@ -99,6 +102,7 @@ interface RpcState {
   admins: string[]
   moderators: string[]
   pinned_messages: string[]
+  banned: string[]
   revision_seqno: string
   latest_seqno: string
 }
@@ -162,6 +166,7 @@ function roomState(value: RpcState): ChatRoomState {
     admins: value.admins,
     moderators: value.moderators,
     pinnedMessages: value.pinned_messages,
+    banned: value.banned,
     revisionSeqno: Number(value.revision_seqno),
     latestSeqno: Number(value.latest_seqno),
   }
@@ -331,7 +336,6 @@ export function registerChatHandlers(registry: ServiceRegistry): void {
       const authorName = direct.direction === 'received' ? direct.author_name : ''
       const domain = direct.domain
       emitContractToRenderer(chatDmMessageContract, {
-        room: direct.room,
         id: direct.id,
         peerKey,
         text: direct.text,
@@ -508,19 +512,12 @@ export function registerChatHandlers(registry: ServiceRegistry): void {
     }
   })
 
-  secureContractHandle(chatDmSendContract, async (roomId, recipient, text) => {
-    requireRoom(roomId)
+  secureContractHandle(chatDmSendContract, async (recipient, text) => {
     try {
       const sent = await request(
         'dm.send',
-        rpcDirectSchema.refine(
-          (item) => item.room === roomId && item.peer_key === recipient && item.direction === 'sent'
-        ),
-        {
-          room: roomId,
-          recipient,
-          text: String(text),
-        }
+        rpcStoredDirectSchema.refine((item) => item.peer_key === recipient),
+        { recipient, text }
       )
       return { sent: true, id: sent.id, ts: sent.timestamp * 1000, identity: identity ?? undefined }
     } catch (error) {

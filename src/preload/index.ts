@@ -454,8 +454,8 @@ const electronAPI = {
       invokeChannel<typeof chatConnectContract>(IPC_CHANNELS.CHAT_CONNECT, room, node),
     send: (roomId: string, text: string) =>
       invokeChannel<typeof chatSendContract>(IPC_CHANNELS.CHAT_SEND, roomId, text),
-    dmSend: (roomId: string, peerKey: string, text: string) =>
-      invokeChannel<typeof chatDmSendContract>(IPC_CHANNELS.CHAT_DM_SEND, roomId, peerKey, text),
+    dmSend: (peerKey: string, text: string) =>
+      invokeChannel<typeof chatDmSendContract>(IPC_CHANNELS.CHAT_DM_SEND, peerKey, text),
     mutate: (
       roomId: string,
       mutation: {

@@ -27,7 +27,7 @@ function childProcess() {
   child.stdin.write.mockImplementation((line: string) => {
     const request = JSON.parse(line) as { id: number; method: string }
     if (request.method === 'slow') return true
-    const result = request.method === 'client.info' ? { protocol: '0.4.0', room_transport: 'ton-quic' } : identity
+    const result = request.method === 'client.info' ? { protocol: '0.5.0', room_transport: 'ton-quic' } : identity
     queueMicrotask(() => child.stdout.emit('data', encode({ jsonrpc: '2.0', id: request.id, result })))
     return true
   })
