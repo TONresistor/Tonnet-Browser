@@ -5,6 +5,7 @@ import ChatSidebar from './chat/ChatSidebar'
 import ChatRoomView from './chat/ChatRoomView'
 import DmView from './chat/DmView'
 import { AddRoomModal } from './chat/AddRoomModal'
+import { NewMessageModal } from './chat/NewMessageModal'
 import { useFollowedRooms, type FollowedRoom } from './chat/useFollowedRooms'
 import { useRoomPreviews } from './chat/useRoomPreviews'
 import { useDmConversations } from './chat/useDmConversations'
@@ -34,6 +35,7 @@ function ChatPage(): React.JSX.Element {
   const [status, setStatus] = useState<ChatStatus>('idle')
   const [error, setError] = useState<string | null>(null)
   const [addOpen, setAddOpen] = useState(false)
+  const [newMessageOpen, setNewMessageOpen] = useState(false)
   const [identity, setIdentity] = useState<OwnChatIdentity | null>(null)
   const [roomState, setRoomState] = useState<ChatRoomState | null>(null)
   const [presence, setPresence] = useState<ChatRoomPresence | null>(null)
@@ -251,6 +253,17 @@ function ChatPage(): React.JSX.Element {
       setActiveDm(peerKey)
     },
     [openDm]
+  )
+
+  const handleNewMessage = useCallback(
+    (peerKey: string, domain?: string) => {
+      const existing = conversations[peerKey]
+      const name = domain ?? existing?.name ?? `#${peerKey.slice(0, 10)}`
+      openDm({ tier: domain ? 'domain' : 'identity', name, domain: domain ?? existing?.domain }, peerKey)
+      setDmError(null)
+      setActiveDm(peerKey)
+    },
+    [conversations, openDm]
   )
 
   const handleSelectDm = useCallback((peerKey: string) => {
@@ -493,6 +506,7 @@ function ChatPage(): React.JSX.Element {
         onSelectDm={handleSelectDm}
         onRemoveDm={handleRemoveDm}
         onAdd={() => setAddOpen(true)}
+        onNewMessage={() => setNewMessageOpen(true)}
       />
 
       {activeDm && conversations[activeDm] ? (
@@ -534,6 +548,12 @@ function ChatPage(): React.JSX.Element {
       )}
 
       <AddRoomModal isOpen={addOpen} onClose={() => setAddOpen(false)} onAdd={handleAdd} />
+      <NewMessageModal
+        isOpen={newMessageOpen}
+        ownKey={identity?.identityKey}
+        onClose={() => setNewMessageOpen(false)}
+        onOpen={handleNewMessage}
+      />
     </div>
   )
 }

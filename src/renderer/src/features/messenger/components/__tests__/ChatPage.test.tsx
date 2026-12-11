@@ -92,6 +92,7 @@ const mockElectron = {
     detectDomains: vi.fn(),
     resetIdentity: vi.fn(),
   },
+  dns: { resolve: vi.fn() },
   on: vi.fn((channel: string, callback: (...args: any[]) => void) => {
     const set = listeners.get(channel) ?? new Set()
     set.add(callback)
@@ -821,5 +822,71 @@ describe('ChatPage', () => {
 
     await act(async () => resolveSend({ sent: true, item: { ...RECOVERED, text: 'first message' } }))
     expect(input.value).toBe('newer draft')
+  })
+
+  describe('New message', () => {
+    const PEER = 'Jk-3ftcgSM4Wu-7o8lxRUOSrwhePvFpqW6dd9kdUZdk'
+    const MSG_ID = 'f996fb7d6518dd53bb455cbb9d997b34ad5ffc8847494deaa691653cc9915431'
+    const button = (text: string) =>
+      Array.from(container.querySelectorAll('button')).find((b) => b.textContent === text) as HTMLButtonElement
+
+    async function openDialog(value: string): Promise<void> {
+      await act(async () => root?.render(<ChatPage />))
+      await act(async () => button('Messages').click())
+      await act(async () => (container.querySelector('[aria-label="New message"]') as HTMLButtonElement).click())
+      await changeInput(container.querySelector('[aria-label="Messenger ID or .ton name"]') as HTMLInputElement, value)
+      await act(async () => button('Continue').click())
+    }
+
+    it('opens a DM with a valid Messenger ID', async () => {
+      await openDialog(` ${PEER} `)
+      expect(container.textContent).toContain(`#${PEER.slice(0, 10)}`)
+      await act(async () => button('Message').click())
+      expect(useDirectMessageStore.getState().conversations[PEER]).toMatchObject({ peerKey: PEER })
+      expect(container.querySelector('[role="dialog"]')).toBeNull()
+      expect(container.querySelector('[aria-label="Direct messages"] [aria-selected="true"]')).toBeTruthy()
+      expect(mockElectron.dns.resolve).not.toHaveBeenCalled()
+    })
+
+    it.each([PEER.slice(0, 42), PEER.slice(0, 42) + 'l', 'not-a-key'])('rejects %s inline', async (value) => {
+      await openDialog(value)
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain('Enter a Messenger ID')
+      expect(button('Message')).toBeUndefined()
+      expect(useDirectMessageStore.getState().conversations).toEqual({})
+    })
+
+    it('resolves a .ton name through its msg_id record and opens the DM', async () => {
+      mockElectron.dns.resolve.mockResolvedValueOnce({ text_records: { [MSG_ID]: PEER } })
+      await openDialog('Alice.TON')
+      expect(mockElectron.dns.resolve).toHaveBeenCalledWith('alice.ton')
+      expect(container.textContent).toContain(`#${PEER.slice(0, 10)}`)
+      await act(async () => button('Message').click())
+      expect(useDirectMessageStore.getState().conversations[PEER]).toMatchObject({
+        peerKey: PEER,
+        name: 'alice.ton',
+        domain: 'alice.ton',
+      })
+    })
+
+    it.each([
+      ['an ID', PEER, undefined],
+      ['a .ton name', 'me.ton', { text_records: { [MSG_ID]: PEER } }],
+    ])('refuses own Messenger ID given as %s', async (_kind, value, record) => {
+      mockElectron.chat.identity.mockResolvedValueOnce({ identityKey: PEER, name: '' })
+      if (record) mockElectron.dns.resolve.mockResolvedValueOnce(record)
+      await openDialog(value)
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe('This is your own Messenger ID.')
+      expect(button('Message')).toBeUndefined()
+      expect(useDirectMessageStore.getState().conversations).toEqual({})
+    })
+
+    it('says when a .ton name has no Messenger ID record', async () => {
+      const msgRoom = '4af39bd778675d5c6178161e77c17e81f512eac4cfb6f687917786d934f80b8b'
+      mockElectron.dns.resolve.mockResolvedValueOnce({ text_records: { [msgRoom]: PEER } })
+      await openDialog('community.ton')
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe('community.ton has no Messenger ID record')
+      expect(button('Message')).toBeUndefined()
+      expect(useDirectMessageStore.getState().conversations).toEqual({})
+    })
   })
 })
