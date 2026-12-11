@@ -113,6 +113,10 @@ export class TonConnectSigningWorkflow {
                   ? 'Includes a contract payload — this is not a plain transfer.'
                   : undefined,
               rows: [
+                {
+                  label: 'From wallet',
+                  value: Address.parse(review.identity.addressRaw).toString({ bounceable: false }),
+                },
                 ...assetRows,
                 ...review.messages.map((item, index) => ({
                   label: review.messages.length > 1 ? `To ${index + 1}` : 'To',

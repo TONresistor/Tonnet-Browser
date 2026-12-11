@@ -21,6 +21,7 @@ export function WalletSidebarGate({
   onForgotPassword,
   onOpenFull,
   onClose,
+  previousPassword,
 }: {
   mode: SidebarGateMode
   password: string
@@ -33,6 +34,7 @@ export function WalletSidebarGate({
   onForgotPassword?: () => void
   onOpenFull: () => void
   onClose: () => void
+  previousPassword?: { value: string; onChange: (value: string) => void }
 }) {
   const { t } = useTranslation('wallet')
   const title = t(
@@ -91,7 +93,18 @@ export function WalletSidebarGate({
                 disabled={pending}
                 passwordInputRef={passwordInputRef}
                 autoFocus={mode === 'unlock'}
+                existing={mode === 'unlock'}
+                passwordLabel={mode === 'unlock' ? t('accounts.currentPassword') : undefined}
               />
+              {previousPassword && (
+                <WalletPasswordFields
+                  password={previousPassword.value}
+                  onPasswordChange={previousPassword.onChange}
+                  passwordLabel={t('accounts.previousPassword')}
+                  existing
+                  disabled={pending}
+                />
+              )}
               <ActionButton
                 type="submit"
                 variant="filled"

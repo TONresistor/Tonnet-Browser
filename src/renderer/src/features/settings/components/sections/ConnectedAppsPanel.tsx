@@ -4,29 +4,35 @@ import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
 import { createLogger } from '@/logger'
 import type { TonConnectSession } from '@shared/types'
+import { useWalletManagement } from '@/features/wallet/public'
 import { GroupHeader } from '../shared/GroupHeader'
 
 const log = createLogger('tonconnect-settings')
 
 export const ConnectedAppsPanel = memo(function ConnectedAppsPanel() {
   const { t } = useTranslation('settings')
+  const { accounts } = useWalletManagement()
+  const activeWallet = accounts.activeId
   const [sessions, setSessions] = useState<TonConnectSession[]>([])
   const [loading, setLoading] = useState(true)
 
-  const load = useCallback(async () => {
-    try {
-      const result = await tonConnectClient.getSessions()
-      setSessions(Array.isArray(result) ? result : [])
-    } catch (err) {
-      log.error('Failed to load TON Connect sessions:', err)
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
   useEffect(() => {
-    void load()
-  }, [load])
+    let current = true
+    setSessions([])
+    setLoading(true)
+    void tonConnectClient
+      .getSessions()
+      .then((result) => {
+        if (current) setSessions(Array.isArray(result) ? result : [])
+      })
+      .catch((err) => log.error('Failed to load TON Connect sessions:', err))
+      .finally(() => {
+        if (current) setLoading(false)
+      })
+    return () => {
+      current = false
+    }
+  }, [activeWallet])
 
   const handleDisconnect = useCallback(async (domain: string) => {
     try {

@@ -1,10 +1,11 @@
 /** Isolated Electron fixture: real tab lifecycle/preload, local proxy, disposable profile. */
 import { app, BrowserWindow, safeStorage } from 'electron'
 import { mkdirSync } from 'node:fs'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { access, mkdir, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { EventEmitter } from 'node:events'
+import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 
 const visible = process.env.TONNET_RUNTIME_VISIBLE === '1' && !process.env.CI
@@ -74,9 +75,9 @@ void app
     const walletProvider = {
       getBalance: async () => '100000000000',
       getAccountInformation: async () => ({ balance: '100000000000', status: 'active' as const }),
-      getWalletSnapshot: async () => ({
+      getWalletSnapshot: async (address = walletAddress) => ({
         emulation_context: 'runtime-context',
-        address: walletAddress,
+        address,
         balance: '100000000000',
         status: 'uninit' as const,
         seqno: 0,
@@ -98,12 +99,12 @@ void app
           file_hash: '00'.repeat(32),
         },
       }),
-      emulateTransaction: async () => ({
+      emulateTransaction: async (address: string) => ({
         accepted: true,
         success: true,
         exit_code: 0,
         total_fees: '100',
-        wallet_snapshot: await walletProvider.getWalletSnapshot(),
+        wallet_snapshot: await walletProvider.getWalletSnapshot(address),
       }),
       broadcast: async () => {
         throw new Error('The main wallet must submit through sendAndWatch')
@@ -124,15 +125,28 @@ void app
     }
     const walletBridge = { getBridge: () => walletProvider, onBridgeChanged: () => () => {} }
     const wallet = new WalletManager(undefined, walletBridge)
-    const created = await wallet.create({ password: 'runtime-wallet-password' })
-    walletAddress = WalletContractV5R1.create({ publicKey: Buffer.from(created.publicKey, 'hex') }).address.toString()
-    const challenge = await wallet.createBackupChallenge('runtime-wallet-password')
-    await wallet.verifyBackup(
+    const disconnected = async () => {}
+    const initial = await wallet.beginWalletCreation('runtime-wallet-password', false)
+    assert.equal(wallet.getState().isCreated, false)
+    assert.equal(wallet.snapshot().accounts.profiles.length, 0)
+    await assert.rejects(access(join(profile, 'wallet-key.dat')), { code: 'ENOENT' })
+    await wallet.cancelWalletCreation(initial.creationId)
+    initial.mnemonic.fill('')
+    await assert.rejects(wallet.challengeWalletCreation(initial.creationId, 'runtime-wallet-password'), /expired/)
+
+    const first = await wallet.beginWalletCreation('runtime-wallet-password', false)
+    const challenge = await wallet.challengeWalletCreation(first.creationId, 'runtime-wallet-password')
+    assert.equal(wallet.snapshot().accounts.profiles.length, 0)
+    const created = await wallet.completeWalletCreation(
+      first.creationId,
       challenge.challengeId,
       'runtime-wallet-password',
-      challenge.indexes.map((index) => created.mnemonic[index])
+      challenge.indexes.map((index) => first.mnemonic[index]),
+      disconnected
     )
-    created.mnemonic.fill('')
+    assert.equal(created.backupVerified, true)
+    first.mnemonic.fill('')
+    walletAddress = WalletContractV5R1.create({ publicKey: Buffer.from(created.publicKey, 'hex') }).address.toString()
     const operationId = 'runtime-signed-operation'
     const operation = await wallet.sendTransfer(
       { operationId, messages: [{ address: walletAddress, amount: '1' }] },
@@ -146,8 +160,267 @@ void app
     await reopenedWallet.unlock('runtime-wallet-password')
     assert.equal(reopenedWallet.getOperation(operationId)?.boc, operation.boc)
     assert.equal(broadcasts, 1)
+    const original = reopenedWallet.snapshot().accounts.activeId
+    assert.ok(original)
+    const historyEntry = {
+      id: 'runtime-original-history',
+      type: 'receive' as const,
+      address: walletAddress,
+      amount: '42',
+      timestamp: Date.now(),
+      status: 'confirmed' as const,
+    }
+    await reopenedWallet.getPaymentHistory().add(historyEntry)
+    await reopenedWallet.renameAccount(original, 'Original')
+    const originalIdentity = reopenedWallet.getIdentitySnapshot()
+    assert.ok(originalIdentity)
+    const disconnect = async () => {}
+    await assert.rejects(reopenedWallet.beginWalletCreation('runtime-wrong-password', true), /password/i)
+    const secondDraft = await reopenedWallet.beginWalletCreation('runtime-wallet-password', true)
+    const badChallenge = await reopenedWallet.challengeWalletCreation(secondDraft.creationId, 'runtime-wallet-password')
+    await assert.rejects(
+      reopenedWallet.completeWalletCreation(
+        secondDraft.creationId,
+        badChallenge.challengeId,
+        'runtime-wallet-password',
+        ['invalid-one', 'invalid-two', 'invalid-three'],
+        disconnect
+      ),
+      /words do not match/
+    )
+    assert.equal(reopenedWallet.snapshot().accounts.activeId, original)
+    assert.equal(reopenedWallet.snapshot().accounts.profiles.length, 1)
+    const goodChallenge = await reopenedWallet.challengeWalletCreation(
+      secondDraft.creationId,
+      'runtime-wallet-password'
+    )
+    const second = {
+      ...(await reopenedWallet.completeWalletCreation(
+        secondDraft.creationId,
+        goodChallenge.challengeId,
+        'runtime-wallet-password',
+        goodChallenge.indexes.map((index) => secondDraft.mnemonic[index]),
+        disconnect
+      )),
+      mnemonic: secondDraft.mnemonic,
+    }
+    const secondId = reopenedWallet.snapshot().accounts.activeId
+    assert.ok(secondId && secondId !== original)
+    assert.notEqual(second.addressRaw, created.addressRaw)
+    assert.equal(reopenedWallet.snapshot().transactions.length, 0)
+    assert.equal(reopenedWallet.getOperation(operationId), undefined)
+    assert.equal(second.backupVerified, true)
+    const recoveredPhrase = await reopenedWallet.exportMnemonic('runtime-wallet-password')
+    assert.ok(recoveredPhrase.mnemonic.every((word, index) => word === second.mnemonic[index]))
+    recoveredPhrase.mnemonic.fill('')
+    await assert.rejects(reopenedWallet.exportMnemonic('runtime-wrong-password'), /password/i)
+
+    await reopenedWallet.selectAccount(original, disconnect)
+    assert.equal(reopenedWallet.getState().isLocked, false)
+    assert.equal(reopenedWallet.getState().addressRaw, created.addressRaw)
+    assert.equal(reopenedWallet.getState().backupVerified, true)
+    assert.equal(reopenedWallet.getOperation(operationId)?.boc, operation.boc)
+    assert.ok(reopenedWallet.snapshot().transactions.some(({ id }) => id === historyEntry.id))
+    assert.notEqual(reopenedWallet.getIdentitySnapshot()?.revision, originalIdentity.revision)
+    await assert.rejects(reopenedWallet.getBalance(originalIdentity), /identity changed/)
+
+    const imported = await reopenedWallet.importAdditionalWallet(
+      [...second.mnemonic],
+      'runtime-wallet-password',
+      'v4R2',
+      disconnect
+    )
+    const importedId = reopenedWallet.snapshot().accounts.activeId
+    assert.ok(importedId && importedId !== secondId && importedId !== original)
+    assert.equal(imported.walletVersion, 'v4R2')
+    assert.equal(reopenedWallet.snapshot().transactions.length, 0)
+    await assert.rejects(
+      reopenedWallet.importAdditionalWallet([...second.mnemonic], 'runtime-wallet-password', 'v5R1', disconnect),
+      /already in your wallet list/
+    )
+    assert.equal(reopenedWallet.snapshot().accounts.activeId, importedId)
+    const secondTarget = await reopenedWallet.walletTarget(secondId)
+    const inactiveWords = await reopenedWallet.exportProfileMnemonic(
+      secondId,
+      secondTarget.fingerprint,
+      'runtime-wallet-password'
+    )
+    assert.ok(inactiveWords.mnemonic.every((word, index) => word === second.mnemonic[index]))
+    inactiveWords.mnemonic.fill('')
+    assert.equal(reopenedWallet.snapshot().accounts.activeId, importedId)
+    await reopenedWallet.selectAccount(secondId, disconnect)
+    second.mnemonic.fill('')
+    assert.equal(reopenedWallet.snapshot().accounts.activeId, secondId)
+    assert.equal(reopenedWallet.snapshot().accounts.profiles.length, 3)
+    assert.equal(reopenedWallet.getState().isLocked, false)
+    let releaseSwitch = () => {}
+    let switching = false
+    const switchingWallet = reopenedWallet.selectAccount(original, async () => {
+      switching = true
+      await new Promise<void>((resolve) => {
+        releaseSwitch = resolve
+      })
+    })
+    await until(() => switching, 'wallet switch before manual lock')
+    reopenedWallet.lock()
+    releaseSwitch()
+    await switchingWallet
+    assert.equal(reopenedWallet.getState().isLocked, true)
+    await reopenedWallet.selectAccount(secondId, disconnect)
+    assert.equal(reopenedWallet.getState().isLocked, true)
+    const storedProfiles = reopenedWallet.snapshot().accounts.profiles
     await reopenedWallet.shutdown()
-    report('PASS: wallet vault, backup, durable send and locked restart use disposable Electron storage')
+
+    // An account from the previous multi-wallet format used its own password.
+    const { WalletKeyStorage } = await import('../../../../wallet-engine')
+    const { ElectronSafeStorageAdapter } = await import('../../../adapters/electron-secure-storage')
+    const { writeSecureFileAtomic } = await import('../../../utils/secure-fs')
+    const files = await import('node:fs/promises')
+    const previousId = randomUUID()
+    const previousPath = join(profile, 'wallets', previousId, 'wallet-key.dat')
+    const previousVault = new WalletKeyStorage(new ElectronSafeStorageAdapter(), {
+      filePath: previousPath,
+      files,
+      writeAtomic: writeSecureFileAtomic,
+      delete: async () => {},
+      fingerprint: async () => null,
+      quarantine: async () => {
+        throw new Error('Fixture does not quarantine this vault')
+      },
+    })
+    const previousWallet = await previousVault.generateFromMnemonic('runtime-previous-wallet-password')
+    const previousAddress = WalletContractV5R1.create({ publicKey: previousWallet.keypair.publicKey }).address
+    previousWallet.mnemonic.fill('')
+    previousVault.destroy()
+    await writeFile(
+      join(profile, 'wallet-profiles.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        activeId: secondId,
+        profiles: [
+          ...storedProfiles,
+          {
+            id: previousId,
+            name: null,
+            address: previousAddress.toString(),
+            addressRaw: previousAddress.toRawString(),
+          },
+        ],
+      }),
+      { mode: 0o600 }
+    )
+
+    const multiWallet = new WalletManager(undefined, walletBridge)
+    await multiWallet.init()
+    assert.equal(multiWallet.snapshot().accounts.activeId, secondId)
+    assert.equal(multiWallet.getState().addressRaw, second.addressRaw)
+    assert.equal(multiWallet.getState().isLocked, true)
+    await multiWallet.unlock('runtime-wallet-password')
+    const resumedPhrase = await multiWallet.exportMnemonic('runtime-wallet-password')
+    const resumedChallenge = await multiWallet.createBackupChallenge('runtime-wallet-password')
+    await multiWallet.verifyBackup(
+      resumedChallenge.challengeId,
+      'runtime-wallet-password',
+      resumedChallenge.indexes.map((index) => resumedPhrase.mnemonic[index])
+    )
+    resumedPhrase.mnemonic.fill('')
+    assert.equal(multiWallet.getState().backupVerified, true)
+    multiWallet.setAutoLockMinutes(0.01)
+    await until(() => Boolean(multiWallet.getState().isLocked), 'automatic Wallet lock')
+    multiWallet.setAutoLockMinutes(5)
+    await multiWallet.selectAccount(original, disconnect)
+    assert.equal(multiWallet.getState().isLocked, true)
+    await multiWallet.selectAccount(secondId, disconnect)
+    assert.equal(multiWallet.getState().isLocked, true)
+    await multiWallet.changePassword('runtime-wallet-password', 'runtime-new-wallet-password')
+    assert.equal(multiWallet.getState().isLocked, true)
+    await assert.rejects(multiWallet.unlock('runtime-wallet-password'), /password/i)
+    await multiWallet.unlock('runtime-new-wallet-password')
+    await multiWallet.selectAccount(previousId, disconnect)
+    assert.equal(multiWallet.getState().isLocked, true)
+    assert.equal(multiWallet.snapshot().accounts.needsPreviousPassword, true)
+    await assert.rejects(multiWallet.unlock('runtime-new-wallet-password'), /previous password/i)
+    await multiWallet.unlockShared('runtime-new-wallet-password', 'runtime-previous-wallet-password')
+    assert.equal(multiWallet.getState().addressRaw, previousAddress.toRawString())
+    assert.equal(multiWallet.snapshot().accounts.needsPreviousPassword, false)
+    multiWallet.lock()
+    await multiWallet.unlock('runtime-new-wallet-password')
+    await multiWallet.selectAccount(original, disconnect)
+    assert.equal(multiWallet.getState().isLocked, false)
+    const deleteTarget = await multiWallet.walletTarget(secondId)
+    await multiWallet.removeTarget(secondId, deleteTarget.fingerprint, 'runtime-new-wallet-password')
+    assert.equal(multiWallet.snapshot().accounts.activeId, original)
+    assert.equal(multiWallet.snapshot().accounts.profiles[0].name, 'Original')
+    await multiWallet.unlock('runtime-new-wallet-password')
+    assert.equal(multiWallet.getOperation(operationId)?.boc, operation.boc)
+    assert.ok((await multiWallet.getPaymentHistory().getAll()).some(({ id }) => id === historyEntry.id))
+    await multiWallet.selectAccount(importedId, disconnect)
+    assert.equal(multiWallet.getState().addressRaw, imported.addressRaw)
+    await multiWallet.unlock('runtime-new-wallet-password')
+    let approve = (_value: boolean) => {}
+    let shown = false
+    const staleTransfer = multiWallet
+      .sendTransfer(
+        { operationId: 'runtime-stale-approval', messages: [{ address: walletAddress, amount: '1' }] },
+        () => {
+          shown = true
+          return new Promise<boolean>((resolve) => {
+            approve = resolve
+          })
+        }
+      )
+      .then(
+        () => assert.fail('Approval from the previous wallet was accepted'),
+        (error: unknown) => assert.match(String(error), /Wallet session changed/)
+      )
+    await until(() => shown, 'transfer approval before switching wallets')
+    await multiWallet.selectAccount(original, disconnect)
+    await multiWallet.selectAccount(importedId, disconnect)
+    approve(true)
+    await staleTransfer
+    const forgotten = await multiWallet.getForgetSnapshot()
+    assert.ok(forgotten)
+    await multiWallet.forgetWallet(forgotten.fingerprint)
+    const recoveryDirectory = join(profile, 'wallets', importedId, 'wallet-recovery')
+    const [recoveryId] = await files.readdir(recoveryDirectory)
+    assert.deepEqual(
+      await files.readFile(join(recoveryDirectory, recoveryId, 'wallet-workspace.dat')),
+      await files.readFile(join(profile, 'wallet-workspace.dat'))
+    )
+    await multiWallet.unlock('runtime-new-wallet-password')
+    assert.equal(multiWallet.getOperation(operationId)?.boc, operation.boc)
+    const archived = (await multiWallet.listArchives()).find(({ archiveId }) => archiveId === recoveryId)
+    assert.ok(archived)
+    await multiWallet.restoreArchive(archived, 'runtime-new-wallet-password', 'runtime-new-wallet-password', disconnect)
+    assert.equal(multiWallet.getState().addressRaw, imported.addressRaw)
+    assert.ok(!(await multiWallet.listArchives()).some(({ archiveId }) => archiveId === recoveryId))
+    const restoredId = multiWallet.snapshot().accounts.activeId
+    assert.ok(restoredId)
+    const phrase = await multiWallet.exportMnemonic('runtime-new-wallet-password')
+    await multiWallet.recoverProfile(restoredId, phrase.mnemonic, 'runtime-reset-wallet-password', 'v4R2', disconnect)
+    assert.equal(multiWallet.getState().addressRaw, imported.addressRaw)
+    await multiWallet.selectAccount(original, disconnect)
+    await assert.rejects(multiWallet.unlock('runtime-reset-wallet-password'), /previous Wallet password/i)
+    await multiWallet.unlockShared('runtime-reset-wallet-password', 'runtime-new-wallet-password')
+    assert.equal(multiWallet.getOperation(operationId)?.boc, operation.boc)
+    await multiWallet.selectAccount(previousId, disconnect)
+    const oldVault = await multiWallet.getForgetSnapshot()
+    assert.ok(oldVault)
+    await multiWallet.forgetWallet(oldVault.fingerprint)
+    const obsolete = (await multiWallet.listArchives()).find(({ walletId }) => walletId === previousId)
+    assert.ok(obsolete)
+    const target = await multiWallet.archiveTarget(obsolete)
+    assert.ok(target)
+    await assert.rejects(multiWallet.deleteArchive(obsolete, 'stale-fingerprint'), /changed before deletion/)
+    await multiWallet.deleteArchive(obsolete, target.fingerprint)
+    assert.equal(await multiWallet.archiveTarget(obsolete), null)
+    assert.equal(multiWallet.snapshot().accounts.activeId, original)
+    assert.ok(multiWallet.snapshot().accounts.profiles.some(({ id }) => id === restoredId))
+    assert.equal(broadcasts, 1)
+    await multiWallet.shutdown()
+    report(
+      'PASS: one Wallet password protects created, imported and migrated wallets across switching, restart and password change'
+    )
 
     const { TabManager } = await import('../../tabs')
     const { setMainWindow } = await import('../../main')
@@ -187,6 +460,7 @@ void app
     })
     setMainWindow(window)
     await window.loadURL('data:text/html,<body>Runtime fixture</body>')
+
     const send = window.webContents.send.bind(window.webContents)
     if (visible) {
       window.show()

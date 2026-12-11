@@ -63,10 +63,29 @@ export const WalletTransactionSchema = z.object({
 
 export type WalletTransaction = z.infer<typeof WalletTransactionSchema>
 
+const WalletProfileIdSchema = z.union([z.literal('legacy'), z.uuid()])
+const WalletProfileNameSchema = z.string().trim().min(1).max(48)
+export const WalletProfileSchema = z.object({
+  id: WalletProfileIdSchema,
+  name: WalletProfileNameSchema.nullable(),
+  number: z.number().int().positive().optional(),
+  address: z.string(),
+  addressRaw: z.string(),
+})
+export const WalletProfilesSchema = z.object({
+  activeId: WalletProfileIdSchema.nullable(),
+  profiles: z.array(WalletProfileSchema),
+  passwordShared: z.boolean().optional(),
+  needsPreviousPassword: z.boolean().optional(),
+  nextNumber: z.number().int().positive().optional(),
+})
+export type WalletProfiles = z.infer<typeof WalletProfilesSchema>
+
 export const WalletSnapshotSchema = WalletStateSchema.extend({
   revision: z.number().int().nonnegative().safe(),
   sessionRevision: z.number().int().nonnegative().safe(),
   transactions: z.array(WalletTransactionSchema),
+  accounts: WalletProfilesSchema.optional(),
 })
 export type WalletSnapshot = z.infer<typeof WalletSnapshotSchema>
 
@@ -126,11 +145,24 @@ export const walletCreateContract = defineRequest({
   input: z.tuple([
     z.object({
       password: WalletPasswordSchema.optional(),
+      additional: z.literal(true).optional(),
     }),
   ]),
-  output: WalletStateSchema.extend({ mnemonic: RecoveryMnemonicSchema }),
-  errors: ['WALLET_ALREADY_EXISTS', 'WALLET_PASSWORD_REQUIRED', 'WALLET_CREATE_FAILED'],
+  output: z.object({
+    creationId: z.uuid(),
+    sessionRevision: z.number().int().nonnegative().safe(),
+    mnemonic: RecoveryMnemonicSchema,
+  }),
+  errors: ['WALLET_ALREADY_EXISTS', 'WALLET_PASSWORD_REQUIRED', 'INVALID_PASSWORD', 'WALLET_CREATE_FAILED'],
   redaction: 'secret',
+})
+
+export const walletCancelCreationContract = defineRequest({
+  ...mainBase,
+  channel: WALLET_CONTRACT_CHANNELS.cancelCreation,
+  input: z.tuple([z.uuid()]),
+  output: MutationSchema,
+  errors: ['WALLET_CREATION_CANCEL_FAILED'],
 })
 
 export const walletGetStateContract = defineRequest({
@@ -150,6 +182,56 @@ export const walletGetSnapshotContract = defineRequest({
   input: z.tuple([]),
   output: WalletSnapshotSchema,
   errors: ['WALLET_STATE_UNAVAILABLE'],
+})
+export const WalletArchiveReferenceSchema = z.object({
+  walletId: WalletProfileIdSchema,
+  archiveId: z.string().regex(/^\d{13}-[a-f0-9-]{36}$/),
+})
+const WalletArchiveSchema = WalletArchiveReferenceSchema.extend({
+  address: z.string(),
+  date: z.number().int().nonnegative(),
+})
+export type WalletArchiveReference = z.infer<typeof WalletArchiveReferenceSchema>
+export type WalletArchive = z.infer<typeof WalletArchiveSchema>
+
+export const walletListArchivesContract = defineRequest({
+  ...mainBase,
+  channel: WALLET_CONTRACT_CHANNELS.listArchives,
+  input: z.tuple([]),
+  output: z.array(WalletArchiveSchema),
+  errors: ['WALLET_ARCHIVES_UNAVAILABLE'],
+})
+export const walletRestoreArchiveContract = defineRequest({
+  ...mainBase,
+  channel: WALLET_CONTRACT_CHANNELS.restoreArchive,
+  rateLimit: passwordRateLimit,
+  input: z.tuple([WalletArchiveReferenceSchema, WalletPasswordSchema.optional(), WalletPasswordSchema]),
+  output: WalletStateSchema,
+  errors: ['WALLET_RESTORE_FAILED', 'INVALID_PASSWORD', 'WALLET_ALREADY_EXISTS'],
+  redaction: 'secret',
+})
+
+export const walletDeleteArchiveContract = defineRequest({
+  ...mainBase,
+  channel: WALLET_CONTRACT_CHANNELS.deleteArchive,
+  input: z.tuple([WalletArchiveReferenceSchema]),
+  output: MutationSchema,
+  errors: ['WALLET_NOT_FOUND', 'WALLET_DELETE_FAILED', 'USER_CANCELLED'],
+})
+
+export const walletSelectAccountContract = defineRequest({
+  ...mainBase,
+  channel: WALLET_CONTRACT_CHANNELS.selectAccount,
+  input: z.tuple([WalletProfileIdSchema]),
+  output: MutationSchema,
+  errors: ['WALLET_SELECT_FAILED'],
+})
+export const walletRenameAccountContract = defineRequest({
+  ...mainBase,
+  channel: WALLET_CONTRACT_CHANNELS.renameAccount,
+  input: z.tuple([WalletProfileIdSchema, WalletProfileNameSchema]),
+  output: MutationSchema,
+  errors: ['WALLET_RENAME_FAILED'],
 })
 export const walletDecryptCommentContract = defineRequest({
   ...mainBase,
@@ -199,6 +281,7 @@ export const walletSendContract = defineRequest({
     z.boolean().optional(),
     z.string().uuid().optional(),
     WalletSendJettonSchema.optional(),
+    z.number().int().nonnegative().safe().optional(),
   ]),
   output: WalletTransactionSchema,
   errors: [
@@ -428,9 +511,22 @@ export const walletPayForXhrContract = defineRequest({
 export const walletImportContract = defineRequest({
   ...mainBase,
   channel: WALLET_CONTRACT_CHANNELS.importWallet,
-  input: z.tuple([RecoveryMnemonicSchema, WalletPasswordSchema, WalletVersionSchema]),
+  input: z.tuple([
+    RecoveryMnemonicSchema,
+    WalletPasswordSchema,
+    WalletVersionSchema,
+    z.union([z.literal(true), WalletProfileIdSchema]).optional(),
+  ]),
   output: WalletStateSchema,
-  errors: ['INVALID_MNEMONIC', 'WALLET_PASSWORD_REQUIRED', 'WALLET_IMPORT_FAILED', 'USER_CANCELLED'],
+  errors: [
+    'INVALID_MNEMONIC',
+    'WALLET_PASSWORD_REQUIRED',
+    'INVALID_PASSWORD',
+    'WALLET_IMPORT_FAILED',
+    'WALLET_ALREADY_EXISTS',
+    'WALLET_RECOVERY_MISMATCH',
+    'USER_CANCELLED',
+  ],
   redaction: 'secret',
 })
 export const walletDiscoverAccountsContract = defineRequest({
@@ -445,9 +541,9 @@ export const walletExportMnemonicContract = defineRequest({
   ...mainBase,
   rateLimit: passwordRateLimit,
   channel: WALLET_CONTRACT_CHANNELS.exportMnemonic,
-  input: z.tuple([WalletPasswordSchema.optional()]),
+  input: z.tuple([WalletPasswordSchema.optional(), WalletProfileIdSchema.optional()]),
   output: z.object({ mnemonic: RecoveryMnemonicSchema }),
-  errors: ['USER_CANCELLED', 'MNEMONIC_UNAVAILABLE'],
+  errors: ['USER_CANCELLED', 'INVALID_PASSWORD', 'MNEMONIC_UNAVAILABLE'],
   redaction: 'secret',
 })
 export const walletPublishReserveKeysContract = defineRequest({
@@ -476,7 +572,7 @@ export const walletDeleteContract = defineRequest({
   ...mainBase,
   rateLimit: passwordRateLimit,
   channel: WALLET_CONTRACT_CHANNELS.deleteWallet,
-  input: z.tuple([WalletPasswordSchema]),
+  input: z.tuple([WalletPasswordSchema, WalletProfileIdSchema.optional()]),
   output: WalletStateSchema,
   errors: [
     'WALLET_NOT_FOUND',
@@ -487,21 +583,13 @@ export const walletDeleteContract = defineRequest({
   ],
   redaction: 'secret',
 })
-export const walletForgetContract = defineRequest({
-  ...mainBase,
-  channel: WALLET_CONTRACT_CHANNELS.forgetWallet,
-  input: z.tuple([]),
-  output: WalletStateSchema,
-  errors: ['WALLET_NOT_FOUND', 'WALLET_FORGET_FAILED', 'USER_CANCELLED'],
-  redaction: 'sensitive',
-})
 export const walletUnlockContract = defineRequest({
   ...mainBase,
   rateLimit: passwordRateLimit,
   channel: WALLET_CONTRACT_CHANNELS.unlock,
-  input: z.tuple([WalletPasswordSchema]),
+  input: z.tuple([WalletPasswordSchema, WalletPasswordSchema.optional()]),
   output: WalletStateSchema,
-  errors: ['WALLET_NOT_FOUND', 'INVALID_PASSWORD', 'WALLET_UNLOCK_FAILED'],
+  errors: ['WALLET_NOT_FOUND', 'INVALID_PASSWORD', 'WALLET_PREVIOUS_PASSWORD_REQUIRED', 'WALLET_UNLOCK_FAILED'],
   redaction: 'secret',
 })
 export const walletLockContract = defineRequest({
@@ -523,7 +611,12 @@ export const walletMarkBackupVerifiedContract = defineRequest({
   ...mainBase,
   rateLimit: passwordRateLimit,
   channel: WALLET_CONTRACT_CHANNELS.markBackupVerified,
-  input: z.tuple([z.string().uuid(), WalletPasswordSchema.optional(), z.array(z.string().min(1).max(32)).length(3)]),
+  input: z.tuple([
+    z.uuid(),
+    WalletPasswordSchema.optional(),
+    z.array(z.string().min(1).max(32)).length(3),
+    z.uuid().optional(),
+  ]),
   output: WalletStateSchema,
   errors: ['WALLET_NOT_FOUND', 'BACKUP_VERIFICATION_FAILED'],
   redaction: 'secret',
@@ -532,7 +625,7 @@ export const walletCreateBackupChallengeContract = defineRequest({
   ...mainBase,
   rateLimit: passwordRateLimit,
   channel: WALLET_CONTRACT_CHANNELS.createBackupChallenge,
-  input: z.tuple([WalletPasswordSchema.optional()]),
+  input: z.tuple([WalletPasswordSchema.optional(), z.uuid().optional()]),
   output: z.object({
     challengeId: z.string().uuid(),
     indexes: z.array(z.number().int().min(0).max(23)).length(3),
@@ -636,9 +729,15 @@ export const walletRetryOperationContract = defineRequest({
 
 export const WALLET_REQUEST_CONTRACTS = [
   walletGetSnapshotContract,
+  walletListArchivesContract,
+  walletRestoreArchiveContract,
+  walletDeleteArchiveContract,
+  walletSelectAccountContract,
+  walletRenameAccountContract,
   walletDecryptCommentContract,
   walletRetryOperationContract,
   walletCreateContract,
+  walletCancelCreationContract,
   walletGetStateContract,
   walletRetrySystemStorageContract,
   walletGetBalanceContract,
@@ -662,7 +761,6 @@ export const WALLET_REQUEST_CONTRACTS = [
   walletExportMnemonicContract,
   walletPublishReserveKeysContract,
   walletDeleteContract,
-  walletForgetContract,
   walletUnlockContract,
   walletLockContract,
   walletSetupPasswordContract,

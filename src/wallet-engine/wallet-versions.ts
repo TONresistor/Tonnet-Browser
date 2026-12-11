@@ -1,6 +1,6 @@
 import type { Address, StateInit } from '@ton/core'
 import { WalletContractV3R1, WalletContractV3R2, WalletContractV4, WalletContractV5R1 } from '@ton/ton'
-import { mnemonicToPrivateKey, mnemonicValidate } from '@ton/crypto'
+import { mnemonicNew, mnemonicToPrivateKey, mnemonicValidate } from '@ton/crypto'
 import { z } from 'zod'
 
 export const WalletVersionSchema = z.enum(['v3R1', 'v3R2', 'v4R2', 'v5R1'])
@@ -31,6 +31,10 @@ export function deriveWalletKeyPair(mnemonic: string[]) {
   return mnemonicToPrivateKey(mnemonic)
 }
 
+export function generateWalletMnemonic(): Promise<string[]> {
+  return mnemonicNew(24)
+}
+
 export function createWalletContract(
   version: WalletVersion,
   publicKey: Buffer,
@@ -50,7 +54,7 @@ export function createWalletContract(
 
 export async function discoverWalletAccounts(
   mnemonic: string[],
-  bridge: { getBalance(address: string): Promise<string> }
+  bridge?: { getBalance(address: string): Promise<string> }
 ): Promise<WalletAccountCandidate[]> {
   if (!(await validateTonMnemonic(mnemonic))) throw new Error('Invalid mnemonic phrase')
   const keypair = await deriveWalletKeyPair(mnemonic)
@@ -60,7 +64,7 @@ export async function discoverWalletAccounts(
         const contract = createWalletContract(version, keypair.publicKey)
         let balance: string | null = null
         try {
-          balance = await bridge.getBalance(contract.address.toString())
+          balance = (await bridge?.getBalance(contract.address.toString())) ?? null
         } catch {
           balance = null
         }

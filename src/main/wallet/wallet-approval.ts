@@ -24,6 +24,7 @@ export function requestWalletTransferApproval(
   overlayManager: OverlayManager,
   transfer: {
     address: string
+    source?: string
     amount: string
     recipients?: readonly { address: string; amount: string }[]
     domain?: string
@@ -75,6 +76,7 @@ export function requestWalletTransferApproval(
               ? `${formatGram(transfer.amount, transfer.jetton.decimals)} ${transfer.jetton.symbol ?? sendCopy.jetton}`
               : `${formatGram(transfer.amount)} GRAM`),
           rows: [
+            ...(transfer.source ? [{ label: 'From wallet', value: transfer.source }] : []),
             ...(transfer.swap && swapCopy
               ? [
                   { label: swapCopy.minimum, value: transfer.swap.minimum },
@@ -185,7 +187,9 @@ export function requestWalletTransferApproval(
 export function requestWalletReplacementApproval(
   overlayManager: OverlayManager,
   currentAddress: string,
-  replacement: { address: string; version: string }
+  replacement: { address: string; version: string },
+  name?: string | null,
+  resettingPassword = false
 ): Promise<boolean> {
   return new Promise((resolve) => {
     const window = getMainWindow()
@@ -198,10 +202,15 @@ export function requestWalletReplacementApproval(
       {
         type: 'approval',
         iconTon: true,
-        title: 'Replace active wallet?',
-        warning: 'The current encrypted wallet will be preserved as a local recovery backup.',
+        title: resettingPassword ? 'Recover wallet and set a new Wallet password?' : 'Replace active wallet?',
+        warning: resettingPassword
+          ? 'Other wallets will still require the previous Wallet password or their own recovery phrases.'
+          : 'The current encrypted wallet will be preserved as a local recovery backup.',
         rows: [
-          { label: 'Current wallet', value: currentAddress || 'Unreadable wallet file' },
+          {
+            label: 'Current wallet',
+            value: name ? `${name} · ${currentAddress}` : currentAddress || 'Unreadable wallet file',
+          },
           { label: 'New wallet', value: replacement.address },
           { label: 'New account type', value: `${replacement.version} · TON` },
         ],
@@ -220,7 +229,13 @@ export function requestWalletReplacementApproval(
   })
 }
 
-export function requestWalletDeletionApproval(overlayManager: OverlayManager, address: string): Promise<boolean> {
+export function requestWalletDeletionApproval(
+  overlayManager: OverlayManager,
+  address: string,
+  name?: string | null,
+  nextWallet?: string,
+  backup = false
+): Promise<boolean> {
   return new Promise((resolve) => {
     const window = getMainWindow()
     if (!window) return resolve(false)
@@ -232,46 +247,17 @@ export function requestWalletDeletionApproval(overlayManager: OverlayManager, ad
       {
         type: 'approval',
         iconTon: true,
-        title: 'Permanently delete wallet?',
-        warning: 'The active wallet and all local recovery backups will be deleted.',
-        rows: [{ label: 'Wallet', value: address || 'Unreadable wallet file' }],
+        title: backup ? 'Permanently delete this wallet backup?' : 'Permanently delete wallet?',
+        warning: backup
+          ? 'This permanently removes the selected encrypted copy from this device.'
+          : 'This permanently removes the wallet keys stored on this device.',
+        rows: [
+          { label: 'Wallet', value: name ? `${name} · ${address}` : address || 'Unreadable wallet file' },
+          ...(nextWallet ? [{ label: 'Next active wallet', value: nextWallet }] : []),
+        ],
         actions: [
           { id: 'deny', label: 'Cancel' },
           { id: 'approve', label: 'Delete', primary: true },
-        ],
-      },
-      (actionType) => {
-        overlayManager.hide(id)
-        resolve(actionType === 'approve')
-      },
-      { autoDismiss: false }
-    )
-    if (!shown) resolve(false)
-  })
-}
-
-export function requestWalletForgetApproval(overlayManager: OverlayManager, address: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    const window = getMainWindow()
-    if (!window) return resolve(false)
-    const id = `wallet-forget-${crypto.randomUUID()}`
-    const { approval, forget } = getWalletTransferMessages(getSetting('appearance').language)
-    const bounds = window.getContentBounds()
-    const shown = overlayManager.show(
-      id,
-      { x: 0, y: 0, width: bounds.width, height: bounds.height },
-      {
-        type: 'approval',
-        iconTon: true,
-        title: forget.title,
-        warning: forget.warning,
-        rows: [
-          { label: forget.wallet, value: address || forget.unreadable },
-          { label: forget.recovery, value: forget.saved },
-        ],
-        actions: [
-          { id: 'deny', label: approval.cancel },
-          { id: 'approve', label: forget.remove, primary: true },
         ],
       },
       (actionType) => {

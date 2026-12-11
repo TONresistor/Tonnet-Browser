@@ -2,7 +2,13 @@
 export const BOOKMARKS_CHANNELS = { load: 'bookmarks:load', save: 'bookmarks:save' } as const
 export const WALLET_CONTRACT_CHANNELS = {
   create: 'wallet:create',
+  cancelCreation: 'wallet:cancel-creation',
   getState: 'wallet:get-state',
+  listArchives: 'wallet:list-archives',
+  restoreArchive: 'wallet:restore-archive',
+  deleteArchive: 'wallet:delete-archive',
+  selectAccount: 'wallet:select-account',
+  renameAccount: 'wallet:rename-account',
   getSnapshot: 'wallet:get-snapshot',
   decryptComment: 'wallet:decrypt-comment',
   retrySystemStorage: 'wallet:retry-system-storage',
@@ -28,7 +34,6 @@ export const WALLET_CONTRACT_CHANNELS = {
   exportMnemonic: 'wallet:export-mnemonic',
   publishReserveKeys: 'wallet:publish-reserve-keys',
   deleteWallet: 'wallet:delete',
-  forgetWallet: 'wallet:forget',
   unlock: 'wallet:unlock',
   lock: 'wallet:lock',
   setupPassword: 'wallet:setup-password',

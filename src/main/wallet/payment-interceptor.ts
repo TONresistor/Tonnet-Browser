@@ -209,9 +209,11 @@ export class PaymentInterceptor {
   ): Promise<void> {
     const paymentId = crypto.randomUUID()
     const session = request.session
+    const history = this.walletManager.getPaymentHistory?.() ?? this.walletHistoryManager
     let signed = false
 
     try {
+      if (!this.isCurrentSession(walletIdentity, walletSession)) throw new Error('Wallet changed before payment')
       const pendingTx: WalletTransaction = {
         id: paymentId,
         type: 'x402',
@@ -223,7 +225,7 @@ export class PaymentInterceptor {
         x402Domain: domain,
         x402Url: request.url,
       }
-      await this.walletHistoryManager.add(pendingTx)
+      await history.add(pendingTx)
 
       if (!reservationId) throw new Error('Payment reservation missing')
       await this.paymentPolicyStore.persistReservation(reservationId, paymentId, `mainnet:${walletIdentity.addressRaw}`)
@@ -247,8 +249,11 @@ export class PaymentInterceptor {
         redirect: 'error',
       })
 
+      if (accountGeneration !== this.accountGeneration || !this.isCurrentSession(walletIdentity, walletSession)) return
+
       if (retryResponse.ok) {
-        await this.walletHistoryManager.updateStatus(paymentId, 'pending')
+        await history.updateStatus(paymentId, 'pending')
+        if (!this.isCurrentSession(walletIdentity, walletSession)) return
 
         this.emitPaymentNotification(buildNotification(paymentId, domain, request.url, paymentReq, 'completed'))
 
@@ -265,7 +270,8 @@ export class PaymentInterceptor {
         log.event('info', 'payment.completed', 'HTTP 402 payment completed')
       } else {
         const errorText = await readBoundedBody(retryResponse, MAX_RESPONSE_BODY).catch(() => 'read error')
-        await this.walletHistoryManager.updateStatus(paymentId, 'pending')
+        await history.updateStatus(paymentId, 'pending')
+        if (!this.isCurrentSession(walletIdentity, walletSession)) return
 
         this.emitPaymentNotification(
           buildNotification(
@@ -283,7 +289,7 @@ export class PaymentInterceptor {
     } catch (err) {
       if (reservationId && !signed && !this.walletManager.getOperation?.(paymentId))
         this.paymentPolicyStore.rollbackPayment(reservationId)
-      await this.walletHistoryManager
+      await history
         .updateStatus(paymentId, signed || Boolean(this.walletManager.getOperation?.(paymentId)) ? 'pending' : 'failed')
         .catch((err) => log.debug('Failed to update payment history status:', err))
 
@@ -322,6 +328,7 @@ export class PaymentInterceptor {
     }
 
     if (pending.xhrResolver) {
+      const history = this.walletManager.getPaymentHistory?.() ?? this.walletHistoryManager
       let signed = false
       try {
         if (!pending.reservationId) throw new Error('Payment reservation missing')
@@ -364,7 +371,11 @@ export class PaymentInterceptor {
           x402Domain: pending.domain,
           x402Url: pending.request.url,
         }
-        await this.walletHistoryManager.add(tx)
+        await history.add(tx)
+        if (!this.isCurrentSession(pending.walletIdentity, pending.walletSession)) {
+          pending.xhrResolver({ success: false, error: 'wallet-changed' })
+          return
+        }
 
         this.emitPaymentNotification(
           buildNotification(paymentId, pending.domain, pending.request.url, pending.paymentReq, 'completed')
@@ -463,6 +474,7 @@ export class PaymentInterceptor {
     if (!walletIdentity) return { success: false, error: 'wallet-not-created' }
     const walletSession = this.walletManager.getSessionRevision()
     const accountGeneration = this.accountGeneration
+    const history = this.walletManager.getPaymentHistory?.() ?? this.walletHistoryManager
 
     const wc = webContents.fromId(webContentsId)
     if (!wc) {
@@ -571,7 +583,8 @@ export class PaymentInterceptor {
           x402Domain: originalDomain,
           x402Url: url,
         }
-        await this.walletHistoryManager.add(tx)
+        await history.add(tx)
+        if (!this.isCurrentSession(walletIdentity, walletSession)) return { success: false, error: 'wallet-changed' }
 
         this.emitPaymentNotification(buildNotification(paymentId, originalDomain, url, paymentReq, 'completed'))
         log.debug(`XHR payment signed for ${originalDomain}`)

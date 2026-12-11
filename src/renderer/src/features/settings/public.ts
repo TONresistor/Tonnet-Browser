@@ -8,7 +8,7 @@ export function openStorageSettings() {
 export function openWalletRecoverySettings() {
   const state = useUIStore.getState()
   state.setSettingsActiveSection('wallet')
-  state.setWalletManagementIntent('import')
+  state.setWalletManagementIntent('recover')
 }
 
 export const useSeedingEnabled = () => usePreferencesStore((state) => state.draft.seedingEnabled)

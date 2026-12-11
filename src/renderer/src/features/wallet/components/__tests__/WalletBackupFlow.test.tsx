@@ -45,8 +45,8 @@ describe('wallet backup flow separation', () => {
     expect(container.textContent).toContain('secret-one')
     expect(container.querySelectorAll('input:not([type="checkbox"])')).toHaveLength(0)
     const acknowledgement = container.querySelector<HTMLInputElement>('input[type="checkbox"]')
-    const continueButton = Array.from(container.querySelectorAll('button')).find((button) =>
-      button.textContent?.includes('I saved it')
+    const continueButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'I saved it'
     )
     expect(acknowledgement).not.toBeNull()
     expect(continueButton?.disabled).toBe(true)

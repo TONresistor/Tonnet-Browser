@@ -15,6 +15,11 @@ import {
   walletBalanceUpdatedContract,
   walletGetStateContract,
   walletGetSnapshotContract,
+  walletSelectAccountContract,
+  walletListArchivesContract,
+  walletRestoreArchiveContract,
+  walletDeleteArchiveContract,
+  walletRenameAccountContract,
   walletDecryptCommentContract,
   walletSnapshotChangedContract,
   walletRetrySystemStorageContract,
@@ -23,8 +28,8 @@ import {
   walletApprovePaymentContract,
   walletClearHistoryContract,
   walletCreateContract,
+  walletCancelCreationContract,
   walletDeleteContract,
-  walletForgetContract,
   walletExportKeyContract,
   walletExportMnemonicContract,
   walletPublishReserveKeysContract,
@@ -59,18 +64,18 @@ import { WALLET_SYSTEM_STORAGE_RETRY_TOKEN } from '../../../shared/constants'
 import { getReserveKeyMessages } from '../../../shared/reserve-key-messages'
 import { getSwapSystemMessages } from '../../../shared/swap-system-messages'
 import { getWalletTransferMessages } from '../../../shared/wallet-transfer-messages'
+import { PreviousWalletPasswordRequired, WalletAlreadyRegistered, WalletRecoveryMismatch } from '../../wallet/manager'
 import { getSetting } from '../../settings'
 import { TonConnectManifestLoader } from '../../tonconnect/manifest-loader'
 
 import { ipcFailure, ownIpcEmitterListener, secureContractHandle, tonsiteContractHandle } from '../contract-handler'
 import {
   requestWalletDeletionApproval,
-  requestWalletForgetApproval,
   requestWalletReplacementApproval,
   requestWalletTransferApproval,
 } from '../../wallet/wallet-approval'
 import { deriveWalletAccount, discoverWalletAccounts } from '../../wallet/wallet-versions'
-import { WalletDecryptionError, WalletEngineError } from '../../../wallet-engine'
+import { WalletDecryptionError, WalletEngineError, WalletSystemStorageError } from '../../../wallet-engine'
 
 import {
   buildWalletSwap,
@@ -164,6 +169,10 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
       }
     }
   }
+  const disconnectActiveWallet = async () => {
+    paymentInterceptor.clearAccountState()
+    await tonConnectService.clearSessions()
+  }
   const getViewSnapshot = () => {
     const snapshot = walletGetSnapshotContract.output.parse(walletManager.snapshot())
     return { ...snapshot, transactions: snapshot.transactions.map(formatHistoryTransaction) }
@@ -185,12 +194,15 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
     emitContractToRenderer(walletNewTransactionContract, formatHistoryTransaction(tx))
   })
 
-  secureContractHandle(walletCreateContract, async ({ password }) => {
-    if (walletManager.getState().isCreated) ipcFailure('WALLET_ALREADY_EXISTS', 'Wallet already exists')
+  secureContractHandle(walletCreateContract, async ({ password, additional }) => {
+    if (!additional && walletManager.getState().isCreated) ipcFailure('WALLET_ALREADY_EXISTS', 'Wallet already exists')
     try {
-      return await walletManager.create({ password })
+      if (!password) ipcFailure('WALLET_PASSWORD_REQUIRED', 'A wallet password is required')
+      return await walletManager.beginWalletCreation(password, Boolean(additional))
     } catch (error) {
       const message = toError(error).message
+      if (error instanceof WalletDecryptionError && additional)
+        ipcFailure('INVALID_PASSWORD', 'Invalid Wallet password', false, error)
       if (message === 'Wallet already exists') {
         ipcFailure('WALLET_ALREADY_EXISTS', 'Wallet already exists', false, error)
       }
@@ -201,11 +213,82 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
     }
   })
 
+  secureContractHandle(walletCancelCreationContract, async (id) => {
+    try {
+      await walletManager.cancelWalletCreation(id)
+      return { success: true as const }
+    } catch (error) {
+      ipcFailure('WALLET_CREATION_CANCEL_FAILED', 'Unable to cancel wallet creation', false, error)
+    }
+  })
+
   secureContractHandle(walletGetStateContract, () => {
     return walletManager.getState()
   })
 
   secureContractHandle(walletGetSnapshotContract, getViewSnapshot)
+
+  secureContractHandle(walletListArchivesContract, async () => {
+    try {
+      return await walletManager.listArchives()
+    } catch (error) {
+      ipcFailure('WALLET_ARCHIVES_UNAVAILABLE', 'Unable to list archived wallets', false, error)
+    }
+  })
+
+  secureContractHandle(walletRestoreArchiveContract, async (archive, previousPassword, password) => {
+    try {
+      return await walletManager.restoreArchive(archive, previousPassword, password, disconnectActiveWallet)
+    } catch (error) {
+      if (error instanceof WalletAlreadyRegistered)
+        ipcFailure('WALLET_ALREADY_EXISTS', 'This wallet is already in your wallet list')
+      if (error instanceof WalletDecryptionError)
+        ipcFailure('INVALID_PASSWORD', 'Unable to open the archive with the supplied passwords', false, error)
+      ipcFailure('WALLET_RESTORE_FAILED', 'Unable to restore the archived wallet', false, error)
+    }
+  })
+
+  secureContractHandle(walletDeleteArchiveContract, async (reference) => {
+    const target = await walletManager.archiveTarget(reference).catch(() => null)
+    if (!target) ipcFailure('WALLET_NOT_FOUND', 'Wallet backup not found')
+    const date = new Intl.DateTimeFormat(getSetting('appearance').language, { dateStyle: 'medium' }).format(
+      target.archive.date
+    )
+    if (
+      !(await requestWalletDeletionApproval(
+        overlayManager,
+        target.archive.address || 'Wallet backup',
+        date,
+        undefined,
+        true
+      ))
+    )
+      ipcFailure('USER_CANCELLED', 'Wallet deletion cancelled')
+    try {
+      await walletManager.deleteArchive(reference, target.fingerprint)
+      return { success: true as const }
+    } catch (error) {
+      ipcFailure('WALLET_DELETE_FAILED', 'Unable to delete wallet backup', false, error)
+    }
+  })
+
+  secureContractHandle(walletSelectAccountContract, async (id) => {
+    try {
+      await walletManager.selectAccount(id, disconnectActiveWallet)
+      return { success: true as const }
+    } catch (error) {
+      ipcFailure('WALLET_SELECT_FAILED', 'Unable to switch wallets', false, error)
+    }
+  })
+
+  secureContractHandle(walletRenameAccountContract, async (id, name) => {
+    try {
+      await walletManager.renameAccount(id, name)
+      return { success: true as const }
+    } catch (error) {
+      ipcFailure('WALLET_RENAME_FAILED', 'Unable to rename wallet', false, error)
+    }
+  })
 
   secureContractHandle(walletDecryptCommentContract, async (request) => {
     if (walletManager.getState().isLocked) ipcFailure('WALLET_LOCKED', 'Unlock the wallet to decrypt this comment')
@@ -282,9 +365,12 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
       comment?: string,
       encryptedComment = false,
       operationId: string = crypto.randomUUID(),
-      jetton?: WalletSendJetton
+      jetton?: WalletSendJetton,
+      expectedSession?: number
     ) => {
       const messages = getTransferErrors()
+      if (expectedSession !== undefined && expectedSession !== walletManager.getSessionRevision())
+        ipcFailure('IDENTITY_CHANGED', messages.identityChanged)
       const state = walletManager.getState()
       if (!state.isCreated) ipcFailure('WALLET_UNAVAILABLE', messages.walletUnavailable)
       if (state.needsPasswordSetup) ipcFailure('WALLET_PASSWORD_REQUIRED', messages.passwordRequired)
@@ -325,6 +411,7 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
                 const decision = await requestWalletTransferApproval(
                   overlayManager,
                   {
+                    source: formatWalletAddress(review.identity.addressRaw),
                     address: token.recipient,
                     amount: token.amount,
                     domain,
@@ -347,6 +434,7 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
             requestWalletTransferApproval(
               overlayManager,
               {
+                source: formatWalletAddress(review.identity.addressRaw),
                 address: review.messages[0].address,
                 amount: review.messages[0].amount,
                 domain: review.domain,
@@ -473,6 +561,7 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
         { operationId: id, context: 'swap', validUntil: display.expiresAt, messages: [{ ...message, bounce: true }] },
         async (review) => {
           const decision = await requestWalletTransferApproval(overlayManager, {
+            source: formatWalletAddress(review.identity.addressRaw),
             address: message.address,
             amount: message.amount,
             estimatedFee: review.estimatedFee,
@@ -522,6 +611,7 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
         const decision = await requestWalletTransferApproval(
           overlayManager,
           {
+            source: formatWalletAddress(review.identity.addressRaw),
             address: formatWalletAddress(jetton?.recipient ?? review.messages[0].address),
             amount:
               jetton?.amount ??
@@ -671,9 +761,8 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
 
   secureContractHandle(walletDiscoverAccountsContract, async (mnemonic) => {
     const bridge = tonBridgeProviders.wallet.getBridge()
-    if (!bridge) ipcFailure('BRIDGE_DISCONNECTED', 'Bridge not connected')
     try {
-      return await discoverWalletAccounts(mnemonic, bridge)
+      return await discoverWalletAccounts(mnemonic, bridge ?? undefined)
     } catch (error) {
       const invalid = toError(error).message === 'Invalid mnemonic phrase'
       ipcFailure(
@@ -687,9 +776,10 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
     }
   })
 
-  secureContractHandle(walletImportContract, async (mnemonic, password, walletVersion) => {
+  secureContractHandle(walletImportContract, async (mnemonic, password, walletVersion, additional?: true | string) => {
     const current = walletManager.getState()
-    if (current.isCreated || current.decryptFailed) {
+    if (!additional && (current.isCreated || current.decryptFailed)) {
+      const revision = walletManager.snapshot().sessionRevision
       let replacement: Awaited<ReturnType<typeof deriveWalletAccount>>
       try {
         replacement = await deriveWalletAccount(mnemonic, walletVersion)
@@ -699,12 +789,32 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
       if (!(await requestWalletReplacementApproval(overlayManager, current.address, replacement))) {
         ipcFailure('USER_CANCELLED', 'Wallet import cancelled')
       }
+      if (walletManager.snapshot().sessionRevision !== revision) {
+        ipcFailure('WALLET_IMPORT_FAILED', 'The active wallet changed during recovery')
+      }
     }
-    paymentInterceptor.clearAccountState()
+    if (!additional) paymentInterceptor.clearAccountState()
     let result: WalletState
     try {
-      result = await walletManager.importWallet(mnemonic, password, walletVersion)
+      if (typeof additional === 'string') {
+        const { profile } = await walletManager.walletTarget(additional)
+        const recovered = await deriveWalletAccount(mnemonic, walletVersion)
+        if (profile.addressRaw !== recovered.addressRaw) throw new WalletRecoveryMismatch()
+        if (!(await requestWalletReplacementApproval(overlayManager, profile.address, recovered, profile.name, true)))
+          ipcFailure('USER_CANCELLED', 'Wallet recovery cancelled')
+        return await walletManager.recoverProfile(additional, mnemonic, password, walletVersion, disconnectActiveWallet)
+      }
+      result = additional
+        ? await walletManager.importAdditionalWallet(mnemonic, password, walletVersion, disconnectActiveWallet)
+        : await walletManager.importWallet(mnemonic, password, walletVersion)
     } catch (error) {
+      if (error instanceof IpcBoundaryError) throw error
+      if (error instanceof WalletAlreadyRegistered)
+        ipcFailure('WALLET_ALREADY_EXISTS', 'This wallet is already in your wallet list')
+      if (error instanceof WalletRecoveryMismatch)
+        ipcFailure('WALLET_RECOVERY_MISMATCH', 'The recovery phrase does not match this wallet')
+      if (error instanceof WalletDecryptionError && additional)
+        ipcFailure('INVALID_PASSWORD', 'Invalid Wallet password', false, error)
       const message = toError(error).message
       const code =
         message === 'Invalid mnemonic phrase'
@@ -723,11 +833,39 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
         code === 'INVALID_MNEMONIC' ? undefined : error
       )
     }
-    await clearAccountScopedState()
+    if (!additional) await clearAccountScopedState()
     return result
   })
 
-  secureContractHandle(walletDeleteContract, async (password) => {
+  secureContractHandle(walletDeleteContract, async (password, id?: string) => {
+    if (id) {
+      let target: Awaited<ReturnType<typeof walletManager.walletTarget>>
+      try {
+        target = await walletManager.walletTarget(id)
+      } catch (error) {
+        ipcFailure('WALLET_NOT_FOUND', 'Wallet not found', false, error)
+      }
+      const accounts = walletManager.snapshot().accounts
+      const next = accounts.activeId === id ? accounts.profiles.find((profile) => profile.id !== id) : undefined
+      const nextWallet = next ? (next.name ? `${next.name} · ${next.address}` : next.address) : undefined
+      if (
+        !(await requestWalletDeletionApproval(overlayManager, target.profile.address, target.profile.name, nextWallet))
+      )
+        ipcFailure('USER_CANCELLED', 'Wallet deletion cancelled')
+      const activeBefore = walletManager.snapshot().accounts.activeId
+      try {
+        const result = await walletManager.removeTarget(id, target.fingerprint, password)
+        if (activeBefore === id) {
+          paymentInterceptor.clearAccountState()
+          await clearAccountScopedState()
+        }
+        return result
+      } catch (error) {
+        if (error instanceof WalletDecryptionError)
+          ipcFailure('INVALID_PASSWORD', 'Invalid wallet password', false, error)
+        ipcFailure('WALLET_DELETE_FAILED', 'Unable to delete wallet', false, error)
+      }
+    }
     const state = walletManager.getState()
     if (!state.isCreated && !state.decryptFailed) {
       ipcFailure('WALLET_NOT_FOUND', 'No wallet to delete')
@@ -759,31 +897,11 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
     return result
   })
 
-  secureContractHandle(walletForgetContract, async () => {
-    const language = getSetting('appearance').language
-    const { forget } = getWalletTransferMessages(language)
-    const { WALLET_UNAVAILABLE } = getReserveKeyMessages(language).errors
-    const state = walletManager.getState()
-    if (!state.isCreated && !state.decryptFailed) ipcFailure('WALLET_NOT_FOUND', WALLET_UNAVAILABLE)
-    const snapshot = await walletManager.getForgetSnapshot()
-    if (!snapshot) ipcFailure('WALLET_NOT_FOUND', WALLET_UNAVAILABLE)
-    if (!(await requestWalletForgetApproval(overlayManager, state.address))) {
-      ipcFailure('USER_CANCELLED', forget.cancelled)
-    }
-    paymentInterceptor.clearAccountState()
-    let result: WalletState
-    try {
-      result = await walletManager.forgetWallet(snapshot.fingerprint)
-    } catch (error) {
-      ipcFailure('WALLET_FORGET_FAILED', forget.failed, false, error)
-    }
-    await clearAccountScopedState()
-    return result
-  })
-
-  secureContractHandle(walletExportMnemonicContract, async (password?: string) => {
-    const state = walletManager.getState()
-    if (!state.passwordProtected && process.platform === 'darwin' && systemPreferences.canPromptTouchID()) {
+  secureContractHandle(walletExportMnemonicContract, async (password?: string, id?: string) => {
+    const target = id ? await walletManager.walletTarget(id).catch(() => null) : null
+    if (id && !target) ipcFailure('MNEMONIC_UNAVAILABLE', 'Unable to open the selected wallet')
+    const passwordProtected = target?.passwordProtected ?? walletManager.getState().passwordProtected
+    if (!passwordProtected && process.platform === 'darwin' && systemPreferences.canPromptTouchID()) {
       try {
         await systemPreferences.promptTouchID('Show TON wallet recovery phrase')
       } catch (error) {
@@ -791,8 +909,13 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
       }
     }
     try {
-      return await walletManager.exportMnemonic(password)
+      return id && target
+        ? await walletManager.exportProfileMnemonic(id, target.fingerprint, password)
+        : await walletManager.exportMnemonic(password)
     } catch (error) {
+      if (error instanceof WalletDecryptionError && !(error instanceof WalletSystemStorageError)) {
+        ipcFailure('INVALID_PASSWORD', 'Unable to unlock the wallet with this password', false, error)
+      }
       ipcFailure('MNEMONIC_UNAVAILABLE', 'Mnemonic is unavailable', false, error)
     }
   })
@@ -811,7 +934,7 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
         async ({ address, amount, estimatedFee, mlHash, slhHash }) => {
           const decision = await requestWalletTransferApproval(
             overlayManager,
-            { address, amount, estimatedFee, readOnly: true, reserveKeys: { mlHash, slhHash } },
+            { source: address, address, amount, estimatedFee, readOnly: true, reserveKeys: { mlHash, slhHash } },
             approvalId
           )
           return decision.action === 'approve'
@@ -827,11 +950,15 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
     }
   })
 
-  secureContractHandle(walletUnlockContract, async (password) => {
+  secureContractHandle(walletUnlockContract, async (password, previousPassword?: string) => {
     if (!walletManager.getState().isCreated) ipcFailure('WALLET_NOT_FOUND', 'No wallet exists')
     try {
-      return await walletManager.unlock(password)
+      return previousPassword
+        ? await walletManager.unlockShared(password, previousPassword)
+        : await walletManager.unlock(password)
     } catch (error) {
+      if (error instanceof PreviousWalletPasswordRequired)
+        ipcFailure('WALLET_PREVIOUS_PASSWORD_REQUIRED', error.message, false, error)
       ipcFailure('INVALID_PASSWORD', 'Invalid wallet password', false, error)
     }
   })
@@ -850,23 +977,36 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
     }
   })
 
-  secureContractHandle(walletCreateBackupChallengeContract, async (password?: string) => {
+  secureContractHandle(walletCreateBackupChallengeContract, async (password?: string, creationId?: string) => {
     const state = walletManager.getState()
-    if (!state.isCreated || !state.publicKey) ipcFailure('WALLET_NOT_FOUND', 'No wallet exists')
+    if (!creationId && (!state.isCreated || !state.publicKey)) ipcFailure('WALLET_NOT_FOUND', 'No wallet exists')
     try {
-      return await walletManager.createBackupChallenge(password)
+      return creationId
+        ? await walletManager.challengeWalletCreation(creationId, password)
+        : await walletManager.createBackupChallenge(password)
     } catch (error) {
       ipcFailure('BACKUP_CHALLENGE_FAILED', 'Unable to create backup challenge', false, error)
     }
   })
 
-  secureContractHandle(walletMarkBackupVerifiedContract, async (challengeId, password, answers) => {
-    try {
-      return await walletManager.verifyBackup(challengeId, password, answers)
-    } catch (error) {
-      ipcFailure('BACKUP_VERIFICATION_FAILED', 'Unable to verify wallet backup', false, error)
+  secureContractHandle(
+    walletMarkBackupVerifiedContract,
+    async (challengeId, password, answers, creationId?: string) => {
+      try {
+        return creationId
+          ? await walletManager.completeWalletCreation(
+              creationId,
+              challengeId,
+              password,
+              answers,
+              disconnectActiveWallet
+            )
+          : await walletManager.verifyBackup(challengeId, password, answers)
+      } catch (error) {
+        ipcFailure('BACKUP_VERIFICATION_FAILED', 'Unable to verify wallet backup', false, error)
+      }
     }
-  })
+  )
 
   secureContractHandle(walletChangePasswordContract, async (currentPassword, nextPassword) => {
     if (!walletManager.getState().isCreated) ipcFailure('WALLET_NOT_FOUND', 'No wallet exists')

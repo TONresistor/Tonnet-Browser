@@ -171,6 +171,9 @@ vi.mock('../validation', () => {
 // Mock wallet manager
 vi.mock('../../wallet/manager', () => ({
   WalletManager: vi.fn(),
+  PreviousWalletPasswordRequired: class extends Error {},
+  WalletAlreadyRegistered: class extends Error {},
+  WalletRecoveryMismatch: class extends Error {},
 }))
 
 // Mock wallet history
@@ -302,10 +305,8 @@ function createMockRegistry(): ServiceRegistry {
           })
         ),
         authenticatePassword: vi.fn(() => Promise.resolve()),
-        getForgetSnapshot: vi.fn(() => Promise.resolve({ fingerprint: 'wallet-fingerprint' })),
-        forgetWallet: vi.fn(() =>
-          Promise.resolve({ isCreated: false, address: '', addressRaw: '', publicKey: '', balance: '0' })
-        ),
+        archiveTarget: vi.fn(),
+        deleteArchive: vi.fn().mockResolvedValue(undefined),
         deleteWallet: vi.fn(() =>
           Promise.resolve({ isCreated: false, address: '', addressRaw: '', publicKey: '', balance: '0' })
         ),
@@ -891,41 +892,30 @@ describe('IPC Handlers', () => {
       expect(mockRegistry.walletManager.deleteWallet).toHaveBeenCalledWith('correct horse battery staple', identity)
     })
 
-    it('forgets a locked wallet without its password after confirmation', async () => {
-      vi.mocked(mockRegistry.walletManager.getState).mockReturnValue({
-        isCreated: true,
-        address: 'UQCurrent',
-        passwordProtected: true,
-        isLocked: true,
-      } as never)
-      vi.mocked(mockRegistry.overlayManager.show).mockImplementation((_id, _bounds, _content, callback) => {
-        callback?.('approve', {})
-        return true
+    it('deletes only the confirmed old wallet copy', async () => {
+      const reference = { walletId: 'legacy', archiveId: '1780000000000-42c55a1a-069e-448b-8585-529a08a0192c' }
+      vi.mocked(mockRegistry.walletManager.archiveTarget).mockResolvedValue({
+        archive: { ...reference, address: 'UQBackup', date: 1780000000000 },
+        fingerprint: 'old-copy-fingerprint',
       })
-      const handler = mockHandlers.get(IPC_CHANNELS.WALLET_FORGET)!
-
-      await expect(handler(createMockEvent())).resolves.toMatchObject({ isCreated: false })
-      expect(mockRegistry.walletManager.authenticatePassword).not.toHaveBeenCalled()
-      expect(mockRegistry.walletManager.forgetWallet).toHaveBeenCalledWith('wallet-fingerprint')
-      expect(mockRegistry.walletHistoryManager.clear).not.toHaveBeenCalled()
-    })
-
-    it('forgets an unreadable wallet without requiring a loaded identity', async () => {
-      vi.mocked(mockRegistry.walletManager.getState).mockReturnValue({
-        isCreated: false,
-        address: '',
-        passwordProtected: false,
-        decryptFailed: true,
-      } as never)
-      vi.mocked(mockRegistry.overlayManager.show).mockImplementation((_id, _bounds, _content, callback) => {
-        callback?.('approve', {})
-        return true
+      vi.mocked(mockRegistry.overlayManager.show)
+        .mockImplementationOnce((_id, _bounds, _content, callback) => {
+          callback?.('deny', {})
+          return true
+        })
+        .mockImplementationOnce((_id, _bounds, _content, callback) => {
+          callback?.('approve', {})
+          return true
+        })
+      const handler = mockHandlers.get(IPC_CHANNELS.WALLET_DELETE_ARCHIVE)!
+      await expect(handler(createMockEvent(), reference)).resolves.toMatchObject({
+        ok: false,
+        error: { code: 'USER_CANCELLED' },
       })
-      const handler = mockHandlers.get(IPC_CHANNELS.WALLET_FORGET)!
-
-      await expect(handler(createMockEvent())).resolves.toMatchObject({ isCreated: false })
-      expect(mockRegistry.walletManager.getIdentitySnapshot).not.toHaveBeenCalled()
-      expect(mockRegistry.walletManager.forgetWallet).toHaveBeenCalledWith('wallet-fingerprint')
+      expect(mockRegistry.walletManager.deleteArchive).not.toHaveBeenCalled()
+      await expect(handler(createMockEvent(), reference)).resolves.toMatchObject({ success: true })
+      expect(mockRegistry.walletManager.deleteArchive).toHaveBeenCalledWith(reference, 'old-copy-fingerprint')
+      expect(mockRegistry.walletManager.deleteWallet).not.toHaveBeenCalled()
     })
 
     it('clears account-scoped state after a wallet import succeeds', async () => {

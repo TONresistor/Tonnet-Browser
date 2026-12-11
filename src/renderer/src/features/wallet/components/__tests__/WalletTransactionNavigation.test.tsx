@@ -8,6 +8,8 @@ const walletMock = vi.hoisted(() => ({
   state: {} as Record<string, unknown>,
   getJettons: vi.fn(),
   getNfts: vi.fn(),
+  cancelCreation: vi.fn().mockResolvedValue(undefined),
+  takeCreatedWalletBackup: vi.fn(),
 }))
 
 vi.mock('zustand/react/shallow', () => ({
@@ -15,6 +17,7 @@ vi.mock('zustand/react/shallow', () => ({
 }))
 
 vi.mock('@/features/wallet/store', () => ({
+  takeCreatedWalletBackup: walletMock.takeCreatedWalletBackup,
   useWalletStore: Object.assign((selector: (state: Record<string, unknown>) => unknown) => selector(walletMock.state), {
     getState: () => walletMock.state,
   }),
@@ -23,6 +26,7 @@ vi.mock('@/features/wallet/store', () => ({
 vi.mock('@/features/wallet/client', () => ({
   walletClient: {
     resolveRecipient: vi.fn(),
+    cancelCreation: walletMock.cancelCreation,
     setSensitiveDisplay: vi.fn(),
     getJettons: walletMock.getJettons,
     getNfts: walletMock.getNfts,
@@ -61,6 +65,7 @@ const transaction: WalletTransaction = {
 
 function storeState(): Record<string, unknown> {
   return {
+    accounts: { activeId: null, profiles: [] },
     isCreated: true,
     address: `0:${'22'.repeat(32)}`,
     balance: '5000000000',
@@ -71,6 +76,7 @@ function storeState(): Record<string, unknown> {
     decryptFailed: false,
     weakEncryption: false,
     isLocked: false,
+    sessionRevision: 1,
     needsPasswordSetup: false,
     passwordProtected: false,
     backupVerified: true,
@@ -87,7 +93,6 @@ function storeState(): Record<string, unknown> {
     createBackupChallenge: vi.fn(),
     exportMnemonic: vi.fn(),
     lock: vi.fn(),
-    forgetWallet: vi.fn(),
   }
 }
 
@@ -100,6 +105,8 @@ describe('wallet transaction navigation', () => {
     walletMock.state = storeState()
     walletMock.getJettons.mockReset()
     walletMock.getNfts.mockReset()
+    walletMock.cancelCreation.mockClear()
+    walletMock.takeCreatedWalletBackup.mockReset()
     container = document.createElement('div')
     document.body.appendChild(container)
     root = createRoot(container)
@@ -347,6 +354,38 @@ describe('wallet transaction navigation', () => {
     expect(container.querySelector('input[type="password"]')).not.toBeNull()
     expect(container.querySelector('button[aria-label="Lock wallet"]')).toBeNull()
     expect(container.textContent).not.toContain('tabs.transactions')
+  })
+
+  it('shows the backup after creating a wallet in Settings without requesting the password again', async () => {
+    const mnemonic = Array.from({ length: 24 }, (_, index) => `created-word-${index}`)
+    walletMock.state = { ...walletMock.state, backupVerified: true, passwordProtected: true }
+    walletMock.takeCreatedWalletBackup.mockReturnValueOnce({
+      creationId: 'fixture-creation',
+      mnemonic,
+      password: 'fixture-wallet-password',
+      sessionRevision: 1,
+    })
+    const { WalletPage } = await import('../WalletPage')
+    await act(async () => root.render(<WalletPage />))
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+
+    expect(container.querySelector('input[type="password"]')).toBeNull()
+    expect(walletMock.state.exportMnemonic).not.toHaveBeenCalled()
+    expect(container.textContent).not.toContain(mnemonic[0])
+    const reveal = Array.from(container.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('export.showButton')
+    )
+    await act(async () => reveal?.click())
+    expect(container.textContent).toContain(mnemonic[0])
+    const shownWord = mnemonic[0]
+    const cancel = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'common:buttons.cancel'
+    )
+    expect(cancel).toBeDefined()
+    await act(async () => cancel?.click())
+    expect(walletMock.cancelCreation).toHaveBeenCalledWith('fixture-creation')
+    expect(container.textContent).not.toContain(shownWord)
+    expect(container.textContent).toContain('tabs.transactions')
   })
 
   it('removes displayed recovery words when the full wallet advances to its backup challenge', async () => {

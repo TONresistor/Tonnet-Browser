@@ -11,6 +11,8 @@ interface WalletPasswordFieldsProps {
   onConfirmationChange?: (value: string) => void
   disabled?: boolean
   autoFocus?: boolean
+  existing?: boolean
+  passwordLabel?: string
   passwordInputRef?: Ref<HTMLInputElement>
   labels?: { password: string; showPassword: string; hidePassword: string }
 }
@@ -22,6 +24,8 @@ export function WalletPasswordFields({
   onConfirmationChange,
   disabled,
   autoFocus,
+  existing,
+  passwordLabel,
   passwordInputRef,
   labels,
 }: WalletPasswordFieldsProps) {
@@ -35,8 +39,8 @@ export function WalletPasswordFields({
           type={visible ? 'text' : 'password'}
           value={password}
           onChange={(event) => onPasswordChange(event.target.value)}
-          placeholder={labels?.password ?? t('passwordFields.password')}
-          autoComplete="new-password"
+          placeholder={passwordLabel ?? labels?.password ?? t('passwordFields.password')}
+          autoComplete={existing ? 'current-password' : 'new-password'}
           autoFocus={autoFocus}
           disabled={disabled}
           className="pr-10"

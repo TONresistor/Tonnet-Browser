@@ -47,8 +47,15 @@ interface WalletSidebarProps {
   onClose: () => void
 }
 
-export function WalletSidebar({ onClose }: WalletSidebarProps) {
+export function WalletSidebar(props: WalletSidebarProps) {
+  const activeId = useWalletStore((state) => state.accounts.activeId)
+  return <WalletSidebarContent {...props} key={activeId ?? 'legacy'} />
+}
+
+function WalletSidebarContent({ onClose }: WalletSidebarProps) {
   const { t } = useTranslation('wallet')
+  const needsPreviousPassword = useWalletStore((state) => state.accounts.needsPreviousPassword)
+  const [previousPassword, setPreviousPassword] = useState('')
   const {
     isCreated,
     address,
@@ -69,7 +76,6 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
     refreshBalance,
     unlock,
     setupPassword,
-    forgetWallet,
   } = useWalletStore(
     useShallow((s) => ({
       isCreated: s.isCreated,
@@ -91,7 +97,6 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
       refreshBalance: s.refreshBalance,
       unlock: s.unlock,
       setupPassword: s.setupPassword,
-      forgetWallet: s.forgetWallet,
     }))
   )
   const openOrSwitchToTab = useOpenOrSwitchBrowserTab()
@@ -175,7 +180,9 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
     setSecurityError(null)
     try {
       if (needsPasswordSetup) await setupPassword(walletPassword)
+      else if (needsPreviousPassword && previousPassword) await unlock(walletPassword, previousPassword)
       else await unlock(walletPassword)
+      setPreviousPassword('')
       setWalletPassword('')
       setWalletPasswordConfirm('')
     } catch {
@@ -183,7 +190,7 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
     } finally {
       setSecurityPending(false)
     }
-  }, [needsPasswordSetup, setupPassword, t, unlock, walletPassword])
+  }, [needsPasswordSetup, needsPreviousPassword, previousPassword, setupPassword, t, unlock, walletPassword])
 
   const handleRecoverWallet = useCallback(() => {
     openWalletRecoverySettings()
@@ -323,7 +330,6 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
         <WalletForgotPasswordScreen
           compact
           onRecover={handleRecoverWallet}
-          onForget={forgetWallet}
           onBack={() => setForgotPasswordOpen(false)}
           onClose={onClose}
         />
@@ -342,6 +348,9 @@ export function WalletSidebar({ onClose }: WalletSidebarProps) {
         }}
         onConfirmation={needsPasswordSetup ? setWalletPasswordConfirm : undefined}
         onSubmit={handleSecuritySubmit}
+        previousPassword={
+          isLocked && needsPreviousPassword ? { value: previousPassword, onChange: setPreviousPassword } : undefined
+        }
         onForgotPassword={isLocked ? () => setForgotPasswordOpen(true) : undefined}
         onOpenFull={handleOpenWallet}
         onClose={onClose}

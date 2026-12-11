@@ -17,8 +17,8 @@ import type {
   walletApprovePaymentContract,
   walletClearHistoryContract,
   walletCreateContract,
+  walletCancelCreationContract,
   walletDeleteContract,
-  walletForgetContract,
   walletExportKeyContract,
   walletExportMnemonicContract,
   walletPublishReserveKeysContract,
@@ -28,6 +28,12 @@ import type {
   walletGetNftsContract,
   walletGetStateContract,
   walletGetSnapshotContract,
+  walletSelectAccountContract,
+  walletListArchivesContract,
+  walletRestoreArchiveContract,
+  walletDeleteArchiveContract,
+  WalletArchiveReference,
+  walletRenameAccountContract,
   walletDecryptCommentContract,
   walletRetrySystemStorageContract,
   walletImportContract,
@@ -335,10 +341,26 @@ const electronAPI = {
 
   // Wallet
   wallet: {
-    create: (options: { password?: string }) =>
+    create: (options: { password?: string; additional?: true }) =>
       invokeChannel<typeof walletCreateContract>(IPC_CHANNELS.WALLET_CREATE, options),
+    cancelCreation: (id: string) =>
+      invokeChannel<typeof walletCancelCreationContract>(IPC_CHANNELS.WALLET_CANCEL_CREATION, id),
     getState: () => invokeChannel<typeof walletGetStateContract>(IPC_CHANNELS.WALLET_GET_STATE),
     getSnapshot: () => invokeChannel<typeof walletGetSnapshotContract>(IPC_CHANNELS.WALLET_GET_SNAPSHOT),
+    listArchives: () => invokeChannel<typeof walletListArchivesContract>(IPC_CHANNELS.WALLET_LIST_ARCHIVES),
+    restoreArchive: (archive: WalletArchiveReference, previousPassword: string | undefined, password: string) =>
+      invokeChannel<typeof walletRestoreArchiveContract>(
+        IPC_CHANNELS.WALLET_RESTORE_ARCHIVE,
+        archive,
+        previousPassword,
+        password
+      ),
+    deleteArchive: (archive: WalletArchiveReference) =>
+      invokeChannel<typeof walletDeleteArchiveContract>(IPC_CHANNELS.WALLET_DELETE_ARCHIVE, archive),
+    selectAccount: (id: string) =>
+      invokeChannel<typeof walletSelectAccountContract>(IPC_CHANNELS.WALLET_SELECT_ACCOUNT, id),
+    renameAccount: (id: string, name: string) =>
+      invokeChannel<typeof walletRenameAccountContract>(IPC_CHANNELS.WALLET_RENAME_ACCOUNT, id, name),
     decryptComment: (request: { sender: string; body: string }) =>
       invokeChannel<typeof walletDecryptCommentContract>(IPC_CHANNELS.WALLET_DECRYPT_COMMENT, request),
     retrySystemStorage: () =>
@@ -350,7 +372,8 @@ const electronAPI = {
       comment?: string,
       encryptedComment?: boolean,
       operationId?: string,
-      jetton?: WalletSendJetton
+      jetton?: WalletSendJetton,
+      expectedSession?: number
     ) =>
       invokeChannel<typeof walletSendContract>(
         IPC_CHANNELS.WALLET_SEND,
@@ -359,7 +382,8 @@ const electronAPI = {
         comment,
         encryptedComment,
         operationId,
-        jetton
+        jetton,
+        expectedSession
       ),
     getSwapAssets: () => invokeChannel<typeof walletGetSwapAssetsContract>(IPC_CHANNELS.WALLET_GET_SWAP_ASSETS),
     getSwapAssetLogo: (master: string) =>
@@ -393,27 +417,43 @@ const electronAPI = {
       invokeChannel<typeof walletRejectPaymentContract>(IPC_CHANNELS.WALLET_REJECT_PAYMENT, paymentId),
     discoverAccounts: (mnemonic: string[]) =>
       invokeChannel<typeof walletDiscoverAccountsContract>(IPC_CHANNELS.WALLET_DISCOVER_ACCOUNTS, mnemonic),
-    importWallet: (mnemonic: string[], password: string, walletVersion: 'v3R1' | 'v3R2' | 'v4R2' | 'v5R1') =>
-      invokeChannel<typeof walletImportContract>(IPC_CHANNELS.WALLET_IMPORT, mnemonic, password, walletVersion),
-    exportMnemonic: (password?: string) =>
-      invokeChannel<typeof walletExportMnemonicContract>(IPC_CHANNELS.WALLET_EXPORT_MNEMONIC, password),
+    importWallet: (
+      mnemonic: string[],
+      password: string,
+      walletVersion: 'v3R1' | 'v3R2' | 'v4R2' | 'v5R1',
+      additional?: true | string
+    ) =>
+      invokeChannel<typeof walletImportContract>(
+        IPC_CHANNELS.WALLET_IMPORT,
+        mnemonic,
+        password,
+        walletVersion,
+        additional
+      ),
+    exportMnemonic: (password?: string, id?: string) =>
+      invokeChannel<typeof walletExportMnemonicContract>(IPC_CHANNELS.WALLET_EXPORT_MNEMONIC, password, id),
     publishReserveKeys: (password?: string) =>
       invokeChannel<typeof walletPublishReserveKeysContract>(IPC_CHANNELS.WALLET_PUBLISH_RESERVE_KEYS, password),
-    deleteWallet: (password: string) =>
-      invokeChannel<typeof walletDeleteContract>(IPC_CHANNELS.WALLET_DELETE, password),
-    forgetWallet: () => invokeChannel<typeof walletForgetContract>(IPC_CHANNELS.WALLET_FORGET),
-    unlock: (password: string) => invokeChannel<typeof walletUnlockContract>(IPC_CHANNELS.WALLET_UNLOCK, password),
+    deleteWallet: (password: string, id?: string) =>
+      invokeChannel<typeof walletDeleteContract>(IPC_CHANNELS.WALLET_DELETE, password, id),
+    unlock: (password: string, previousPassword?: string) =>
+      invokeChannel<typeof walletUnlockContract>(IPC_CHANNELS.WALLET_UNLOCK, password, previousPassword),
     lock: () => invokeChannel<typeof walletLockContract>(IPC_CHANNELS.WALLET_LOCK),
     setupPassword: (password: string) =>
       invokeChannel<typeof walletSetupPasswordContract>(IPC_CHANNELS.WALLET_SETUP_PASSWORD, password),
-    createBackupChallenge: (password?: string) =>
-      invokeChannel<typeof walletCreateBackupChallengeContract>(IPC_CHANNELS.WALLET_CREATE_BACKUP_CHALLENGE, password),
-    markBackupVerified: (challengeId: string, password: string | undefined, answers: string[]) =>
+    createBackupChallenge: (password?: string, creationId?: string) =>
+      invokeChannel<typeof walletCreateBackupChallengeContract>(
+        IPC_CHANNELS.WALLET_CREATE_BACKUP_CHALLENGE,
+        password,
+        creationId
+      ),
+    markBackupVerified: (challengeId: string, password: string | undefined, answers: string[], creationId?: string) =>
       invokeChannel<typeof walletMarkBackupVerifiedContract>(
         IPC_CHANNELS.WALLET_MARK_BACKUP_VERIFIED,
         challengeId,
         password,
-        answers
+        answers,
+        creationId
       ),
     changePassword: (currentPassword: string, nextPassword: string) =>
       invokeChannel<typeof walletChangePasswordContract>(

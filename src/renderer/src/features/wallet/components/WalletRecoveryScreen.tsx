@@ -19,11 +19,11 @@ export function WalletRecoveryScreen(props: {
   selected: WalletAccountCandidate | null
   onRecoveryInput: (value: string) => void
   onPassword: (value: string) => void
-  onConfirmation: (value: string) => void
+  resetSharedPassword?: boolean
+  onConfirmation?: (value: string) => void
   onSelect: (candidate: WalletAccountCandidate) => void
   onImport: () => void | Promise<void>
   onBack?: () => void
-  onRemoveFromDevice?: () => void
 }) {
   const { t } = useTranslation('wallet')
   const wordCount = props.recoveryInput
@@ -70,12 +70,21 @@ export function WalletRecoveryScreen(props: {
               </span>
               {props.recoveryError && <span className="text-xs text-destructive">{props.recoveryError}</span>}
             </div>
+            {props.resetSharedPassword && (
+              <p className="text-sm text-muted-foreground">
+                {t('accounts.resetPasswordImpact', {
+                  defaultValue:
+                    'Other wallets will still need the previous Wallet password or their own recovery phrases.',
+                })}
+              </p>
+            )}
             {props.passwordRequired && (
               <WalletPasswordFields
                 password={props.password}
                 confirmation={props.confirmation}
                 onPasswordChange={props.onPassword}
                 onConfirmationChange={props.onConfirmation}
+                passwordLabel={t('accounts.newPassword', { defaultValue: 'New Wallet password' })}
                 disabled={props.isLoading}
               />
             )}
@@ -103,17 +112,6 @@ export function WalletRecoveryScreen(props: {
                   ? 'Find wallet accounts'
                   : 'Import selected account'}
             </ActionButton>
-            {props.onRemoveFromDevice && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={props.onRemoveFromDevice}
-                className="w-full text-destructive hover:bg-destructive/10 hover:text-destructive"
-              >
-                Remove this wallet from this device
-              </Button>
-            )}
           </div>
         </div>
       </div>
