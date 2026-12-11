@@ -185,6 +185,7 @@ describe('ChatPage', () => {
     })
 
     expect(container.textContent).toContain('Bridge not connected')
+    expect(container.textContent).not.toContain('Connecting to the room')
   })
 
   it('shows manual DNS instructions only on request and copies category and value separately', async () => {
