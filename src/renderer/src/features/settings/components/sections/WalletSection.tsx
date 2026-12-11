@@ -53,8 +53,11 @@ export const WalletSection = memo(function WalletSection({ onDirtyChange, sectio
   const [saved, setSaved] = useState<WalletSettings>(DEFAULT_WALLET_SETTINGS)
   const [draft, setDraft] = useState<WalletSettings>(DEFAULT_WALLET_SETTINGS)
   const [isLoading, setIsLoading] = useState(true)
+  const [autoLockInput, setAutoLockInput] = useState<string | null>(null)
 
-  const hasChanges = JSON.stringify(saved) !== JSON.stringify(draft)
+  const minutes = autoLockInput !== null && /^\d+$/.test(autoLockInput) ? Number(autoLockInput) : null
+  const nextAutoLock = minutes !== null && minutes <= 1440 ? minutes : draft.autoLockMinutes
+  const hasChanges = JSON.stringify(saved) !== JSON.stringify({ ...draft, autoLockMinutes: nextAutoLock })
 
   // Load settings on mount
   useEffect(() => {
@@ -73,6 +76,7 @@ export const WalletSection = memo(function WalletSection({ onDirtyChange, sectio
         ['indexerEnabled', 'indexerEndpoint', 'indexerApiKey'].some((key) =>
           Object.prototype.hasOwnProperty.call(values, key)
         )
+      if (change.reset || !initialized || values?.autoLockMinutes !== undefined) setAutoLockInput(null)
       setSaved(next)
       setDraft((current) =>
         replaceIndexerDraft
@@ -111,21 +115,25 @@ export const WalletSection = memo(function WalletSection({ onDirtyChange, sectio
 
   const saveToMain = useCallback(async () => {
     try {
+      const next = { ...draft, autoLockMinutes: nextAutoLock }
       await walletClient.updateSettings({
-        autoLockMinutes: draft.autoLockMinutes,
+        autoLockMinutes: next.autoLockMinutes,
         indexerEnabled: draft.indexerEnabled,
         indexerEndpoint: draft.indexerEndpoint,
         indexerApiKey: draft.indexerApiKey,
       })
-      setSaved(draft)
+      setSaved(next)
+      setDraft(next)
+      setAutoLockInput(null)
     } catch (err) {
       log.error('Failed to save wallet settings:', err)
       throw err
     }
-  }, [draft])
+  }, [draft, nextAutoLock])
 
   const discardChanges = useCallback(() => {
     setDraft(saved)
+    setAutoLockInput(null)
   }, [saved])
 
   // Notify parent of dirty state + expose save/discard handle via ref
@@ -147,32 +155,31 @@ export const WalletSection = memo(function WalletSection({ onDirtyChange, sectio
     <div>
       <SectionHeader title={t('wallet.title')} description={t('wallet.description')} />
 
-      {/* Wallet management: export / import */}
-      <WalletManagementPanel />
-
-      {tonConnectEnabled && <ConnectedAppsPanel />}
-
-      <div className="mt-4">
-        <GroupHeader title="Wallet security" />
-        <div className="settings-group px-4">
+      <WalletManagementPanel
+        autoLock={
           <SettingRow
             label="Auto-lock"
             description="Clear the decrypted signing key after this many minutes. Use 0 only if you understand the risk."
           >
             <TextInput
-              value={String(draft.autoLockMinutes)}
+              value={autoLockInput ?? String(draft.autoLockMinutes)}
               onChange={(value) => {
-                const minutes = Number.parseInt(value, 10)
-                if (Number.isInteger(minutes) && minutes >= 0 && minutes <= 1440) {
-                  updateDraft({ autoLockMinutes: minutes })
-                }
+                if (/^\d*$/.test(value)) setAutoLockInput(value)
               }}
+              onBlur={() => {
+                updateDraft({ autoLockMinutes: nextAutoLock })
+                setAutoLockInput(null)
+              }}
+              inputMode="numeric"
+              className="w-24 text-right tabular-nums"
               placeholder="5"
               ariaLabel="Wallet auto-lock minutes"
             />
           </SettingRow>
-        </div>
-      </div>
+        }
+      />
+
+      {tonConnectEnabled && <ConnectedAppsPanel />}
 
       <div className="mt-4">
         <GroupHeader title={t('wallet.historyGroup', { defaultValue: 'Blockchain data' })} />
