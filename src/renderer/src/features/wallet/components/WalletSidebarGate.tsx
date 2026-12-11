@@ -5,12 +5,13 @@ import { Button } from '@/components/ui/button'
 import { ActionButton } from '@/components/ui/ios/ActionButton'
 import { WalletPasswordFields } from './WalletPasswordFields'
 import { SecureLockIcon } from '@/components/ui/SecureLockIcon'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 
 type SidebarGateMode = 'unlock' | 'setup' | 'backup'
 
 export function WalletSidebarGate({
   mode,
+  walletTitle,
   password,
   confirmation,
   pending,
@@ -24,6 +25,7 @@ export function WalletSidebarGate({
   previousPassword,
 }: {
   mode: SidebarGateMode
+  walletTitle?: ReactNode
   password: string
   confirmation?: string
   pending: boolean
@@ -62,11 +64,17 @@ export function WalletSidebarGate({
   return (
     <div className="flex h-full flex-col border-l border-border bg-[hsl(var(--elevation-1))]">
       <div className="flex items-center justify-between border-b border-border px-4 py-3">
-        <div className="flex items-center gap-2">
-          <AppIcon name="wallet" className="h-4 w-4 text-icon" />
-          <span className="text-sm font-semibold text-heading">{t('page.title')}</span>
+        <div className="flex min-w-0 items-center gap-2">
+          <AppIcon name="wallet" className="h-4 w-4 shrink-0 text-icon" />
+          <span className="min-w-0 text-sm font-semibold text-heading">{walletTitle ?? t('page.title')}</span>
         </div>
-        <Button variant="glass" size="icon" className="size-8" onClick={onClose} aria-label={t('common:buttons.close')}>
+        <Button
+          variant="glass"
+          size="icon"
+          className="size-8 shrink-0"
+          onClick={onClose}
+          aria-label={t('common:buttons.close')}
+        >
           <X className="h-3.5 w-3.5" aria-hidden="true" />
         </Button>
       </div>

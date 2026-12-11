@@ -1,13 +1,14 @@
 import { ActionButton } from '@/components/ui/ios/ActionButton'
 import { SecureLockIcon } from '@/components/ui/SecureLockIcon'
 import { WalletPasswordFields } from './WalletPasswordFields'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type SecurityMode = 'setup' | 'unlock' | 'backup'
 
 interface WalletSecurityScreenProps {
   mode: SecurityMode
+  walletTitle?: ReactNode
   password: string
   confirmation?: string
   error?: string | null
@@ -40,6 +41,7 @@ const COPY: Record<SecurityMode, { title: string; description: string; action: s
 
 export function WalletSecurityScreen({
   mode,
+  walletTitle,
   password,
   confirmation,
   error,
@@ -70,6 +72,7 @@ export function WalletSecurityScreen({
         }`}
       >
         <div>
+          {walletTitle && <div className="mb-1 text-sm font-medium text-muted-foreground">{walletTitle}</div>}
           <h2 className="font-semibold text-heading">{copy.title}</h2>
           <p className="mt-1 text-xs text-muted-foreground">{copy.description}</p>
         </div>

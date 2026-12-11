@@ -420,6 +420,8 @@ export function WalletOverviewTabs({
               compact={transactionList.compact}
               onSelectNft={onSelectNft}
             />
+          ) : tab === 'transactions' && transactionList.transactions.length === 0 ? (
+            <TransactionList {...transactionList} />
           ) : (
             <InsetGroup bodyClassName="py-1">
               {tab === 'transactions' ? (

@@ -461,6 +461,45 @@ void app
     setMainWindow(window)
     await window.loadURL('data:text/html,<body>Runtime fixture</body>')
 
+    const overlayDirectory = join(process.cwd(), 'resources', 'overlay')
+    const overlay = new BrowserWindow({
+      show: false,
+      webPreferences: {
+        preload: join(overlayDirectory, 'overlay-preload.js'),
+        contextIsolation: true,
+        sandbox: true,
+      },
+    })
+    try {
+      await overlay.loadFile(join(overlayDirectory, 'overlay.html'))
+      const menu = { type: 'menu', items: [{ id: 'wallet', label: 'Savings' }] }
+      overlay.webContents.send('overlay:content', {
+        ...menu,
+        surface: { background: 'rgb(35, 46, 60)', foreground: 'rgb(245, 245, 245)' },
+      })
+      await until(
+        () =>
+          overlay.webContents.executeJavaScript(
+            `(() => {
+            const style = getComputedStyle(document.getElementById('root'))
+            return style.backgroundColor === 'rgb(35, 46, 60)' && style.backdropFilter === 'none'
+          })()`
+          ),
+        'opaque Wallet menu'
+      )
+      overlay.webContents.send('overlay:content', menu)
+      await until(
+        () =>
+          overlay.webContents.executeJavaScript(
+            "getComputedStyle(document.getElementById('root')).backgroundColor === 'rgba(255, 255, 255, 0.07)'"
+          ),
+        'standard menu surface after Wallet menu'
+      )
+    } finally {
+      overlay.destroy()
+    }
+    report('PASS: the Wallet menu is opaque without affecting the standard overlay menu')
+
     const send = window.webContents.send.bind(window.webContents)
     if (visible) {
       window.show()

@@ -12,6 +12,19 @@ const walletMock = vi.hoisted(() => ({
   takeCreatedWalletBackup: vi.fn(),
 }))
 
+const walletMenu = vi.hoisted(() => ({
+  show: vi.fn(),
+  hide: vi.fn(),
+  onAction: undefined as ((action: string) => void) | undefined,
+}))
+
+vi.mock('@/hooks/useOverlay', () => ({
+  useOverlay: (_id: string, handler?: (action: string) => void) => {
+    walletMenu.onAction = handler
+    return { show: walletMenu.show, hide: walletMenu.hide }
+  },
+}))
+
 vi.mock('zustand/react/shallow', () => ({
   useShallow: <T,>(selector: T) => selector,
 }))
@@ -107,6 +120,9 @@ describe('wallet transaction navigation', () => {
     walletMock.getNfts.mockReset()
     walletMock.cancelCreation.mockClear()
     walletMock.takeCreatedWalletBackup.mockReset()
+    walletMenu.show.mockClear()
+    walletMenu.hide.mockClear()
+    walletMenu.onAction = undefined
     container = document.createElement('div')
     document.body.appendChild(container)
     root = createRoot(container)
@@ -354,6 +370,66 @@ describe('wallet transaction navigation', () => {
     expect(container.querySelector('input[type="password"]')).not.toBeNull()
     expect(container.querySelector('button[aria-label="Lock wallet"]')).toBeNull()
     expect(container.textContent).not.toContain('tabs.transactions')
+  })
+
+  it('places the name-only wallet switcher in the overview titles and leaves it out of unlock', async () => {
+    const selectAccount = vi.fn().mockResolvedValue(undefined)
+    const accounts = {
+      activeId: 'first',
+      profiles: [
+        { id: 'first', name: 'Everyday', address: 'UQ-visible-only-on-receive' },
+        { id: 'second', name: 'Savings', address: 'UQ-other-address' },
+      ],
+    }
+    walletMock.state = { ...walletMock.state, accounts, selectAccount }
+    const { WalletPage } = await import('../WalletPage')
+    const { WalletSidebar } = await import('../WalletSidebar')
+    await act(async () => root.render(<WalletPage />))
+    const pageTrigger = container.querySelector<HTMLButtonElement>('h1 button[aria-haspopup="menu"]')
+    expect(pageTrigger?.textContent?.trim()).toBe('Everyday')
+    await act(async () => {
+      pageTrigger?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    })
+    expect(pageTrigger?.getAttribute('aria-expanded')).toBe('true')
+    expect(walletMenu.show).toHaveBeenCalledWith(expect.any(Object), {
+      type: 'menu',
+      surface: expect.objectContaining({ background: expect.any(String), foreground: expect.any(String) }),
+      items: [
+        { id: 'wallet:first', label: 'Everyday', icon: '✓', disabled: true },
+        { id: 'wallet:second', label: 'Savings' },
+      ],
+    })
+    await act(async () => walletMenu.onAction?.('dismiss'))
+    expect(pageTrigger?.getAttribute('aria-expanded')).toBe('false')
+    expect(selectAccount).not.toHaveBeenCalled()
+
+    const onClose = vi.fn()
+    await act(async () => root.render(<WalletSidebar onClose={onClose} />))
+    const sidebarTrigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')
+    expect(sidebarTrigger?.textContent?.trim()).toBe('Everyday')
+    await act(async () => sidebarTrigger?.click())
+    expect(walletMenu.show).toHaveBeenCalledTimes(2)
+    await act(async () => walletMenu.onAction?.('wallet:second'))
+    expect(selectAccount).toHaveBeenCalledWith('second')
+    expect(sidebarTrigger?.getAttribute('aria-expanded')).toBe('false')
+
+    walletMock.state = { ...walletMock.state, accounts: { ...accounts, activeId: 'second' }, isLocked: true }
+    await act(async () => root.render(<WalletSidebar onClose={onClose} />))
+    expect(container.textContent).toContain('Savings')
+    expect(container.querySelector('button[aria-haspopup="menu"]')).toBeNull()
+    await act(async () => root.render(<WalletPage />))
+    expect(container.textContent).toContain('Savings')
+    expect(container.querySelector('button[aria-haspopup="menu"]')).toBeNull()
+  })
+
+  it('shows empty transaction history directly in the panel', async () => {
+    walletMock.state = { ...walletMock.state, transactions: [] }
+    const { WalletSidebar } = await import('../WalletSidebar')
+    await act(async () => root.render(<WalletSidebar onClose={vi.fn()} />))
+
+    const panel = container.querySelector('[role="tabpanel"]:not([hidden])')
+    expect(panel?.textContent).toContain('history.empty')
+    expect(panel?.querySelector('section')).toBeNull()
   })
 
   it('shows the backup after creating a wallet in Settings without requesting the password again', async () => {

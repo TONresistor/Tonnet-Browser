@@ -37,6 +37,7 @@ import { WalletBackupPhraseScreen } from './WalletBackupPhraseScreen'
 import { WalletForgotPasswordScreen } from './WalletForgotPasswordScreen'
 import { SecureLockIcon } from '@/components/ui/SecureLockIcon'
 import { WalletSystemStorageGate } from './WalletSystemStorageGate'
+import { WalletSelector } from './WalletSelector'
 import { WalletReserveKeys } from './WalletReserveKeys'
 import { useNavigateActiveBrowserTab } from '@/features/browser/navigation'
 
@@ -484,6 +485,7 @@ function WalletPageContent() {
     return (
       <WalletSecurityScreen
         mode={needsPasswordSetup ? 'setup' : 'unlock'}
+        walletTitle={accounts.activeId && <WalletSelector interactive={false} />}
         password={walletPassword}
         confirmation={needsPasswordSetup ? walletPasswordConfirm : undefined}
         error={securityError}
@@ -578,10 +580,12 @@ function WalletPageContent() {
         <div className={cn('mx-auto max-w-4xl px-5 pb-5', isCreated ? 'pt-3' : 'pt-5')}>
           {/* Header */}
           <div className={cn('flex items-center justify-center gap-2', isCreated ? 'mb-3' : 'mb-5')}>
-            <AppIcon name="wallet" className="h-5 w-5 text-icon" />
-            <h1 className="text-xl font-semibold text-heading">{t('page.title')}</h1>
+            <AppIcon name="wallet" className="h-5 w-5 shrink-0 text-icon" />
+            <h1 className="min-w-0 text-xl font-semibold text-heading">
+              <WalletSelector />
+            </h1>
             {isCreated && (
-              <div className="ml-1 flex items-center gap-1">
+              <div className="ml-1 flex shrink-0 items-center gap-1">
                 <Button
                   type="button"
                   variant="ghost"

@@ -535,6 +535,17 @@ window.overlayBridge.onContent((content) => {
       updateSelection(content.selectedIndex)
     }
   } else if (content.type === 'menu' && content.items) {
+    if (content.surface) {
+      root.classList.add('opaque-menu')
+      for (const key of ['background', 'foreground']) {
+        const value = content.surface[key]
+        if (typeof value === 'string' && CSS.supports('color', value)) {
+          root.style.setProperty(`--menu-${key}`, value)
+        } else {
+          root.style.removeProperty(`--menu-${key}`)
+        }
+      }
+    }
     renderMenu(content.items)
   } else if (content.type === 'find') {
     renderFind(content)

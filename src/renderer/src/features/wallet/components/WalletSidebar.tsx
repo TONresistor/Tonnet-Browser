@@ -41,6 +41,7 @@ import { WalletSidebarGate } from './WalletSidebarGate'
 import { WalletForgotPasswordScreen } from './WalletForgotPasswordScreen'
 import { openWalletRecoverySettings } from '@/features/settings/public'
 import { WalletSystemStorageGate } from './WalletSystemStorageGate'
+import { WalletSelector } from './WalletSelector'
 import { WalletReserveKeys } from './WalletReserveKeys'
 
 interface WalletSidebarProps {
@@ -338,6 +339,7 @@ function WalletSidebarContent({ onClose }: WalletSidebarProps) {
     return (
       <WalletSidebarGate
         mode={needsPasswordSetup ? 'setup' : isLocked ? 'unlock' : 'backup'}
+        walletTitle={<WalletSelector interactive={false} />}
         password={walletPassword}
         confirmation={needsPasswordSetup ? walletPasswordConfirm : undefined}
         pending={securityPending}
@@ -377,7 +379,7 @@ function WalletSidebarContent({ onClose }: WalletSidebarProps) {
       <div className="flex min-h-0 flex-1 flex-col" inert={Boolean(selectedNft)}>
         {/* Header */}
         <div className="relative px-4 py-3 border-b border-border flex items-center justify-between">
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             {!showingOverview ? (
               <Button
                 variant={showingSwap ? 'ghost' : 'glass'}
@@ -390,25 +392,29 @@ function WalletSidebarContent({ onClose }: WalletSidebarProps) {
                 <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               </Button>
             ) : (
-              <AppIcon name="wallet" className="h-4 w-4 text-icon" />
+              <AppIcon name="wallet" className="h-4 w-4 shrink-0 text-icon" />
             )}
             <span
-              className={`text-sm font-semibold text-heading ${showingSwap ? 'pointer-events-none absolute inset-x-20 top-1/2 -translate-y-1/2 truncate text-center' : ''}`}
+              className={`min-w-0 text-sm font-semibold text-heading ${showingSwap ? 'pointer-events-none absolute inset-x-20 top-1/2 -translate-y-1/2 truncate text-center' : ''}`}
             >
-              {showingOverview
-                ? t('page.title')
-                : view.kind === 'send'
-                  ? t('tabs.send')
-                  : showingSwap
-                    ? swapTitle
-                    : selectedTransaction
-                      ? t(`history.types.${selectedTransaction.type}`)
-                      : t('page.title')}
+              {showingOverview ? (
+                <WalletSelector />
+              ) : view.kind === 'send' ? (
+                t('tabs.send')
+              ) : showingSwap ? (
+                swapTitle
+              ) : selectedTransaction ? (
+                t(`history.types.${selectedTransaction.type}`)
+              ) : (
+                t('page.title')
+              )}
             </span>
           </div>
           <div
             className={
-              showingSwap ? 'flex items-center' : 'flex items-center gap-0.5 rounded-full px-1 py-0.5 glass-surface'
+              showingSwap
+                ? 'flex shrink-0 items-center'
+                : 'flex shrink-0 items-center gap-0.5 rounded-full px-1 py-0.5 glass-surface'
             }
           >
             {showingOverview && (
