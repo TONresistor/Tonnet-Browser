@@ -161,7 +161,7 @@ export function HistoryPage() {
     return entries.reduce(
       (groups, entry) => {
         const date = new Date(entry.visitedAt)
-        const dateKey = date.toISOString().slice(0, 10)
+        const dateKey = date.toDateString()
         const displayLabel = date.toLocaleDateString(i18n.language, { year: 'numeric', month: 'long', day: 'numeric' })
         if (!groups[dateKey]) groups[dateKey] = { label: displayLabel, entries: [] }
         groups[dateKey].entries.push(entry)
