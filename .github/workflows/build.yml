@@ -298,7 +298,7 @@ jobs:
         run: |
           cd artifacts
           find . -type f ! -path './smoke-*/*' \( -name "*.AppImage" -o -name "*.deb" -o -name "*.exe" -o -name "*.dmg" -o -name "*.json" \) | sort | while read f; do
-            sha256sum "$f" >> SHA256SUMS.txt
+            (cd "$(dirname "$f")" && sha256sum "$(basename "$f")") >> SHA256SUMS.txt
           done
           echo "=== SHA256SUMS.txt ==="
           cat SHA256SUMS.txt
