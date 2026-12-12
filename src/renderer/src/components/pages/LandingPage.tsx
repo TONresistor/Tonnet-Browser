@@ -13,15 +13,13 @@ import { useTranslation } from 'react-i18next'
 
 export function LandingPage() {
   const { t } = useTranslation('landing')
-  const { isConnecting, error, connect } = useProxy()
-  const [autoConnecting, setAutoConnecting] = useState(false)
+  const { isConnecting: showLoading, error, connect } = useProxy()
   const [currentStep, setCurrentStep] = useState(-1)
   const [stepMessage, setStepMessage] = useState('')
   const { theme } = usePreferences()
   const isYellow = theme === 'utya-duck'
   const [welcomeAnimation, setWelcomeAnimation] = useState<object | null>(null)
   const [loadingAnimation, setLoadingAnimation] = useState<object | null>(null)
-  const showLoading = isConnecting || autoConnecting
 
   useEffect(() => {
     let cancelled = false
@@ -50,23 +48,14 @@ export function LandingPage() {
     t('connectionSteps.ready'),
   ]
 
-  // Listen for proxy progress events and auto-connect trigger
-  useEffect(() => {
-    const unsubProgress = proxyClient.onProgress((data) => {
-      setCurrentStep(data.step)
-      setStepMessage(data.message)
-    })
-
-    // Auto-connect triggers the same loading state as manual connect
-    const unsubAutoConnect = proxyClient.onAutoConnect(() => {
-      setAutoConnecting(true)
-    })
-
-    return () => {
-      unsubProgress()
-      unsubAutoConnect()
-    }
-  }, [])
+  useEffect(
+    () =>
+      proxyClient.onProgress((data) => {
+        setCurrentStep(data.step)
+        setStepMessage(data.message)
+      }),
+    []
+  )
 
   // Reset step when not connecting
   useEffect(() => {
@@ -115,9 +104,9 @@ export function LandingPage() {
       </button>
 
       {/* Progress Section */}
-      <div className={`mt-8 w-[340px] transition-opacity duration-300 ${showLoading ? 'opacity-100' : 'opacity-0'}`}>
+      <div className="mt-8 w-[340px]">
         {/* Progress Bar */}
-        <div className="h-1.5 bg-foreground/10 rounded-full overflow-hidden mb-4">
+        <div className={`h-1.5 bg-foreground/10 rounded-full overflow-hidden mb-4 ${showLoading ? '' : 'invisible'}`}>
           <div
             className="h-full gradient-primary transition-all duration-400 ease-out"
             style={{ width: `${progressPercent}%` }}
@@ -125,9 +114,15 @@ export function LandingPage() {
         </div>
 
         {/* Step Label */}
-        <p className={`text-center text-sm ${error ? 'text-destructive' : 'text-muted-foreground'}`}>
-          {error || (currentStep >= 0 ? CONNECTION_STEPS[currentStep] : '')}
-        </p>
+        {error ? (
+          <p role="alert" className="text-center text-sm text-destructive break-words">
+            {error}
+          </p>
+        ) : (
+          <p className="text-center text-sm text-muted-foreground">
+            {showLoading && currentStep >= 0 ? CONNECTION_STEPS[currentStep] : ''}
+          </p>
+        )}
       </div>
 
       {/* Footer - hide when connecting */}
