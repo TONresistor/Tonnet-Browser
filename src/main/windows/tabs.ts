@@ -66,6 +66,7 @@ export class TabManager {
   private readonly navigationEpochByTab = new Map<string, number>()
   private readonly tabModes = new Map<string, 'internal' | 'native'>()
   private activeTabId: string | null = null
+  private menuNavigation: { tabId: string; back: boolean; forward: boolean } | null = null
   readonly pageZoom: PageZoomController
 
   constructor(defaultZoom: number = DEFAULT_SETTINGS.defaultZoom) {
@@ -119,6 +120,8 @@ export class TabManager {
       historyManager: deps.historyManager,
       overlayManager: deps.overlayManager,
       storage: this.storage,
+      getMenuNavigation: (id) =>
+        this.activeTabId === id && this.menuNavigation?.tabId === id ? this.menuNavigation : null,
       cancelNavigation: (tabId) => this.cancelNavigation(tabId),
       captureNavigation: (tabId, view) => this.captureNavigation(tabId, view),
       handleInput,
@@ -246,8 +249,13 @@ export class TabManager {
     if (this.hasTab(tabId)) this.tabModes.set(tabId, 'native')
   }
 
+  usesNativeView(tabId: string): boolean {
+    return this.tabModes.get(tabId) === 'native'
+  }
+
   unregisterTab(tabId: string): void {
     this.tabModes.delete(tabId)
+    if (this.menuNavigation?.tabId === tabId) this.menuNavigation = null
     if (this.activeTabId === tabId) this.activeTabId = null
   }
 
@@ -259,7 +267,14 @@ export class TabManager {
 
   clearTabs(): void {
     this.tabModes.clear()
+    this.menuNavigation = null
     this.activeTabId = null
+  }
+
+  setMenuNavigation(tabId: string, back: boolean, forward: boolean): boolean {
+    if (tabId !== this.activeTabId) return false
+    this.menuNavigation = { tabId, back, forward }
+    return true
   }
 
   closeTab(tabId: string): boolean {
@@ -272,7 +287,7 @@ export class TabManager {
 
   getActiveView(): WebContentsView | null {
     const id = this.activeTabId
-    return id && this.tabModes.get(id) === 'native' ? this.views.get(id) : null
+    return id && this.usesNativeView(id) ? this.views.get(id) : null
   }
 
   getActiveTabId(): string | null {
@@ -635,6 +650,7 @@ async function navigateInTabFor(manager: TabManager, tabId: string, url: string)
       emitContractToRenderer(pageNavigateContract, {
         tabId,
         url: view.webContents.getURL(),
+        nativeIndex: view.webContents.navigationHistory.getActiveIndex(),
         canGoBack: view.webContents.navigationHistory.canGoBack(),
         canGoForward: view.webContents.navigationHistory.canGoForward(),
       })

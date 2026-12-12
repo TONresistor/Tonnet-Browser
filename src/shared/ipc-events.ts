@@ -21,6 +21,8 @@ export interface PageNavigateEvent {
   url: string
   canGoBack: boolean
   canGoForward: boolean
+  nativeIndex?: number
+  newVisit?: boolean
 }
 
 export interface SettingsChangedEvent {

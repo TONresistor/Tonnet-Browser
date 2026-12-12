@@ -426,9 +426,17 @@ void app
     const { setMainWindow } = await import('../../main')
     const events: Array<{ channel: string; args: unknown[] }> = []
     let image: Buffer | undefined
+    let releaseRedirect: (() => void) | undefined
     const server = createServer((request, response) => {
       const url = new URL(request.url ?? '/', 'http://alpha.ton')
       if (url.pathname === '/slow') return
+      if (url.pathname === '/late-redirect') {
+        releaseRedirect = () => {
+          response.writeHead(302, { Location: 'http://beta.ton/late' })
+          response.end()
+        }
+        return
+      }
       if (url.pathname === '/broken') {
         response.destroy()
         return
@@ -646,8 +654,23 @@ void app
       assert.equal(webgl.rtcStatic, 'function')
       report('PASS: canvas exports leave source pixels intact; read noise stable; native edge cases preserved')
 
-      await wc.executeJavaScript("location.href = '/two'")
+      await wc.executeJavaScript("location.href = '/two'", true)
       await loaded('/two')
+      const nativeIndex = wc.navigationHistory.getActiveIndex()
+      assert(nativeIndex > 0)
+      assert(wc.navigationHistory.canGoBack())
+      const lastNavigation = () =>
+        events.filter((event) => event.channel === 'page:navigate').at(-1)?.args[0] as {
+          nativeIndex: number
+          newVisit: boolean
+        }
+      assert.equal(lastNavigation().nativeIndex, nativeIndex)
+      assert.equal(lastNavigation().newVisit, true)
+      wc.navigationHistory.goBack()
+      await loaded('/one')
+      wc.navigationHistory.goForward()
+      await loaded('/two')
+      assert.equal(lastNavigation().newVisit, false)
       await manager.navigateInTab('test', 'http://alpha.ton/redirect')
       await loaded('/two')
       report('PASS: native link and redirect event order reattaches the page')
@@ -684,6 +707,17 @@ void app
       assert(window.contentView.children.includes(view))
       assert.equal(wc.navigationHistory.getAllEntries().length, historyLength)
       report('PASS: subframe failure stays isolated; Stop and internal-page return preserve visible content/history')
+
+      await manager.navigateInTab('test', 'http://alpha.ton/late-redirect')
+      await until(() => !!releaseRedirect, 'waiting for cross-domain redirect')
+      manager.hideAllViews('test')
+      const resets = events.filter((event) => event.channel === 'tab:history-reset').length
+      releaseRedirect!()
+      await until(() => !wc.isLoading(), 'cancelled hidden redirect')
+      assert.equal(manager.getActiveView(), null)
+      assert(!window.contentView.children.includes(view))
+      assert.equal(events.filter((event) => event.channel === 'tab:history-reset').length, resets)
+      report('PASS: a late redirect cannot replace an internal page')
 
       const firstSession = wc.session
       await manager.navigateInTab('test', 'http://beta.ton/one')

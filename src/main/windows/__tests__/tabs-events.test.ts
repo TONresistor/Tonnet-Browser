@@ -26,6 +26,7 @@ import { setupViewEventListeners } from '../tabs-events'
 function createHarness() {
   const webContents = Object.assign(new EventEmitter(), {
     navigationHistory: {
+      getActiveIndex: vi.fn(() => 0),
       canGoBack: vi.fn(() => false),
       canGoForward: vi.fn(() => false),
     },
@@ -37,6 +38,7 @@ function createHarness() {
     closeDevTools: vi.fn(),
   })
   const historyManager = { addEntry: vi.fn() }
+  const getMenuNavigation = vi.fn(() => ({ back: true, forward: false }))
   const handleInput = vi.fn()
   const overlayManager = { show: vi.fn(), hide: vi.fn() }
   let current = true
@@ -45,11 +47,13 @@ function createHarness() {
     historyManager: historyManager as never,
     overlayManager: overlayManager as never,
     storage: {} as never,
+    getMenuNavigation,
     cancelNavigation: vi.fn(),
     captureNavigation: () => () => current,
     handleInput,
   })
   return {
+    getMenuNavigation,
     overlayManager,
     handleInput,
     historyManager,
@@ -67,6 +71,23 @@ describe('tab navigation events', () => {
     mocks.emitContractToRenderer.mockImplementation(
       (contract: { payload: { parse(args: unknown[]): unknown } }, ...args: unknown[]) => contract.payload.parse(args)
     )
+  })
+
+  it.each(['back', 'forward'] as const)('uses the toolbar state and command for context-menu %s', (action) => {
+    const { getMenuNavigation, listeners, webContents, overlayManager } = createHarness()
+    getMenuNavigation.mockReturnValue({ back: action === 'back', forward: action === 'forward' })
+    webContents.emit('context-menu', {}, { x: 10, y: 10 })
+    const [, , menu, select] = overlayManager.show.mock.calls[0]
+    expect(menu.items).toContainEqual(expect.objectContaining({ id: action, disabled: false }))
+    select(action, {})
+    expect(mocks.emitContractToRenderer).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ channel: 'browser:shortcut' }),
+      { action }
+    )
+    getMenuNavigation.mockReturnValue({ back: false, forward: false })
+    select(action, {})
+    expect(mocks.emitContractToRenderer).toHaveBeenCalledOnce()
+    listeners.dispose()
   })
 
   it.each(['copy-link', 'copy-image-url'])('handles asynchronous %s clipboard failures', async (action) => {

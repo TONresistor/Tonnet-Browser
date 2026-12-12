@@ -28,6 +28,7 @@ export interface TabViewLifecycleManager {
   getSessionForDomain(domain: string, firstPartyIsolation?: boolean): Promise<Electron.Session>
   getActiveTabId(): string | null
   useNativeView(tabId: string): void
+  usesNativeView(tabId: string): boolean
   hasTab(tabId: string): boolean
   cancelNavigation(tabId: string): void
   ownsNavigation(tabId: string, epoch: number): boolean
@@ -45,7 +46,7 @@ function createViewEventStore(manager: TabViewLifecycleManager, view: WebContent
         view,
         tabId,
         (url) => {
-          if (manager.views.get(tabId) !== view) return true
+          if (manager.views.get(tabId) !== view || !manager.usesNativeView(tabId)) return true
           const currentDomain = manager.sessions.getTabDomain(tabId)
           if (!currentDomain) return false
           if (currentDomain === extractDomain(url)) {

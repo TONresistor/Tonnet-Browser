@@ -104,7 +104,11 @@ function createView(id: number) {
     getURL: vi.fn(() => ''),
     getTitle: vi.fn(() => 'Retained page'),
     isLoading: vi.fn(() => false),
-    navigationHistory: { canGoBack: vi.fn(() => false), canGoForward: vi.fn(() => false) },
+    navigationHistory: {
+      getActiveIndex: vi.fn(() => 0),
+      canGoBack: vi.fn(() => false),
+      canGoForward: vi.fn(() => false),
+    },
     isDestroyed: vi.fn(() => false),
     loadURL: vi.fn(() => Promise.resolve()),
     getZoomFactor: vi.fn(() => 1),

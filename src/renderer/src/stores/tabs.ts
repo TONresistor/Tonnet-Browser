@@ -11,7 +11,7 @@ import { shortId } from '@/lib/id'
 import { createLogger } from '@/logger'
 import { browserClient } from '@/features/browser/client'
 import { usePreferencesStore } from '@/features/settings/preferences-store'
-import { selectTabTraversal } from '@/features/browser/tab-history'
+import { appendTabVisit, sameUrl, selectTabTraversal, type TabHistory } from '@/features/browser/tab-history'
 import {
   getInternalPageFavicon,
   getInternalPageTitle,
@@ -24,16 +24,7 @@ export { getInternalPageFavicon, getInternalPageTitle } from '@/app-shell/intern
 const log = createLogger('tabs')
 const navigationRequestByTab = new Map<string, number>()
 
-export interface Tab extends BaseTab {
-  history: string[]
-  historyIndex: number
-  legacyStorageHistory?: boolean
-  nativeCanGoBack?: boolean
-  nativeCanGoForward?: boolean
-}
-
-// Limit history size to prevent memory growth
-const MAX_HISTORY = 10
+export type Tab = BaseTab & TabHistory
 
 interface TabsState {
   tabs: Tab[]
@@ -78,7 +69,10 @@ async function applyTabNavigation(
   if (!previousTab) return
   const route = updates.url ? resolveInternalRoute(updates.url) : null
   if (route && route.kind !== 'storage-file') updates = { ...updates, isLoading: false }
-  if (updates.url && !route && isInternalUrl(previousTab.url)) updates = { ...updates, favicon: undefined }
+  if (updates.url) {
+    updates.pendingNative = route ? undefined : updates.history ? 'visit' : 'restore'
+    if (!route && isInternalUrl(previousTab.url)) updates.favicon = undefined
+  }
   const request = (navigationRequestByTab.get(tabId) ?? 0) + 1
   navigationRequestByTab.set(tabId, request)
   const rollback = Object.fromEntries(
@@ -131,6 +125,7 @@ export const useTabsStore = create<TabsState>((set, get) => ({
       canGoBack: false,
       canGoForward: false,
       history: [targetUrl],
+      pendingNative: isInternalUrl(targetUrl) ? undefined : 'visit',
       historyIndex: 0,
       nativeCanGoBack: false,
       nativeCanGoForward: false,
@@ -275,29 +270,15 @@ export const useTabsStore = create<TabsState>((set, get) => ({
     if (!activeTab) return
 
     // Don't navigate if already on this URL
-    if (activeTab.url === url) return
+    if (sameUrl(activeTab.url, url)) return
 
     // Determine title for internal pages
     const internalTitle = getInternalPageTitle(url)
 
-    // Update history: truncate forward history and add new URL
-    const previousHistory = activeTab.history.slice(0, activeTab.historyIndex + 1)
-    if (isInternalUrl(url) && !isInternalUrl(activeTab.url)) previousHistory[activeTab.historyIndex] = activeTab.url
-    let newHistory = [...previousHistory, url]
-    let newHistoryIndex = newHistory.length - 1
-
-    // Trim oldest entries if over limit
-    if (newHistory.length > MAX_HISTORY) {
-      const overflow = newHistory.length - MAX_HISTORY
-      newHistory = newHistory.slice(overflow)
-      newHistoryIndex = newHistoryIndex - overflow
-    }
-
     const updates: Partial<Tab> = {
       url,
-      history: newHistory,
-      historyIndex: newHistoryIndex,
-      canGoBack: newHistoryIndex > 0,
+      ...appendTabVisit(activeTab, url),
+      canGoBack: true,
       canGoForward: false,
     }
     if (internalTitle) {
@@ -357,12 +338,14 @@ export const useTabsStore = create<TabsState>((set, get) => ({
     const newIndex = target
     const newUrl = activeTab.history[newIndex]
     const internalTitle = getInternalPageTitle(newUrl)
+    const cancelVisit = activeTab.pendingNative === 'visit' && activeTab.nativeIndex !== undefined
 
     const updates: Partial<Tab> = {
       url: newUrl,
       historyIndex: newIndex,
+      ...(cancelVisit && { history: activeTab.history.slice(0, newIndex + 1) }),
       canGoBack: newIndex > 0,
-      canGoForward: true,
+      canGoForward: !cancelVisit,
     }
     if (internalTitle) {
       updates.title = internalTitle

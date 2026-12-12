@@ -451,6 +451,7 @@ function createMockRegistry(): ServiceRegistry {
       createTab,
       closeTab,
       switchTab,
+      setMenuNavigation: vi.fn(() => true),
       navigateInTab,
       getActiveView,
       getActiveTabId,
@@ -801,6 +802,12 @@ describe('IPC Handlers', () => {
   })
 
   describe('Tab Handlers', () => {
+    it('forwards the selected tab navigation flags for the context menu', async () => {
+      const handler = mockHandlers.get(IPC_CHANNELS.TAB_NAVIGATION)!
+      await expect(handler(createMockEvent(), 'tab-1', true, false)).resolves.toEqual({ success: true })
+      expect(mockRegistry.tabManager.setMenuNavigation).toHaveBeenCalledWith('tab-1', true, false)
+    })
+
     it('TAB_CREATE creates a new tab', async () => {
       const handler = mockHandlers.get(IPC_CHANNELS.TAB_CREATE)!
       const result = await handler!(createMockEvent(), 'new-tab-id', 'ton://start')

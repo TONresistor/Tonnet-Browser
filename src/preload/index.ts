@@ -97,6 +97,7 @@ import type {
   stopContract,
   tabCloseContract,
   tabCreateContract,
+  tabNavigationContract,
   tabSwitchContract,
   viewHideContract,
   viewShowContract,
@@ -221,6 +222,8 @@ const electronAPI = {
       invokeChannel<typeof tabCreateContract>(IPC_CHANNELS.TAB_CREATE, tabId, initialUrl),
     close: (tabId: string) => invokeChannel<typeof tabCloseContract>(IPC_CHANNELS.TAB_CLOSE, tabId),
     switch: (tabId: string) => invokeChannel<typeof tabSwitchContract>(IPC_CHANNELS.TAB_SWITCH, tabId),
+    setNavigation: (tabId: string, back: boolean, forward: boolean) =>
+      invokeChannel<typeof tabNavigationContract>(IPC_CHANNELS.TAB_NAVIGATION, tabId, back, forward),
   },
 
   // View (WebContentsView visibility)

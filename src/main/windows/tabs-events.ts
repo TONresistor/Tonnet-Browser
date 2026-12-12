@@ -10,6 +10,7 @@ import { createLogger } from '../../shared/logger'
 import { emitContractToRenderer } from '../events/renderer-events'
 import {
   BrowserUrlSchema,
+  browserShortcutContract,
   contextOpenLinkContract,
   pageFaviconContract,
   pageLoadingContract,
@@ -50,6 +51,7 @@ export interface TabEventDeps {
   historyManager: HistoryManager
   overlayManager: OverlayManager
   storage: TabStorageState
+  getMenuNavigation(tabId: string): { back: boolean; forward: boolean } | null
   cancelNavigation(tabId: string): void
   captureNavigation(tabId: string, view: WebContentsView): () => boolean
   handleInput: WebContentsInputHandler
@@ -60,6 +62,18 @@ export function setupViewEventListeners(view: WebContentsView, tabId: string, de
   const { historyManager, overlayManager, storage } = deps
 
   const store = new DisposableStore()
+  let startIndex: number | undefined
+
+  // Chromium moves its cursor before a traversal starts, but only on commit for a new visit.
+  store.add(
+    onWebContents(
+      view.webContents,
+      'did-start-navigation',
+      (details: Electron.WebContentsDidStartNavigationEventParams) => {
+        if (details.isMainFrame) startIndex = view.webContents.navigationHistory.getActiveIndex()
+      }
+    )
+  )
 
   store.add(onWebContents(view.webContents, 'before-input-event', deps.handleInput))
 
@@ -80,15 +94,21 @@ export function setupViewEventListeners(view: WebContentsView, tabId: string, de
 
   store.add(
     onWebContents(view.webContents, 'did-stop-loading', () => {
+      startIndex = undefined
       emitContractToRenderer(pageLoadingContract, false, tabId)
     })
   )
 
   const handleNavigate = (_e: unknown, url: string): void => {
     if (!isPublishablePageUrl(url)) return
+    const nativeIndex = view.webContents.navigationHistory.getActiveIndex()
+    const newVisit = startIndex !== undefined && nativeIndex > startIndex
+    startIndex = undefined
     emitContractToRenderer(pageNavigateContract, {
       tabId,
       url,
+      nativeIndex,
+      newVisit,
       canGoBack: view.webContents.navigationHistory.canGoBack(),
       canGoForward: view.webContents.navigationHistory.canGoForward(),
     })
@@ -217,10 +237,11 @@ export function setupViewEventListeners(view: WebContentsView, tabId: string, de
       }
 
       // Navigation options
+      const navigation = deps.getMenuNavigation(tabId)
       if (items.length > 0) items.push({ id: '_sep4', label: '', separator: true })
       items.push(
-        { id: 'back', label: 'Back', disabled: !view.webContents.navigationHistory.canGoBack() },
-        { id: 'forward', label: 'Forward', disabled: !view.webContents.navigationHistory.canGoForward() },
+        { id: 'back', label: 'Back', disabled: !navigation?.back },
+        { id: 'forward', label: 'Forward', disabled: !navigation?.forward },
         { id: 'reload', label: 'Reload' }
       )
 
@@ -268,12 +289,10 @@ export function setupViewEventListeners(view: WebContentsView, tabId: string, de
               void clipboard.writeText(d.url).catch((error) => log.error('Failed to copy URL:', error))
               break
             case 'back':
-              deps.cancelNavigation(tabId)
-              view.webContents.navigationHistory.goBack()
-              break
             case 'forward':
-              deps.cancelNavigation(tabId)
-              view.webContents.navigationHistory.goForward()
+              if (deps.getMenuNavigation(tabId)?.[actionType]) {
+                emitContractToRenderer(browserShortcutContract, { action: actionType })
+              }
               break
             case 'reload':
               deps.cancelNavigation(tabId)

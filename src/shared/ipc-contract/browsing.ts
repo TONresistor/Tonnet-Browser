@@ -56,6 +56,13 @@ export const tabCreateContract = defineRequest({
 })
 export const tabCloseContract = tabCommand(BROWSING_CHANNELS.tabClose)
 export const tabSwitchContract = tabCommand(BROWSING_CHANNELS.tabSwitch)
+export const tabNavigationContract = defineRequest({
+  ...base,
+  channel: BROWSING_CHANNELS.tabNavigation,
+  input: z.tuple([TabIdSchema, z.boolean(), z.boolean()]),
+  output: SuccessSchema,
+  errors: ['INVALID_TAB_ID', 'TAB_COMMAND_FAILED'],
+})
 export const viewHideContract = command(BROWSING_CHANNELS.viewHide)
 export const viewShowContract = command(BROWSING_CHANNELS.viewShow)
 export const navigateContract = defineRequest({
@@ -96,7 +103,14 @@ export const pageNavigateContract = defineEvent({
   direction: 'event',
   recipient: 'main-renderer',
   payload: z.tuple([
-    z.object({ tabId: TabIdSchema, url: BrowserUrlSchema, canGoBack: z.boolean(), canGoForward: z.boolean() }),
+    z.object({
+      tabId: TabIdSchema,
+      url: BrowserUrlSchema,
+      canGoBack: z.boolean(),
+      canGoForward: z.boolean(),
+      nativeIndex: z.number().int().nonnegative().optional(),
+      newVisit: z.boolean().optional(),
+    }),
   ]),
   redaction: 'sensitive',
 })
@@ -147,6 +161,7 @@ export const BROWSING_REQUEST_CONTRACTS = [
   tabCreateContract,
   tabCloseContract,
   tabSwitchContract,
+  tabNavigationContract,
   viewHideContract,
   viewShowContract,
   navigateContract,
