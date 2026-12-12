@@ -59,6 +59,7 @@ describe('settings search', () => {
 
 const mocks = vi.hoisted(() => ({
   settingsListeners: new Set<(event: SettingsChangedEvent) => void>(),
+  setSettings: vi.fn(),
   getWalletSettings: vi.fn(),
   updateWalletSettings: vi.fn(),
   getBridgeConfig: vi.fn(),
@@ -73,12 +74,15 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/features/settings/client', () => ({
   settingsClient: {
     isAvailable: () => true,
+    set: mocks.setSettings,
     onChanged: vi.fn((listener: (event: SettingsChangedEvent) => void) => {
       mocks.settingsListeners.add(listener)
       return () => mocks.settingsListeners.delete(listener)
     }),
   },
 }))
+
+vi.mock('@/features/browser/navigation', () => ({ browserNavigation: { navigateActiveTab: vi.fn() } }))
 
 vi.mock('@/features/wallet/client', () => ({
   walletClient: {
@@ -225,6 +229,50 @@ describe('canonical settings sections', () => {
     await cleanup?.()
     cleanup = null
     vi.unstubAllGlobals()
+  })
+
+  it('saves only seeding from the Storage sidebar and leaves unrelated settings pending', async () => {
+    const { act } = await import('react')
+    const { usePreferencesStore } = await import('../preferences-store')
+    const { StorageSidebar } = await import('@/features/storage/components/storage/StorageSidebar')
+    const prefs = usePreferencesStore.getState()
+    prefs.setDraft('autoConnect', true)
+    prefs.setDraft('downloadSpeedLimit', 1024)
+    prefs.setDraft('seedingEnabled', true)
+    const container = await renderSection(StorageSidebar, {
+      filter: 'all',
+      counts: { all: 0, downloading: 0, complete: 0 },
+      onFilterChange: vi.fn(),
+      onAddBag: vi.fn(),
+      bag: null,
+      bagDetails: null,
+      loadingDetails: false,
+      detailTab: 'info',
+      onTabChange: vi.fn(),
+      onOpenFolder: vi.fn(),
+      onBrowseFiles: vi.fn(),
+      onShowFile: vi.fn(),
+      onCopyId: vi.fn(),
+      onRemove: vi.fn(),
+      onBack: vi.fn(),
+    })
+    const toggle = container.querySelector<HTMLButtonElement>('[aria-label="storage.actions.seeding"]')!
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+
+    mocks.setSettings.mockResolvedValueOnce({ success: true })
+    await act(async () => toggle.click())
+    expect(mocks.setSettings).toHaveBeenCalledExactlyOnceWith('storage', { seedingEnabled: true })
+    await emitSettings({
+      category: 'storage',
+      values: { seedingEnabled: true },
+      settings: AppSettingsSchema.parse({ storage: { seedingEnabled: true } }),
+    })
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
+    expect(usePreferencesStore.getState()).toMatchObject({
+      saved: { autoConnect: false, downloadSpeedLimit: 0, seedingEnabled: true },
+      draft: { autoConnect: true, downloadSpeedLimit: 1024, seedingEnabled: true },
+      hasChanges: true,
+    })
   })
 
   it('converges the wallet draft and UI on a canonical wallet update', async () => {
