@@ -70,6 +70,8 @@ export interface AppPreferences {
   messengerAutostart: boolean
 }
 
+type SectionEdits = Pick<SettingsPatch, 'wallet' | 'bridge'>
+
 interface PreferencesState {
   // Saved preferences (from main process)
   saved: AppPreferences
@@ -79,11 +81,12 @@ interface PreferencesState {
   isLoaded: boolean
   hasChanges: boolean
   isSaving: boolean
+  pendingSections?: SectionEdits
 
   // Actions
   loadFromMain: () => Promise<void>
   setDraft: <K extends keyof AppPreferences>(key: K, value: AppPreferences[K]) => void
-  save: () => Promise<void>
+  save: (sections?: SectionEdits) => Promise<void>
   discard: () => void
   resetToDefaults: () => Promise<void>
 }
@@ -252,15 +255,15 @@ export const usePreferencesStore = create<PreferencesState>()((set, get) => ({
     })
   },
 
-  save: async () => {
+  save: async (sections = {}) => {
     const { draft, saved } = get()
     const homepage = draft.homepage === saved.homepage ? saved.homepage : normalizeHomepage(draft.homepage)
     if (homepage === null) throw new Error('Invalid homepage address')
     const submittedDraft = { ...draft }
-    set({ isSaving: true })
+    set({ isSaving: true, pendingSections: sections })
 
     // Find changed values and group by category
-    const categoryUpdates: Record<string, Record<string, unknown>> = {}
+    const categoryUpdates: Record<string, Record<string, unknown>> = { ...sections }
     for (const key of Object.keys(draft) as (keyof AppPreferences)[]) {
       if (prefValueChanged(draft[key], saved[key])) {
         const { category, field, toMain } = prefToCategory[key]
@@ -274,7 +277,7 @@ export const usePreferencesStore = create<PreferencesState>()((set, get) => ({
 
     try {
       if (Object.keys(categoryUpdates).length === 0) {
-        set({ hasChanges: false, isSaving: false })
+        set({ hasChanges: false, isSaving: false, pendingSections: undefined })
         return
       }
       const settings = await settingsClient.apply(categoryUpdates as SettingsPatch)
@@ -291,11 +294,12 @@ export const usePreferencesStore = create<PreferencesState>()((set, get) => ({
           draft: nextDraft,
           hasChanges: hasPreferencesChanged(preferences, nextDraft),
           isSaving: false,
+          pendingSections: undefined,
         }
       })
     } catch (error) {
       log.error('Failed to save:', error)
-      set({ isSaving: false })
+      set({ isSaving: false, pendingSections: undefined })
       throw error
     }
   },

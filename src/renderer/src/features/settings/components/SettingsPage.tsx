@@ -60,7 +60,10 @@ export function SettingsPage() {
   const [persistenceError, setPersistenceError] = useState<HistoryStats['persistenceError']>()
   const [walletDirty, setWalletDirty] = useState(false)
   const [bridgeDirty, setBridgeDirty] = useState(false)
+  const [bridgeRestartRequired, setBridgeRestartRequired] = useState(false)
   const [http402Dirty, setHttp402Dirty] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
 
   // Refs
   const clearTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -200,32 +203,55 @@ export function SettingsPage() {
 
   const handleResetAll = () => {
     if (resetConfirm.trigger()) {
+      setSaveError(null)
       void resetToDefaults().catch((error) => log.error('Failed to reset settings:', error))
     }
   }
 
   const handleSave = async () => {
+    if (isSaving || submitting) return
+    setSaveError(null)
     if (draft.homepage !== saved.homepage && normalizeHomepage(draft.homepage) === null) {
       handleSectionChange('general')
       return
     }
+    const wallet = walletSectionRef.current
+    const bridge = bridgeSectionRef.current
+    if (wallet?.hasChanges && wallet.invalidEndpoint) {
+      handleSectionChange('wallet')
+      return
+    }
+    if (bridge?.invalidConfig) {
+      handleSectionChange('bridge')
+      setSaveError(t('errors.invalidBridgeConfig'))
+      return
+    }
+    setSubmitting(true)
+    let stage: 'settings' | 'bridge' | 'experimental' = 'settings'
     try {
-      await save()
-      if (walletSectionRef.current?.hasChanges) {
-        await walletSectionRef.current.save()
-      }
-      if (bridgeSectionRef.current?.hasChanges) {
-        await bridgeSectionRef.current.save()
+      await save({
+        ...(wallet?.hasChanges && { wallet: wallet.settings }),
+        ...(bridge?.policy && { bridge: { defaultPolicy: bridge.policy } }),
+      })
+      if (bridge?.saveConfig) {
+        stage = 'bridge'
+        await bridge.saveConfig()
       }
       if (http402SectionRef.current?.hasChanges) {
+        stage = 'experimental'
         await http402SectionRef.current.save()
       }
     } catch (error) {
+      if (stage !== 'settings') handleSectionChange(stage)
+      setSaveError(t(stage === 'bridge' ? 'errors.bridgeSaveFailed' : 'errors.saveFailed'))
       log.error('Failed to save settings:', error)
+    } finally {
+      setSubmitting(false)
     }
   }
 
   const handleDiscard = () => {
+    setSaveError(null)
     discard()
     walletSectionRef.current?.discard()
     bridgeSectionRef.current?.discard()
@@ -315,12 +341,6 @@ export function SettingsPage() {
           />
         )
 
-      case 'wallet':
-        return <WalletSection onDirtyChange={setWalletDirty} sectionRef={walletSectionRef} />
-
-      case 'bridge':
-        return <BridgeSection onDirtyChange={setBridgeDirty} sectionRef={bridgeSectionRef} />
-
       case 'cocoon':
         return <CocoonSection draft={draft} setDraft={setDraft} />
 
@@ -382,12 +402,41 @@ export function SettingsPage() {
         <>
           <div ref={contentRef} hidden={isSearching && isLoaded} tabIndex={-1} className="outline-none">
             {isLoaded ? renderContent() : <LoadingState />}
+            {/* Keep pending drafts available to Save/Discard without rendering inactive controls. */}
+            {isLoaded && (activeSection === 'wallet' || walletDirty) && (
+              <WalletSection
+                visible={activeSection === 'wallet'}
+                onDirtyChange={setWalletDirty}
+                sectionRef={walletSectionRef}
+              />
+            )}
+            {isLoaded && (activeSection === 'bridge' || bridgeDirty) && (
+              <BridgeSection
+                visible={activeSection === 'bridge'}
+                onDirtyChange={setBridgeDirty}
+                sectionRef={bridgeSectionRef}
+                restartRequired={bridgeRestartRequired}
+                onRestartRequiredChange={setBridgeRestartRequired}
+              />
+            )}
           </div>
           {isLoaded && isSearching && renderSearchResults()}
         </>
       }
       actions={
-        <SettingsActions hasChanges={hasChanges} isSaving={isSaving} onSave={handleSave} onDiscard={handleDiscard} />
+        <>
+          {saveError && hasChanges && (
+            <p role="alert" className="px-6 py-2 text-sm text-destructive">
+              {saveError}
+            </p>
+          )}
+          <SettingsActions
+            hasChanges={hasChanges}
+            isSaving={isSaving || submitting}
+            onSave={handleSave}
+            onDiscard={handleDiscard}
+          />
+        </>
       }
     />
   )

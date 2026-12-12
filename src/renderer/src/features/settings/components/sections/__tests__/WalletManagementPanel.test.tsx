@@ -67,7 +67,6 @@ vi.mock('@/features/wallet/client', () => ({
     listArchives: vi.fn().mockResolvedValue([]),
     deleteArchive: vi.fn().mockResolvedValue(undefined),
     getSettings: vi.fn(),
-    updateSettings: vi.fn().mockResolvedValue(undefined),
     restoreArchive: vi.fn().mockResolvedValue(undefined),
   },
 }))
@@ -318,7 +317,6 @@ describe('WalletManagementPanel', () => {
     await act(async () => fill(selector, '12'))
     expect(input?.value).toBe('12')
     expect(sectionRef.current?.hasChanges).toBe(true)
-    await act(async () => sectionRef.current?.save())
-    expect(walletClient.updateSettings).toHaveBeenCalledWith(expect.objectContaining({ autoLockMinutes: 12 }))
+    expect(sectionRef.current?.settings.autoLockMinutes).toBe(12)
   })
 })
