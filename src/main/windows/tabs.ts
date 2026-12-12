@@ -433,7 +433,10 @@ async function createTabFor(manager: TabManager, tabId: string, initialUrl?: str
     return false
   }
   if (!manager.registerTab(tabId, navigationUrl?.startsWith('ton://') ? 'internal' : 'native')) return false
-  if (!navigationUrl || navigationUrl.startsWith('ton://')) return manager.switchTab(tabId)
+  // Match the renderer's selection order before asynchronous session creation can reorder tabs.
+  const previousTabId = manager.getActiveTabId()
+  manager.switchTab(tabId)
+  if (!navigationUrl || navigationUrl.startsWith('ton://')) return true
   const generation = manager.captureWindowGeneration()
   let createdView: WebContentsView | null = null
 
@@ -446,20 +449,22 @@ async function createTabFor(manager: TabManager, tabId: string, initialUrl?: str
     setupViewEvents(manager, createdView, tabId)
     manager.sessions.setTabDomain(tabId, domain)
 
-    if (!manager.switchTab(tabId)) {
-      manager.views.remove(tabId)
-      createdView.webContents.close()
-      manager.unregisterTab(tabId)
-      return false
+    if (manager.getActiveTabId() === tabId) {
+      manager.showActiveView()
+      manager.emitActiveZoom()
     }
 
     loadViewUrl(manager, createdView, tabId, navigationUrl)
     return true
   } catch (error) {
     log.error(`Failed to create tab ${tabId}:`, error)
-    if (createdView && manager.views.get(tabId) === createdView) manager.views.remove(tabId)
-    if (createdView && !createdView.webContents.isDestroyed()) createdView.webContents.close()
-    manager.unregisterTab(tabId)
+    if (!manager.ownsWindowGeneration(generation) || !manager.hasTab(tabId)) return false
+    const wasActive = manager.getActiveTabId() === tabId
+    if (createdView && manager.views.get(tabId) !== createdView && !createdView.webContents.isDestroyed()) {
+      createdView.webContents.close()
+    }
+    manager.closeTab(tabId)
+    if (wasActive && previousTabId && manager.hasTab(previousTabId)) manager.switchTab(previousTabId)
     return false
   }
 }
