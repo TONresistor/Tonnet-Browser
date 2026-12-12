@@ -673,6 +673,11 @@ void app
       manager.hideAllViews('test')
       assert.equal(manager.stopActivePage(), false)
       assert(!window.contentView.children.includes(view))
+      assert(await manager.createTab('other', 'ton://start'))
+      assert(manager.switchTab('test'))
+      assert.equal(manager.getActiveView(), null)
+      assert(!window.contentView.children.includes(view))
+      assert(manager.closeTab('other'))
       const retained = wc.getURL()
       const historyLength = wc.navigationHistory.getAllEntries().length
       await manager.navigateInTab('test', retained)

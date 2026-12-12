@@ -27,6 +27,7 @@ export interface TabViewLifecycleManager {
   ownsWindowGeneration(generation: number): boolean
   getSessionForDomain(domain: string, firstPartyIsolation?: boolean): Promise<Electron.Session>
   getActiveTabId(): string | null
+  useNativeView(tabId: string): void
   hasTab(tabId: string): boolean
   cancelNavigation(tabId: string): void
   ownsNavigation(tabId: string, epoch: number): boolean
@@ -125,7 +126,7 @@ export async function rebuildViewsForIsolation(
       if (cachedBrowser) manager.storage.fileBrowserCache.set(item.next.webContents.id, cachedBrowser)
       safeDetach(manager, item.previous, 'privacy isolation change')
       item.previous.webContents.close()
-      if (manager.getActiveTabId() === item.tabId && manager.window) {
+      if (manager.views.activeViewId === item.tabId && manager.window) {
         manager.window.contentView.addChildView(item.next)
         updateViewBounds(item.next, manager.window, manager.sidebarWidth)
         manager.views.activate(item.tabId)
@@ -157,7 +158,10 @@ export async function ensureViewIdentity(
     throw new Error(`Navigation superseded during identity resolution: ${tabId}`)
   }
   const currentView = manager.views.get(tabId)
-  if (currentView && manager.sessions.getTabDomain(tabId) === identity) return currentView
+  if (currentView && manager.sessions.getTabDomain(tabId) === identity) {
+    manager.useNativeView(tabId)
+    return currentView
+  }
 
   const generation = manager.captureWindowGeneration()
   const session = await manager.getSessionForDomain(identity)
@@ -181,6 +185,7 @@ export async function ensureViewIdentity(
     }
     manager.sessions.setTabDomain(tabId, identity)
     manager.sessions.updateDomainActivity(identity)
+    manager.useNativeView(tabId)
     if (manager.getActiveTabId() === tabId && manager.window) {
       manager.window.contentView.addChildView(nextView)
       updateViewBounds(nextView, manager.window, manager.sidebarWidth)

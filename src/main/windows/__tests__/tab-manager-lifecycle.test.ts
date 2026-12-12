@@ -185,6 +185,34 @@ describe('TabManager lifecycle ownership', () => {
     manager.dispose()
   })
 
+  it('keeps a retained site hidden across tab switches until Back returns to it', async () => {
+    const window = new WindowMock()
+    const manager = new TabManager()
+    manager.attachWindow(window as never, 8080, deps)
+    await manager.createTab('first', 'http://first.ton')
+    const retained = manager.getActiveView()!
+    vi.mocked(retained.webContents.getURL).mockReturnValue('http://first.ton/')
+    manager.hideAllViews('first')
+    await manager.createTab('second', 'http://second.ton')
+    const other = manager.getActiveView()!
+    expect(window.contentView.children).toEqual([other])
+
+    manager.switchTab('first')
+    expect(manager.getActiveTabId()).toBe('first')
+    expect(manager.getActiveView()).toBeNull()
+    expect(window.contentView.children).toEqual([])
+    expect(manager.reloadActivePage(false)).toBe(false)
+    expect(retained.webContents.close).not.toHaveBeenCalled()
+
+    await manager.navigateInTab('first', 'http://first.ton/')
+    expect(window.contentView.children).toEqual([retained])
+    expect(retained.webContents.loadURL).toHaveBeenCalledOnce()
+    manager.switchTab('second')
+    manager.switchTab('first')
+    expect(window.contentView.children).toEqual([retained])
+    manager.dispose()
+  })
+
   it('reveals a retained document without destroying native forward history', async () => {
     const window = new WindowMock()
     const manager = new TabManager()

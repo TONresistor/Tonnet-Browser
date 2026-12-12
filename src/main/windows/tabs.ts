@@ -64,7 +64,7 @@ export class TabManager {
   private synchronizedProxyPort: number | null = null
   private readonly pendingSessionCreations = new Set<Promise<Electron.Session>>()
   private readonly navigationEpochByTab = new Map<string, number>()
-  private readonly tabIds = new Set<string>()
+  private readonly tabModes = new Map<string, 'internal' | 'native'>()
   private activeTabId: string | null = null
   readonly pageZoom: PageZoomController
 
@@ -233,28 +233,32 @@ export class TabManager {
   }
 
   hasTab(tabId: string): boolean {
-    return this.tabIds.has(tabId)
+    return this.tabModes.has(tabId)
   }
 
-  registerTab(tabId: string): boolean {
-    if (this.tabIds.has(tabId)) return false
-    this.tabIds.add(tabId)
+  registerTab(tabId: string, mode: 'internal' | 'native' = 'native'): boolean {
+    if (this.hasTab(tabId)) return false
+    this.tabModes.set(tabId, mode)
     return true
   }
 
+  useNativeView(tabId: string): void {
+    if (this.hasTab(tabId)) this.tabModes.set(tabId, 'native')
+  }
+
   unregisterTab(tabId: string): void {
-    this.tabIds.delete(tabId)
+    this.tabModes.delete(tabId)
     if (this.activeTabId === tabId) this.activeTabId = null
   }
 
   activateTab(tabId: string): boolean {
-    if (!this.tabIds.has(tabId)) return false
+    if (!this.hasTab(tabId)) return false
     this.activeTabId = tabId
     return true
   }
 
   clearTabs(): void {
-    this.tabIds.clear()
+    this.tabModes.clear()
     this.activeTabId = null
   }
 
@@ -267,7 +271,8 @@ export class TabManager {
   }
 
   getActiveView(): WebContentsView | null {
-    return this.activeTabId ? this.views.get(this.activeTabId) : null
+    const id = this.activeTabId
+    return id && this.tabModes.get(id) === 'native' ? this.views.get(id) : null
   }
 
   getActiveTabId(): string | null {
@@ -301,6 +306,8 @@ export class TabManager {
   }
 
   hideAllViews(tabId?: string): void {
+    // An internal navigation retains the document for Back, even across tab switches.
+    if (tabId && this.hasTab(tabId)) this.tabModes.set(tabId, 'internal')
     hideAllViewsFor(this, tabId)
   }
 
@@ -410,7 +417,7 @@ async function createTabFor(manager: TabManager, tabId: string, initialUrl?: str
     log.error('Invalid navigation URL')
     return false
   }
-  if (!manager.registerTab(tabId)) return false
+  if (!manager.registerTab(tabId, navigationUrl?.startsWith('ton://') ? 'internal' : 'native')) return false
   if (!navigationUrl || navigationUrl.startsWith('ton://')) return manager.switchTab(tabId)
   const generation = manager.captureWindowGeneration()
   let createdView: WebContentsView | null = null
@@ -465,13 +472,12 @@ function switchTabFor(manager: TabManager, tabId: string): boolean {
   manager.overlay?.hideAll()
   if (!manager.hasTab(tabId)) return false
 
-  const view = manager.views.get(tabId)
-
   const currentView = manager.getActiveView()
   if (currentView) {
     safeDetach(manager, currentView, 'switchTab')
   }
   manager.activateTab(tabId)
+  const view = manager.getActiveView()
   if (view) {
     manager.window.contentView.addChildView(view)
     updateViewBounds(view, manager.window, manager.sidebarWidth)
@@ -488,6 +494,7 @@ function hideAllViewsFor(manager: TabManager, tabId?: string): void {
   if (!manager.window) return
   const targetTabId = tabId ?? manager.getActiveTabId()
   if (targetTabId) manager.cancelNavigation(targetTabId)
+  if (targetTabId !== manager.getActiveTabId()) return
   manager.overlay?.hideAll()
 
   const activeView = manager.views.getActive()
@@ -552,6 +559,7 @@ async function navigateInTabFor(manager: TabManager, tabId: string, url: string)
       setupViewEvents(manager, view, tabId)
       manager.sessions.setTabDomain(tabId, domain)
       manager.sessions.updateDomainActivity(domain)
+      manager.useNativeView(tabId)
       if (manager.getActiveTabId() === tabId) {
         manager.views.activate(tabId)
         manager.emitActiveZoom()
@@ -598,6 +606,7 @@ async function navigateInTabFor(manager: TabManager, tabId: string, url: string)
     view.webContents.close()
     manager.sessions.setTabDomain(tabId, domain)
     manager.sessions.updateDomainActivity(domain)
+    manager.useNativeView(tabId)
     emitContractToRenderer(tabHistoryResetContract, tabId, navigateUrl)
 
     if (manager.getActiveTabId() === tabId) {
@@ -610,6 +619,7 @@ async function navigateInTabFor(manager: TabManager, tabId: string, url: string)
   } else {
     manager.sessions.setTabDomain(tabId, domain)
     manager.sessions.updateDomainActivity(domain)
+    manager.useNativeView(tabId)
 
     if (manager.getActiveTabId() === tabId && manager.window) {
       manager.views.activate(tabId)
