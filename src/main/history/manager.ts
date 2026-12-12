@@ -231,9 +231,12 @@ export class HistoryManager extends EventEmitter {
     const existing = this.entries.get(id)
 
     if (existing) {
-      // Update existing entry
-      existing.title = (title || existing.title).slice(0, 4_096)
+      // A title update from another tab can share the same path but refer to an older visit.
+      const sameUrl = existing.url === url
+      if (!countVisit && !sameUrl) return
+      existing.title = (title || (sameUrl ? existing.title : url)).slice(0, 4_096)
       if (countVisit) {
+        existing.url = url
         const now = Date.now()
         const isDuplicate = id === this.lastVisitKey && now - this.lastVisitTime < HistoryManager.VISIT_DEDUP_MS
         if (!isDuplicate) {
