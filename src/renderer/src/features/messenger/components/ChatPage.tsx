@@ -275,16 +275,11 @@ function ChatPage(): React.JSX.Element {
     try {
       const res = await messengerClient.sendDirectMessage(convo.peerKey, text)
       if (res.identity) setIdentity(res.identity)
-      if (!res.sent) {
-        if (activeDmRef.current !== activeDm) return
-        setDmInput(text)
-        setDmError('Message was not sent.')
-        return
-      }
+      if (!res.sent) throw new Error('Message was not sent.')
       appendSelf(activeDm, { id: res.id ?? '', text, ts: res.ts ?? Date.now(), self: true })
     } catch (e) {
       if (activeDmRef.current !== activeDm) return
-      setDmInput(text)
+      setDmInput((current) => current || text)
       setDmError(e instanceof Error ? e.message : String(e))
     }
   }, [dmInput, conversations, activeDm, appendSelf])
