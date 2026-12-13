@@ -15,11 +15,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # ─────────────────────────────────────────────
-  # Validate: type-check, lint, format, tests, build
-  # ─────────────────────────────────────────────
-  validate:
+  preflight:
     runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.changes.outputs.docs_only }}
+      go_cache_hit: ${{ steps.go-bin-cache.outputs.cache-hit }}
+      go_cache_key: ${{ steps.go-bin-cache.outputs.cache-primary-key }}
+      go_version: ${{ steps.versions.outputs.go }}
+      electron_version: ${{ steps.versions.outputs.electron }}
 
     steps:
       - name: Checkout code
@@ -52,92 +55,110 @@ jobs:
           echo "docs_only=true" >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js
-        if: &app_checks steps.changes.outputs.docs_only != 'true'
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v4
+        if: &check_source steps.changes.outputs.docs_only != 'true'
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
         with:
           node-version: '22'
-          cache: 'npm'
+          package-manager-cache: false
 
-      - name: Read Go version
-        if: *app_checks
-        id: go-version
-        run: node -e "console.log('version=' + require('./scripts/binary-versions.json').go_version)" >> "$GITHUB_OUTPUT"
+      - name: Verify lockfile and release metadata
+        if: *check_source
+        run: |
+          node scripts/verify-lockfile-natives.mjs
+          node scripts/verify-release-metadata.mjs
 
-      - name: Verify lockfile cross-platform natives
-        if: *app_checks
-        run: node scripts/verify-lockfile-natives.mjs
+      - name: Security audit
+        if: *check_source
+        run: npm audit --audit-level=high
 
-      - name: Cache Electron binary
-        if: *app_checks
-        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v4
-        with:
-          path: |
-            ~/.cache/electron
-            ~/.cache/electron-builder
-          key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-          restore-keys: |
-            electron-${{ runner.os }}-
+      - name: Read pinned versions
+        id: versions
+        if: *check_source
+        run: |
+          node -e "console.log('go=' + require('./scripts/binary-versions.json').go_version)" >> "$GITHUB_OUTPUT"
+          node -e "console.log('electron=' + require('./package-lock.json').packages['node_modules/electron'].version)" >> "$GITHUB_OUTPUT"
 
-      - name: Cache Go binaries
-        if: *app_checks
+      - name: Restore Go binaries
         id: go-bin-cache
-        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v4
+        if: *check_source
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae
         with:
           path: resources/bin/linux
           key: go-binaries-linux-${{ hashFiles('scripts/binary-versions.json', 'scripts/build-binaries-from-source.sh', '**/*.patch') }}
 
-      - name: Setup Go
-        if: &build_go steps.changes.outputs.docs_only != 'true' && steps.go-bin-cache.outputs.cache-hit != 'true'
-        uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v5
-        with:
-          go-version: ${{ steps.go-version.outputs.version }}
-
-      - name: Build Go binaries from source
-        if: *build_go
-        run: bash scripts/build-binaries-from-source.sh linux
-
-      - name: Verify Go binaries
-        if: *app_checks
+      - name: Verify cached Go binaries
+        if: steps.go-bin-cache.outputs.cache-hit == 'true'
         run: node scripts/verify-binaries.mjs linux
 
-      - name: Install dependencies
-        if: *app_checks
-        run: npm ci
+  go:
+    needs: preflight
+    if: needs.preflight.outputs.docs_only != 'true' && needs.preflight.outputs.go_cache_hit != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - &checkout
+        name: Checkout code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      - name: Setup Go
+        uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c
+        with:
+          go-version: ${{ needs.preflight.outputs.go_version }}
+          cache: false
+      - name: Build Go binaries from source
+        run: bash scripts/build-binaries-from-source.sh linux
+      - name: Verify Go binaries
+        run: node scripts/verify-binaries.mjs linux
+      - name: Save verified Go binaries
+        if: needs.preflight.outputs.go_cache_key != ''
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae
+        with:
+          path: resources/bin/linux
+          key: ${{ needs.preflight.outputs.go_cache_key }}
 
-      - name: Security audit
-        if: *app_checks
-        run: npm audit --audit-level=high
-
-      - name: Verify release metadata
-        if: *app_checks
-        run: npm run verify:release-metadata
-
+  quality:
+    needs: preflight
+    if: &app_checks needs.preflight.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - &setup_node
+        name: Setup Node.js
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: '22'
+          cache: npm
+      - &restore_electron
+        name: Restore Electron binary
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae
+        with: &electron_cache
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ needs.preflight.outputs.electron_version }}
+      - &install
+        name: Install dependencies
+        run: npm ci --prefer-offline --no-audit
       - name: Type check
-        if: *app_checks
         run: npm run type-check
-
       - name: Architecture boundaries
-        if: *app_checks
         run: npm run architecture
-
       - name: Theme token contract
-        if: *app_checks
         run: npm run verify:theme-tokens
-
       - name: Lint
-        if: *app_checks
         run: npm run lint
-
       - name: Format check
-        if: *app_checks
         run: npm run format:check
 
+  tests:
+    needs: preflight
+    if: *app_checks
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - *setup_node
+      - *restore_electron
+      - *install
       - name: Test coverage
-        if: *app_checks
         run: npm run test:coverage
-
       - name: Upload coverage report
-        if: always() && steps.changes.outputs.docs_only != 'true'
+        if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: coverage-report
@@ -145,19 +166,27 @@ jobs:
           retention-days: 30
           if-no-files-found: ignore
 
+  electron:
+    needs: preflight
+    if: *app_checks
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - *setup_node
+      - name: Cache Electron binary
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae
+        with: *electron_cache
+      - *install
       - name: Verify build compiles
-        if: *app_checks
         run: npm run build
 
       - name: Install Electron runtime dependencies
-        if: *app_checks
         run: |
           sudo apt-get update
           sudo apt-get install -y xvfb libgtk-3-0 libnss3 libgbm1 libasound2t64 dbus-daemon gnome-keyring libsecret-1-0
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Electron runtime smoke
-        if: *app_checks
         run: |
           runtime_home=$(mktemp -d)
           trap 'rm -rf "$runtime_home"' EXIT
@@ -168,6 +197,30 @@ jobs:
               printf "%s" "runtime-keyring" | gnome-keyring-daemon --unlock --components=secrets
               xvfb-run -a npm run test:browser-runtime
             '
+
+  # Branch protection and notifications consume this single result.
+  validate:
+    needs: [preflight, quality, tests, electron, go]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check required results
+        env:
+          PREFLIGHT: ${{ needs.preflight.result }}
+          DOCS_ONLY: ${{ needs.preflight.outputs.docs_only }}
+          GO_CACHE_HIT: ${{ needs.preflight.outputs.go_cache_hit }}
+          QUALITY: ${{ needs.quality.result }}
+          TESTS: ${{ needs.tests.result }}
+          ELECTRON: ${{ needs.electron.result }}
+          GO_BUILD: ${{ needs.go.result }}
+        run: |
+          echo "preflight=$PREFLIGHT quality=$QUALITY tests=$TESTS electron=$ELECTRON go=$GO_BUILD"
+          expected=success
+          if [[ "$DOCS_ONLY" == true ]]; then expected=skipped; fi
+          expected_go=$expected
+          if [[ "$GO_CACHE_HIT" == true ]]; then expected_go=skipped; fi
+          [[ "$PREFLIGHT" == success && "$QUALITY" == "$expected" && "$TESTS" == "$expected" &&
+             "$ELECTRON" == "$expected" && "$GO_BUILD" == "$expected_go" ]]
 
   # ─────────────────────────────────────────────
   # Notify: Telegram (one summary per push to dev or main)
