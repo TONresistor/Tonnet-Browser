@@ -7,7 +7,7 @@ import ts from 'typescript'
 
 const root = process.cwd()
 const sourceRoot = path.join(root, 'src')
-const configPath = path.join(root, 'architecture.config.json')
+const configPath = path.join(root, 'config', 'architecture.config.json')
 const config = JSON.parse(fs.readFileSync(configPath, 'utf8'))
 
 const normalize = (value) => value.split(path.sep).join('/')

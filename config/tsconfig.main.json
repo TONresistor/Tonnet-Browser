@@ -3,8 +3,8 @@
     "target": "ES2022",
     "module": "CommonJS",
     "moduleResolution": "node",
-    "outDir": "dist",
-    "rootDir": "src",
+    "outDir": "../dist",
+    "rootDir": "../src",
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
@@ -12,5 +12,6 @@
     "declaration": false,
     "sourceMap": true
   },
-  "include": ["src/preload/**/*", "src/shared/**/*"]
+  "include": ["../src/main/**/*", "../src/shared/**/*", "../src/wallet-engine/**/*"],
+  "exclude": ["../src/main/**/__tests__/**", "../src/main/**/*.test.ts", "../src/wallet-engine/**/__tests__/**"]
 }
