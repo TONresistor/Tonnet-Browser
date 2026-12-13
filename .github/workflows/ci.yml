@@ -2,8 +2,8 @@ name: CI
 
 on:
   push:
-    branches:
-      - '**'
+    branches-ignore:
+      - 'dependabot/**'
   pull_request:
     branches: [main, dev]
 
@@ -24,21 +24,51 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v4
+        with:
+          fetch-depth: 2
+
+      - name: Check for documentation-only changes
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Use the entire push or the PR merge result. Fall back to full CI on unknown bases.
+          if [[ -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]]; then
+            exit 0
+          fi
+          if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA" || exit 0
+          fi
+
+          # Include both paths of a rename so moving code into docs still runs full CI.
+          files=$(git diff --no-renames --name-only "$BASE_SHA" HEAD) || exit 0
+          while IFS= read -r file; do
+            case "$file" in
+              README.md|CONTRIBUTING.md|CHANGELOG.md|docs/*.md|scripts/BUILD.md) ;;
+              *) exit 0 ;;
+            esac
+          done <<< "$files"
+          git diff --check "$BASE_SHA" HEAD
+          echo "docs_only=true" >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js
+        if: &app_checks steps.changes.outputs.docs_only != 'true'
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v4
         with:
           node-version: '22'
           cache: 'npm'
 
       - name: Read Go version
+        if: *app_checks
         id: go-version
         run: node -e "console.log('version=' + require('./scripts/binary-versions.json').go_version)" >> "$GITHUB_OUTPUT"
 
       - name: Verify lockfile cross-platform natives
+        if: *app_checks
         run: node scripts/verify-lockfile-natives.mjs
 
       - name: Cache Electron binary
+        if: *app_checks
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v4
         with:
           path: |
@@ -49,6 +79,7 @@ jobs:
             electron-${{ runner.os }}-
 
       - name: Cache Go binaries
+        if: *app_checks
         id: go-bin-cache
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v4
         with:
@@ -56,44 +87,57 @@ jobs:
           key: go-binaries-linux-${{ hashFiles('scripts/binary-versions.json', 'scripts/build-binaries-from-source.sh', '**/*.patch') }}
 
       - name: Setup Go
-        if: steps.go-bin-cache.outputs.cache-hit != 'true'
+        if: &build_go steps.changes.outputs.docs_only != 'true' && steps.go-bin-cache.outputs.cache-hit != 'true'
         uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v5
         with:
           go-version: ${{ steps.go-version.outputs.version }}
 
       - name: Build Go binaries from source
-        if: steps.go-bin-cache.outputs.cache-hit != 'true'
+        if: *build_go
         run: bash scripts/build-binaries-from-source.sh linux
 
       - name: Verify Go binaries
+        if: *app_checks
         run: node scripts/verify-binaries.mjs linux
 
       - name: Install dependencies
+        if: *app_checks
         run: npm ci
 
+      - name: Security audit
+        if: *app_checks
+        run: npm audit --audit-level=high
+
       - name: Verify release metadata
+        if: *app_checks
         run: npm run verify:release-metadata
 
       - name: Type check
+        if: *app_checks
         run: npm run type-check
 
       - name: Architecture boundaries
+        if: *app_checks
         run: npm run architecture
 
       - name: Theme token contract
+        if: *app_checks
         run: npm run verify:theme-tokens
 
       - name: Lint
+        if: *app_checks
         run: npm run lint
 
       - name: Format check
+        if: *app_checks
         run: npm run format:check
 
       - name: Test coverage
+        if: *app_checks
         run: npm run test:coverage
 
       - name: Upload coverage report
-        if: always()
+        if: always() && steps.changes.outputs.docs_only != 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: coverage-report
@@ -102,15 +146,18 @@ jobs:
           if-no-files-found: ignore
 
       - name: Verify build compiles
+        if: *app_checks
         run: npm run build
 
       - name: Install Electron runtime dependencies
+        if: *app_checks
         run: |
           sudo apt-get update
           sudo apt-get install -y xvfb libgtk-3-0 libnss3 libgbm1 libasound2t64 dbus-daemon gnome-keyring libsecret-1-0
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Electron runtime smoke
+        if: *app_checks
         run: |
           runtime_home=$(mktemp -d)
           trap 'rm -rf "$runtime_home"' EXIT
@@ -121,9 +168,6 @@ jobs:
               printf "%s" "runtime-keyring" | gnome-keyring-daemon --unlock --components=secrets
               xvfb-run -a npm run test:browser-runtime
             '
-
-      - name: Security audit
-        run: npm audit --audit-level=high
 
   # ─────────────────────────────────────────────
   # Notify: Telegram (one summary per push to dev or main)
