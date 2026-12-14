@@ -18,7 +18,6 @@ import { useTranslation } from 'react-i18next'
 import { useConfirmAction } from '@/hooks/useConfirmAction'
 import { normalizeHomepage } from '@/lib/url-utils'
 
-const log = createLogger('settings')
 import { SettingsLayout } from '@/features/settings/components/SettingsLayout'
 import { SettingsSidebar } from '@/features/settings/components/SettingsSidebar'
 import { SettingsActions } from '@/features/settings/components/SettingsActions'
@@ -44,50 +43,16 @@ import type { WalletSectionHandle } from '@/features/settings/components/section
 import type { BridgeSectionHandle } from '@/features/settings/components/sections/BridgeSection'
 import type { Http402SectionHandle } from '@/features/settings/components/sections/Http402ExperimentalPanel'
 
-export function SettingsPage() {
-  const { t } = useTranslation('settings')
+const log = createLogger('settings')
 
-  // State
+function useSettingsSearch(isLoaded: boolean) {
+  const { t } = useTranslation('settings')
   const activeSection = useUIStore((s) => s.settingsActiveSection)
   const setActiveSection = useUIStore((s) => s.setSettingsActiveSection)
   const [search, setSearch] = useState('')
   const [searchTarget, setSearchTarget] = useState<SettingsSearchResult | null>(null)
-  const [clearing, setClearing] = useState(false)
-  const [cleared, setCleared] = useState(false)
-  const [changingHistoryMode, setChangingHistoryMode] = useState(false)
-  const resetConfirm = useConfirmAction()
-  const [historyError, setHistoryError] = useState<string | null>(null)
-  const [persistenceError, setPersistenceError] = useState<HistoryStats['persistenceError']>()
-  const [walletDirty, setWalletDirty] = useState(false)
-  const [bridgeDirty, setBridgeDirty] = useState(false)
-  const [bridgeRestartRequired, setBridgeRestartRequired] = useState(false)
-  const [http402Dirty, setHttp402Dirty] = useState(false)
-  const [submitting, setSubmitting] = useState(false)
-  const [saveError, setSaveError] = useState<string | null>(null)
-
-  // Refs
-  const clearTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const contentRef = useRef<HTMLDivElement | null>(null)
   const searchResultsRef = useRef<HTMLDivElement | null>(null)
-  const historyErrorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const walletSectionRef = useRef<WalletSectionHandle | null>(null)
-  const bridgeSectionRef = useRef<BridgeSectionHandle | null>(null)
-  const http402SectionRef = useRef<Http402SectionHandle | null>(null)
-
-  // Stores
-  const {
-    draft,
-    saved,
-    isLoaded,
-    hasChanges: prefsHasChanges,
-    isSaving,
-    loadFromMain,
-    setDraft,
-    save,
-    discard,
-    resetToDefaults,
-  } = usePreferencesStore()
-  const hasChanges = prefsHasChanges || walletDirty || bridgeDirty || http402Dirty
   const isSearching = search.trim().length > 0
   const results = isSearching ? searchSettings(search, t) : []
 
@@ -134,6 +99,84 @@ export function SettingsPage() {
     return () => observer.disconnect()
   }, [activeSection, isLoaded, searchTarget])
 
+  const handleSearchChange = (value: string) => {
+    setSearchTarget(null)
+    setSearch(value)
+  }
+
+  const handleSectionChange = (section: SettingsSection) => {
+    handleSearchChange('')
+    setActiveSection(section)
+  }
+
+  const openSearchResult = (result: SettingsSearchResult) => {
+    setSearch('')
+    setSearchTarget(result)
+    setActiveSection(result.section)
+  }
+
+  return {
+    activeSection,
+    search,
+    results,
+    contentRef,
+    searchResultsRef,
+    isSearching,
+    handleSearchChange,
+    handleSectionChange,
+    openSearchResult,
+  }
+}
+
+export function SettingsPage() {
+  const { t } = useTranslation('settings')
+
+  // State
+  const [clearing, setClearing] = useState(false)
+  const [cleared, setCleared] = useState(false)
+  const [changingHistoryMode, setChangingHistoryMode] = useState(false)
+  const resetConfirm = useConfirmAction()
+  const [historyError, setHistoryError] = useState<string | null>(null)
+  const [persistenceError, setPersistenceError] = useState<HistoryStats['persistenceError']>()
+  const [walletDirty, setWalletDirty] = useState(false)
+  const [bridgeDirty, setBridgeDirty] = useState(false)
+  const [bridgeRestartRequired, setBridgeRestartRequired] = useState(false)
+  const [http402Dirty, setHttp402Dirty] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
+
+  // Refs
+  const clearTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const historyErrorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const walletSectionRef = useRef<WalletSectionHandle | null>(null)
+  const bridgeSectionRef = useRef<BridgeSectionHandle | null>(null)
+  const http402SectionRef = useRef<Http402SectionHandle | null>(null)
+
+  // Stores
+  const {
+    draft,
+    saved,
+    isLoaded,
+    hasChanges: prefsHasChanges,
+    isSaving,
+    loadFromMain,
+    setDraft,
+    save,
+    discard,
+    resetToDefaults,
+  } = usePreferencesStore()
+  const {
+    activeSection,
+    search,
+    results,
+    contentRef,
+    searchResultsRef,
+    isSearching,
+    handleSearchChange,
+    handleSectionChange,
+    openSearchResult,
+  } = useSettingsSearch(isLoaded)
+  const hasChanges = prefsHasChanges || walletDirty || bridgeDirty || http402Dirty
   useEffect(() => {
     if (activeSection !== 'privacy') return
     let current = true
@@ -162,22 +205,6 @@ export function SettingsPage() {
   }, [])
 
   // Handlers
-  const handleSearchChange = (value: string) => {
-    setSearchTarget(null)
-    setSearch(value)
-  }
-
-  const handleSectionChange = (section: SettingsSection) => {
-    handleSearchChange('')
-    setActiveSection(section)
-  }
-
-  const openSearchResult = (result: SettingsSearchResult) => {
-    setSearch('')
-    setSearchTarget(result)
-    setActiveSection(result.section)
-  }
-
   const handleSelectFolder = async () => {
     try {
       const result = await storageClient.selectDownloadFolder()
