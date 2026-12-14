@@ -320,9 +320,16 @@ export class WalletManager extends WalletEngine {
 
   private rememberWorkspaceSession(credential: string): void {
     this.clearWorkspaceSession()
-    if (!this.stopping && this.getState().isCreated && !this.getState().isLocked) {
+    const state = this.getState()
+    if (!this.stopping && state.isCreated && !state.isLocked) {
       this.workspaceSession = Buffer.from(credential, 'hex')
     }
+  }
+
+  private async linkWorkspaceSession(id: string, credential: string): Promise<void> {
+    await this.workspace.link(id)
+    this.rememberWorkspaceSession(credential)
+    this.publishSnapshot(true)
   }
 
   private manage<T>(run: () => Promise<T>): Promise<T> {
@@ -493,9 +500,7 @@ export class WalletManager extends WalletEngine {
       if (!id) throw new Error('No wallet exists')
       const credential = await this.workspace.credential(password)
       const state = await super.setupPassword(credential)
-      await this.workspace.link(id)
-      this.rememberWorkspaceSession(credential)
-      this.publishSnapshot(true)
+      await this.linkWorkspaceSession(id, credential)
       return state
     })
   }
@@ -725,9 +730,7 @@ export class WalletManager extends WalletEngine {
         if (!password) throw new WalletDecryptionError('Wallet password required')
         const credential = await this.workspace.credential(password)
         const result = await super.importWallet(mnemonic, credential, version, Boolean(profile?.addressRaw))
-        await this.workspace.link(profile?.id ?? LEGACY_ID)
-        this.rememberWorkspaceSession(credential)
-        this.publishSnapshot(true)
+        await this.linkWorkspaceSession(profile?.id ?? LEGACY_ID, credential)
         return result
       })
     } finally {
@@ -965,9 +968,7 @@ export class WalletManager extends WalletEngine {
         this.lock()
         const credential = await this.workspace.reset(password)
         const result = await super.importWallet(mnemonic, credential, version, true)
-        await this.workspace.link(id)
-        this.rememberWorkspaceSession(credential)
-        this.publishSnapshot(true)
+        await this.linkWorkspaceSession(id, credential)
         return result
       })
     } finally {
