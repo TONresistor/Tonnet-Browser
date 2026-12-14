@@ -52,7 +52,7 @@ export function HistoryPage() {
   const clearRangeConfirm = useConfirmAction()
   const addTab = useAddBrowserTab()
 
-  const loadSeq = useRef(0)
+  const activeLoad = useRef<symbol | null>(null)
   const setEntries = useCallback(
     (next: HistoryEntry[]) => {
       if (!query && timeFilter === 'all') entriesCache = next
@@ -61,7 +61,8 @@ export function HistoryPage() {
     [query, timeFilter]
   )
   const loadHistory = useCallback(async () => {
-    const seq = ++loadSeq.current
+    const request = Symbol()
+    activeLoad.current = request
     if (entriesCache.length === 0) setIsLoading(true)
     try {
       let results: HistoryEntry[] = []
@@ -85,12 +86,12 @@ export function HistoryPage() {
       }
 
       // Ignore a slow response that a newer load has already superseded.
-      if (seq === loadSeq.current) setEntries(results)
+      if (activeLoad.current === request) setEntries(results)
     } catch (error) {
       log.error('Failed to load history:', error)
-      if (seq === loadSeq.current) setEntries([])
+      if (activeLoad.current === request) setEntries([])
     }
-    if (seq === loadSeq.current) setIsLoading(false)
+    if (activeLoad.current === request) setIsLoading(false)
   }, [query, setEntries, timeFilter])
 
   useEffect(() => {
@@ -104,7 +105,7 @@ export function HistoryPage() {
 
     return () => {
       clearTimeout(timeoutId)
-      loadSeq.current++
+      activeLoad.current = null
     }
   }, [query, timeFilter, loadHistory])
 
