@@ -38,6 +38,7 @@
   "page": {
     "title": "Wallet",
     "refresh": "Refresh",
+    "lock": "Lock wallet",
     "noWalletTitle": "No Wallet",
     "noWalletDesc": "Create a new wallet or import an existing one to get started.",
     "createWallet": "Create Wallet",

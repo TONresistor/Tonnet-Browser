@@ -1,5 +1,6 @@
 import type { WalletAccountCandidate } from '@shared/ipc-contract/wallet'
 import { formatTonAmount } from '@/lib/ton-utils'
+import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
 
 export function WalletAccountCandidates({
@@ -11,6 +12,7 @@ export function WalletAccountCandidates({
   selected: WalletAccountCandidate | null
   onSelect: (candidate: WalletAccountCandidate) => void
 }) {
+  const { t } = useTranslation('wallet')
   if (candidates.length === 0) return null
   return (
     <div className="space-y-2">
@@ -28,7 +30,7 @@ export function WalletAccountCandidates({
         >
           <span className="font-semibold text-foreground">{candidate.version} · TON wallet</span>
           <span className="ml-2 text-muted-foreground">
-            {candidate.balance === null ? 'Balance unavailable' : `${formatTonAmount(candidate.balance)} GRAM`}
+            {candidate.balance === null ? t('swap.balanceUnavailable') : `${formatTonAmount(candidate.balance)} GRAM`}
           </span>
           <span className="mt-1 block truncate font-mono text-muted-foreground">{candidate.address}</span>
         </button>

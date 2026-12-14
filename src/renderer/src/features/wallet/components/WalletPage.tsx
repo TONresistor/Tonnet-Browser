@@ -497,8 +497,8 @@ function WalletPageContent() {
                     size="icon"
                     className="h-6 w-6"
                     onClick={() => void lock()}
-                    title="Lock wallet"
-                    aria-label="Lock wallet"
+                    title={t('page.lock', { defaultValue: 'Lock wallet' })}
+                    aria-label={t('page.lock', { defaultValue: 'Lock wallet' })}
                   >
                     <SecureLockIcon className="h-3.5 w-3.5" />
                   </Button>
