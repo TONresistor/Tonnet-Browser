@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { LoaderCircle, Upload, AlertTriangle, ArrowLeft } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { errorMessage } from '@shared/errors'
-import type { WalletAccountCandidate } from '@shared/ipc-contract/wallet'
+import type { WalletAccountCandidate, WalletImportTarget } from '@shared/ipc-contract/wallet'
 import { AppIcon } from '@/components/ui/AppIcon'
 import { ActionButton } from '@/components/ui/ios/ActionButton'
 import { Button } from '@/components/ui/button'
@@ -18,16 +18,27 @@ type ImportActions = Pick<
   onComplete: () => void
 }
 
-type ImportTarget = { kind: 'add'; existingPassword: boolean } | { kind: 'recover'; walletId?: string }
+function importArgument(target: WalletImportTarget): true | string | undefined {
+  switch (target.kind) {
+    case 'primary':
+      return undefined
+    case 'add':
+      return true
+    case 'recover':
+      return target.walletId
+  }
+}
 
 type WalletImportFormProps = ImportActions & {
-  target: ImportTarget
+  target: WalletImportTarget
+  existingPassword?: boolean
   compact?: boolean
   resetSharedPassword?: boolean
 }
 
 export function WalletImportForm({
   target,
+  existingPassword = false,
   compact,
   resetSharedPassword,
   isLoading,
@@ -46,9 +57,9 @@ export function WalletImportForm({
   const discovery = useRef(0)
   const words = phrase.split(/[\s,]+/).filter(Boolean)
   const validCount = words.length === 24
-  const existing = target.kind === 'add' && target.existingPassword
+  const existing = target.kind === 'add' && existingPassword
   const passwordLabel =
-    target.kind === 'recover' ? t('accounts.newPassword') : existing ? t('accounts.currentPassword') : undefined
+    target.kind !== 'add' ? t('accounts.newPassword') : existing ? t('accounts.currentPassword') : undefined
 
   function changePhrase(value: string) {
     discovery.current++
@@ -84,7 +95,7 @@ export function WalletImportForm({
       return
     }
     try {
-      await importWallet(words, password, selected.version, target.kind === 'add' ? true : target.walletId)
+      await importWallet(words, password, selected.version, importArgument(target))
       onComplete()
     } catch (err) {
       setError(errorMessage(err))
@@ -128,7 +139,7 @@ export function WalletImportForm({
     ? t('import.importing')
     : !candidates.length
       ? t('accounts.find')
-      : t(target.kind === 'recover' ? 'accounts.recover' : 'import.title')
+      : t(target.kind === 'add' ? 'import.title' : 'accounts.recover')
 
   return (
     <div className="space-y-3">
@@ -208,7 +219,10 @@ export function WalletRecoveryScreen({
                 {t('forgotPassword.backToUnlock')}
               </Button>
             )}
-            <WalletImportForm {...form} target={{ kind: 'recover', walletId }} />
+            <WalletImportForm
+              {...form}
+              target={walletId === undefined ? { kind: 'primary' } : { kind: 'recover', walletId }}
+            />
           </div>
         </div>
       </div>

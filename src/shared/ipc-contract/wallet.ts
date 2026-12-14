@@ -508,6 +508,8 @@ export const walletPayForXhrContract = defineRequest({
   errors: ['RATE_LIMITED', 'INVALID_URL', 'CROSS_ORIGIN', 'PAYMENT_FAILED'],
   redaction: 'secret',
 })
+export type WalletImportTarget = { kind: 'primary' } | { kind: 'add' } | { kind: 'recover'; walletId: string }
+
 export const walletImportContract = defineRequest({
   ...mainBase,
   channel: WALLET_CONTRACT_CHANNELS.importWallet,

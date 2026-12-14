@@ -49,6 +49,7 @@ import {
   walletQuoteSwapContract,
   walletExecuteSwapContract,
   type WalletSendJetton,
+  type WalletImportTarget,
   walletRetryOperationContract,
   walletUnlockContract,
   walletLockContract,
@@ -158,14 +159,97 @@ function formatHistoryTransaction(transaction: WalletTransaction): WalletTransac
   }
 }
 
+function registerWalletImport(
+  {
+    walletManager,
+    overlayManager,
+    paymentInterceptor,
+  }: Pick<ServiceRegistry, 'walletManager' | 'overlayManager' | 'paymentInterceptor'>,
+  disconnectActiveWallet: () => Promise<void>,
+  clearAccountScopedState: () => Promise<void>
+): void {
+  secureContractHandle(walletImportContract, async (mnemonic, password, walletVersion, additional?: true | string) => {
+    const target: WalletImportTarget =
+      typeof additional === 'string'
+        ? { kind: 'recover', walletId: additional }
+        : additional
+          ? { kind: 'add' }
+          : { kind: 'primary' }
+    const current = walletManager.getState()
+    if (target.kind === 'primary' && (current.isCreated || current.decryptFailed)) {
+      const revision = walletManager.snapshot().sessionRevision
+      let replacement: Awaited<ReturnType<typeof deriveWalletAccount>>
+      try {
+        replacement = await deriveWalletAccount(mnemonic, walletVersion)
+      } catch {
+        ipcFailure('INVALID_MNEMONIC', 'Invalid mnemonic phrase')
+      }
+      if (!(await requestWalletReplacementApproval(overlayManager, current.address, replacement))) {
+        ipcFailure('USER_CANCELLED', 'Wallet import cancelled')
+      }
+      if (walletManager.snapshot().sessionRevision !== revision) {
+        ipcFailure('WALLET_IMPORT_FAILED', 'The active wallet changed during recovery')
+      }
+    }
+    if (target.kind === 'primary') paymentInterceptor.clearAccountState()
+    let result: WalletState
+    try {
+      if (target.kind === 'recover') {
+        const { profile } = await walletManager.walletTarget(target.walletId)
+        const recovered = await deriveWalletAccount(mnemonic, walletVersion)
+        if (profile.addressRaw !== recovered.addressRaw) throw new WalletRecoveryMismatch()
+        if (!(await requestWalletReplacementApproval(overlayManager, profile.address, recovered, profile.name, true)))
+          ipcFailure('USER_CANCELLED', 'Wallet recovery cancelled')
+        return await walletManager.recoverProfile(
+          target.walletId,
+          mnemonic,
+          password,
+          walletVersion,
+          disconnectActiveWallet
+        )
+      }
+      result =
+        target.kind === 'add'
+          ? await walletManager.importAdditionalWallet(mnemonic, password, walletVersion, disconnectActiveWallet)
+          : await walletManager.importWallet(mnemonic, password, walletVersion)
+    } catch (error) {
+      if (error instanceof IpcBoundaryError) throw error
+      if (error instanceof WalletAlreadyRegistered)
+        ipcFailure('WALLET_ALREADY_EXISTS', 'This wallet is already in your wallet list')
+      if (error instanceof WalletRecoveryMismatch)
+        ipcFailure('WALLET_RECOVERY_MISMATCH', 'The recovery phrase does not match this wallet')
+      if (error instanceof WalletDecryptionError && target.kind !== 'primary')
+        ipcFailure('INVALID_PASSWORD', 'Invalid Wallet password', false, error)
+      const message = toError(error).message
+      const code =
+        message === 'Invalid mnemonic phrase'
+          ? 'INVALID_MNEMONIC'
+          : message.toLowerCase().includes('password') && message.toLowerCase().includes('required')
+            ? 'WALLET_PASSWORD_REQUIRED'
+            : 'WALLET_IMPORT_FAILED'
+      ipcFailure(
+        code,
+        code === 'INVALID_MNEMONIC'
+          ? 'Invalid mnemonic phrase'
+          : code === 'WALLET_PASSWORD_REQUIRED'
+            ? 'An app password is required on this system'
+            : 'Unable to import wallet',
+        false,
+        code === 'INVALID_MNEMONIC' ? undefined : error
+      )
+    }
+    if (target.kind === 'primary') await clearAccountScopedState()
+    return result
+  })
+}
+
 export function registerWalletHandlers(registry: ServiceRegistry): void {
   const { walletManager, tonBridgeProviders, paymentInterceptor, overlayManager, tonConnectService } = registry
   const clearAccountScopedState = async (): Promise<void> => {
-    const results = await Promise.allSettled([tonConnectService.clearSessions()])
-    for (const result of results) {
-      if (result.status === 'rejected') {
-        log.warn(`Failed to clear account-scoped state: ${toError(result.reason).message}`)
-      }
+    try {
+      await tonConnectService.clearSessions()
+    } catch (error) {
+      log.warn(`Failed to clear account-scoped state: ${toError(error).message}`)
     }
   }
   const disconnectActiveWallet = async () => {
@@ -775,66 +859,7 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
     }
   })
 
-  secureContractHandle(walletImportContract, async (mnemonic, password, walletVersion, additional?: true | string) => {
-    const current = walletManager.getState()
-    if (!additional && (current.isCreated || current.decryptFailed)) {
-      const revision = walletManager.snapshot().sessionRevision
-      let replacement: Awaited<ReturnType<typeof deriveWalletAccount>>
-      try {
-        replacement = await deriveWalletAccount(mnemonic, walletVersion)
-      } catch {
-        ipcFailure('INVALID_MNEMONIC', 'Invalid mnemonic phrase')
-      }
-      if (!(await requestWalletReplacementApproval(overlayManager, current.address, replacement))) {
-        ipcFailure('USER_CANCELLED', 'Wallet import cancelled')
-      }
-      if (walletManager.snapshot().sessionRevision !== revision) {
-        ipcFailure('WALLET_IMPORT_FAILED', 'The active wallet changed during recovery')
-      }
-    }
-    if (!additional) paymentInterceptor.clearAccountState()
-    let result: WalletState
-    try {
-      if (typeof additional === 'string') {
-        const { profile } = await walletManager.walletTarget(additional)
-        const recovered = await deriveWalletAccount(mnemonic, walletVersion)
-        if (profile.addressRaw !== recovered.addressRaw) throw new WalletRecoveryMismatch()
-        if (!(await requestWalletReplacementApproval(overlayManager, profile.address, recovered, profile.name, true)))
-          ipcFailure('USER_CANCELLED', 'Wallet recovery cancelled')
-        return await walletManager.recoverProfile(additional, mnemonic, password, walletVersion, disconnectActiveWallet)
-      }
-      result = additional
-        ? await walletManager.importAdditionalWallet(mnemonic, password, walletVersion, disconnectActiveWallet)
-        : await walletManager.importWallet(mnemonic, password, walletVersion)
-    } catch (error) {
-      if (error instanceof IpcBoundaryError) throw error
-      if (error instanceof WalletAlreadyRegistered)
-        ipcFailure('WALLET_ALREADY_EXISTS', 'This wallet is already in your wallet list')
-      if (error instanceof WalletRecoveryMismatch)
-        ipcFailure('WALLET_RECOVERY_MISMATCH', 'The recovery phrase does not match this wallet')
-      if (error instanceof WalletDecryptionError && additional)
-        ipcFailure('INVALID_PASSWORD', 'Invalid Wallet password', false, error)
-      const message = toError(error).message
-      const code =
-        message === 'Invalid mnemonic phrase'
-          ? 'INVALID_MNEMONIC'
-          : message.toLowerCase().includes('password') && message.toLowerCase().includes('required')
-            ? 'WALLET_PASSWORD_REQUIRED'
-            : 'WALLET_IMPORT_FAILED'
-      ipcFailure(
-        code,
-        code === 'INVALID_MNEMONIC'
-          ? 'Invalid mnemonic phrase'
-          : code === 'WALLET_PASSWORD_REQUIRED'
-            ? 'An app password is required on this system'
-            : 'Unable to import wallet',
-        false,
-        code === 'INVALID_MNEMONIC' ? undefined : error
-      )
-    }
-    if (!additional) await clearAccountScopedState()
-    return result
-  })
+  registerWalletImport(registry, disconnectActiveWallet, clearAccountScopedState)
 
   secureContractHandle(walletDeleteContract, async (password, id?: string) => {
     if (id) {

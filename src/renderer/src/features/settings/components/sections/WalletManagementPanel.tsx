@@ -689,11 +689,8 @@ function WalletManagementActions({ autoLock }: { autoLock?: ReactNode }) {
                   <WalletImportForm
                     key={targetId ?? 'add'}
                     compact
-                    target={
-                      targetId !== null
-                        ? { kind: 'recover', walletId: targetId }
-                        : { kind: 'add', existingPassword: usesExistingPassword }
-                    }
+                    target={targetId !== null ? { kind: 'recover', walletId: targetId } : { kind: 'add' }}
+                    existingPassword={usesExistingPassword}
                     isLoading={isLoading || switching}
                     discoverAccounts={discoverAccounts}
                     importWallet={importWallet}
