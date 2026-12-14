@@ -5,7 +5,7 @@
 export { registerProxyHandlers } from './proxy'
 export { registerTabsHandlers } from './tabs'
 export { registerViewsHandlers } from './views'
-export { registerNavigationHandlers } from './navigation'
+export { registerNavigationHandlers, registerDnsHandlers } from './navigation'
 export { registerStorageHandlers } from './storage'
 export { registerBookmarkHandlers } from './bookmarks'
 export { registerWindowHandlers } from './window'

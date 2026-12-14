@@ -2,7 +2,7 @@
  * IPC handlers for wallet operations.
  */
 
-import type { DnsResolveResult, WalletState, WalletTransaction } from '../../../shared/types'
+import type { WalletState, WalletTransaction } from '../../../shared/types'
 import { Address } from '@ton/core'
 import { app, systemPreferences } from 'electron'
 import { IpcBoundaryError, toError, log } from './shared'
@@ -58,7 +58,6 @@ import {
   walletChangePasswordContract,
   walletPageOpenContract,
   walletSensitiveDisplayContract,
-  dnsResolveContract,
 } from '../../../shared/ipc-contract/wallet'
 import { WALLET_SYSTEM_STORAGE_RETRY_TOKEN } from '../../../shared/constants'
 import { getReserveKeyMessages } from '../../../shared/reserve-key-messages'
@@ -1031,32 +1030,6 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
     if (!window) ipcFailure('SENSITIVE_DISPLAY_FAILED', 'Main window unavailable')
     window.setContentProtection(active)
     return { success: true as const }
-  })
-
-  secureContractHandle(dnsResolveContract, async (domain) => {
-    const normalizedDomain = domain.trim().toLowerCase()
-    if (!isTonDomain(normalizedDomain)) ipcFailure('INVALID_DOMAIN', 'Invalid .ton domain')
-    let result: DnsResolveResult
-    try {
-      result = await walletManager.resolveDomain(normalizedDomain)
-    } catch (error) {
-      if (toError(error).message === 'Bridge not connected') {
-        ipcFailure('BRIDGE_DISCONNECTED', 'Bridge not connected')
-      }
-      ipcFailure('DNS_RESOLUTION_FAILED', 'Unable to resolve domain', false, error)
-    }
-
-    // Enrich with storage bag ID if the proxy has already discovered it for this domain
-    // (discovered via log parsing when serving .ton sites that use TON Storage).
-    // This gives us the real bag ID from the contract/proxy without extra on-chain queries.
-    if (result.has_storage && !result.storage_bag_id) {
-      const knownBag = registry.tabManager.storage.storageBagCache.get(normalizedDomain)
-      if (knownBag) {
-        result.storage_bag_id = knownBag
-      }
-    }
-
-    return result
   })
 
   log.debug('Wallet handlers registered')
