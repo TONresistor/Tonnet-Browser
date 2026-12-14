@@ -261,14 +261,7 @@
       "id": "wallet-store-must-stay-in-wallet",
       "from": ["src/renderer/src"],
       "except": ["src/renderer/src/features/wallet"],
-      "to": ["src/renderer/src/features/wallet/store.ts"],
-      "existingSources": [
-        "src/renderer/src/app-shell/useApplicationBootstrap.ts",
-        "src/renderer/src/components/browser/AddressBar.tsx",
-        "src/renderer/src/components/browser/StatusBar.tsx",
-        "src/renderer/src/components/browser/TipButton.tsx",
-        "src/renderer/src/hooks/usePaymentApprovals.ts"
-      ]
+      "to": ["src/renderer/src/features/wallet/store.ts"]
     }
   ]
 }

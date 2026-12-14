@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useOverlay } from '@/hooks/useOverlay'
-import { useWalletStore } from '@/features/wallet/store'
+import { answerPaymentRequest, subscribePaymentApprovals } from '@/features/wallet/public'
 import { formatTonAmount } from '@/lib/ton-utils'
-import { walletClient } from '@/features/wallet/client'
 import type { PaymentNotificationData } from '@shared/types'
 
 const OVERLAY_ID = 'wallet-payment-approval'
@@ -21,12 +20,7 @@ export function usePaymentApprovals(): void {
 
   const handleAction = useCallback(async (actionType: string) => {
     hideRef.current?.()
-    const store = useWalletStore.getState()
-    if (actionType === 'approve') {
-      await store.approvePending402()
-    } else {
-      await store.rejectPending402()
-    }
+    await answerPaymentRequest(actionType === 'approve')
   }, [])
 
   const overlay = useOverlay(OVERLAY_ID, handleAction)
@@ -67,30 +61,5 @@ export function usePaymentApprovals(): void {
     [overlay, t]
   )
 
-  useEffect(() => {
-    const unsubReq = walletClient.onPaymentRequested((data) => {
-      if (!data || data.status !== 'pending') return
-      useWalletStore.getState().setPending402Notification(data)
-      if (useWalletStore.getState().notificationStyle === 'popup') {
-        show(data)
-      }
-    })
-
-    const resolveEvent = (data: PaymentNotificationData): void => {
-      const current = useWalletStore.getState().pending402Notification
-      if (data?.id && current?.id === data.id) {
-        useWalletStore.getState().setPending402Notification(null)
-        hideRef.current?.()
-      }
-    }
-
-    const unsubMade = walletClient.onPaymentMade(resolveEvent)
-    const unsubFailed = walletClient.onPaymentFailed(resolveEvent)
-
-    return () => {
-      unsubReq()
-      unsubMade()
-      unsubFailed()
-    }
-  }, [show])
+  useEffect(() => subscribePaymentApprovals(show, () => hideRef.current?.()), [show])
 }

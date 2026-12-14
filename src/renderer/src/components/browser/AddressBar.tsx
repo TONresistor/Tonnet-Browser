@@ -20,7 +20,7 @@ import tonIcon from '@/assets/ton.png'
 import { useTranslation } from 'react-i18next'
 import { useOverlay } from '@/hooks/useOverlay'
 import { TipButton } from './TipButton'
-import { useWalletStore } from '@/features/wallet/store'
+import { useWalletCreated, usePaymentNotification } from '@/features/wallet/public'
 import { formatTonAmount } from '@/lib/ton-utils'
 import { usePreferencesStore } from '@/features/settings/preferences-store'
 import { historyClient } from '@/features/history/client'
@@ -111,11 +111,8 @@ export const AddressBar = memo(function AddressBar() {
     return SUPPORTED_TLDS.some((tld) => hostname.endsWith(tld))
   }, [hostname])
   const isTonDomain = useMemo(() => hostname.endsWith('.ton'), [hostname])
-  const walletCreated = useWalletStore((s) => s.isCreated)
-  const pending402Notification = useWalletStore((s) => s.pending402Notification)
-  const approvePending402 = useWalletStore((s) => s.approvePending402)
-  const rejectPending402 = useWalletStore((s) => s.rejectPending402)
-  const notificationStyle = useWalletStore((s) => s.notificationStyle)
+  const walletCreated = useWalletCreated()
+  const { pending402Notification, approvePending402, rejectPending402, notificationStyle } = usePaymentNotification()
   const resolveEth = usePreferencesStore((s) => s.saved.resolveEth)
   const resolveSol = usePreferencesStore((s) => s.saved.resolveSol)
   const displayUnicodeDomains = usePreferencesStore((s) => s.saved.displayUnicodeDomains)
