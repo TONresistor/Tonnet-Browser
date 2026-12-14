@@ -9,10 +9,9 @@ import { UI_COPY_FEEDBACK_MS } from '@shared/constants'
 import { Search, Trash2, Clock, ExternalLink, History, TriangleAlert, Copy, Check } from 'lucide-react'
 import { useConfirmAction } from '@/hooks/useConfirmAction'
 
-const log = createLogger('history')
 import { useTranslation } from 'react-i18next'
 import { useAddBrowserTab } from '@/features/browser/navigation'
-import { historyClient } from '@/features/history/client'
+import { historyClient } from '../client'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { cn } from '@/lib/utils'
 import { InsetGroup } from '@/components/ui/ios/InsetGroup'
@@ -20,6 +19,22 @@ import { Segmented } from '@/components/ui/ios/Segmented'
 import Lottie from 'lottie-react'
 import explorerAnimation from '@/assets/explorer.json'
 import type { HistoryEntry } from '@shared/types'
+
+const log = createLogger('history')
+
+function groupVisitsByLocalDay(entries: HistoryEntry[], language: string) {
+  const groups: Record<string, { label: string; entries: HistoryEntry[] }> = {}
+  for (const entry of entries) {
+    const date = new Date(entry.visitedAt)
+    const key = date.toDateString()
+    groups[key] ??= {
+      label: date.toLocaleDateString(language, { year: 'numeric', month: 'long', day: 'numeric' }),
+      entries: [],
+    }
+    groups[key].entries.push(entry)
+  }
+  return groups
+}
 
 type TimeFilter = 'today' | 'week' | 'month' | 'all'
 
@@ -87,7 +102,10 @@ export function HistoryPage() {
       query ? 300 : 0
     ) // Only debounce for search, not for filter changes
 
-    return () => clearTimeout(timeoutId)
+    return () => {
+      clearTimeout(timeoutId)
+      loadSeq.current++
+    }
   }, [query, timeFilter, loadHistory])
 
   const handleDelete = async (id: string) => {
@@ -156,20 +174,7 @@ export function HistoryPage() {
     return date.toLocaleDateString(i18n.language, { year: 'numeric', month: 'short', day: 'numeric' })
   }
 
-  // Group entries by date (memoized to avoid recalculation on every render)
-  const groupedEntries = useMemo(() => {
-    return entries.reduce(
-      (groups, entry) => {
-        const date = new Date(entry.visitedAt)
-        const dateKey = date.toDateString()
-        const displayLabel = date.toLocaleDateString(i18n.language, { year: 'numeric', month: 'long', day: 'numeric' })
-        if (!groups[dateKey]) groups[dateKey] = { label: displayLabel, entries: [] }
-        groups[dateKey].entries.push(entry)
-        return groups
-      },
-      {} as Record<string, { label: string; entries: HistoryEntry[] }>
-    )
-  }, [entries, i18n.language])
+  const groupedEntries = useMemo(() => groupVisitsByLocalDay(entries, i18n.language), [entries, i18n.language])
 
   const timeOptions: { value: TimeFilter; label: string }[] = [
     { value: 'all', label: t('history.filters.all') },

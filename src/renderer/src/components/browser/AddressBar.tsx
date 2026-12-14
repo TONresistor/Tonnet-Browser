@@ -166,6 +166,7 @@ export const AddressBar = memo(function AddressBar() {
 
   // Fetch history suggestions when input changes
   useEffect(() => {
+    let current = true
     const fetchSuggestions = async () => {
       if (!input.trim() || !isFocused || input === currentUrl || input === stripHttpPrefix(currentUrl)) {
         setSuggestions([])
@@ -175,17 +176,22 @@ export const AddressBar = memo(function AddressBar() {
 
       try {
         const results = await historyClient.search(input.trim(), 5)
+        if (!current) return
         setSuggestions(results)
         setShowSuggestions(results.length > 0)
         setSelectedIndex(-1)
       } catch {
+        if (!current) return
         setSuggestions([])
         setShowSuggestions(false)
       }
     }
 
     const debounce = setTimeout(fetchSuggestions, 200)
-    return () => clearTimeout(debounce)
+    return () => {
+      current = false
+      clearTimeout(debounce)
+    }
   }, [input, isFocused, currentUrl])
 
   // Show/hide overlay when suggestions change
