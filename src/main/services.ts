@@ -10,6 +10,7 @@ import { ProxyManager } from './proxy/manager'
 import { StorageManager } from './storage/daemon'
 import { enrichReceivedAssets, fetchHistoryViaIndexer } from './wallet/indexer-client'
 import { WalletManager } from './wallet/manager'
+import { sameWalletIdentity, type WalletIdentitySnapshot } from './wallet/wallet-identity'
 import { WalletHistoryManager } from './wallet/history'
 import { getCachedCatalogueJettonMetadata, getCatalogueJettonMetadata } from './wallet/swap-catalog'
 import { PaymentInterceptor } from './wallet/payment-interceptor'
@@ -85,6 +86,35 @@ export interface ServiceRegistry {
   messengerClientManager: MessengerClientManager
   cocoonPersistence: CocoonPersistence
   settingsCoordinator: SettingsCoordinator
+}
+
+function createCocoonFunding(
+  wallet: Pick<WalletManager, 'resolvePending' | 'send' | 'retryOperation' | 'waitForOperation'>,
+  cache: Pick<StakeCacheStore, 'reserveFunding' | 'getPendingWithdraw'>
+) {
+  return async (purpose: 'activation' | 'withdraw', to: string, amount: string, identity: WalletIdentitySnapshot) => {
+    const key =
+      purpose === 'activation'
+        ? `activation:${to}`
+        : `withdraw:${(await cache.getPendingWithdraw())?.startedAt ?? 0}:${to}`
+    const operationId = await cache.reserveFunding(key, amount, identity.addressRaw)
+    await wallet.resolvePending()
+    let transaction = await wallet.send(to, amount, undefined, identity, undefined, false, operationId)
+    // Only activation may resume the already persisted operation.
+    if (purpose === 'activation' && transaction.operationState === 'ready') {
+      transaction = await wallet.retryOperation(operationId, async (review) => {
+        if (!sameWalletIdentity(review.identity, identity))
+          throw new Error('Native wallet changed during Cocoon funding retry')
+        return true
+      })
+    }
+    if (transaction.status !== 'confirmed') {
+      const operation = await wallet.waitForOperation(operationId)
+      if (operation?.phase !== 'included' || operation.execution !== 'succeeded')
+        throw new Error('Cocoon funding is pending confirmation')
+    }
+    return transaction
+  }
 }
 
 export function createServices(): ServiceRegistry {
@@ -169,33 +199,14 @@ export function createServices(): ServiceRegistry {
     new ElectronTonConnectEventDelivery()
   )
   const cocoonManager = new CocoonManager(getSetting('cocoon').enabled)
+  const fundCocoon = createCocoonFunding(walletManager, cocoonPersistence.stakeCache)
   const withdrawDriver = new WithdrawDriver(
     cocoonManager,
     () => tonBridgeProviders.ton.getBridge(),
     () => walletManager.getIdentitySnapshot(),
     cocoonPersistence,
-    async (nodeAddress, amountNano, expectedIdentity) => {
-      const pending = await cocoonPersistence.stakeCache.getPendingWithdraw()
-      const operationId = await cocoonPersistence.stakeCache.reserveFunding(
-        `withdraw:${pending?.startedAt ?? 0}:${nodeAddress}`,
-        amountNano.toString(),
-        expectedIdentity.addressRaw
-      )
-      await walletManager.resolvePending()
-      const transaction = await walletManager.send(
-        nodeAddress,
-        amountNano.toString(),
-        undefined,
-        expectedIdentity,
-        undefined,
-        false,
-        operationId
-      )
-      if (transaction.status !== 'confirmed') {
-        const operation = await walletManager.waitForOperation(operationId)
-        if (operation?.phase !== 'included' || operation.execution !== 'succeeded')
-          throw new Error('Cocoon funding is pending confirmation')
-      }
+    async (nodeAddress, amountNano, identity) => {
+      await fundCocoon('withdraw', nodeAddress, amountNano.toString(), identity)
     }
   )
   // React to runner state changes so refundable transitions are picked up
@@ -216,33 +227,7 @@ export function createServices(): ServiceRegistry {
     getBridge: () => tonBridgeProviders.ton.getBridge(),
     getNativeIdentity: () => walletManager.getIdentitySnapshot(),
     getNativeBalance: (expectedIdentity) => walletManager.getBalance(expectedIdentity),
-    sendNative: async (to, amount, expectedIdentity) => {
-      const operationId = await cocoonPersistence.stakeCache.reserveFunding(
-        `activation:${to}`,
-        amount,
-        expectedIdentity.addressRaw
-      )
-      await walletManager.resolvePending()
-      let transaction = await walletManager.send(to, amount, undefined, expectedIdentity, undefined, false, operationId)
-      if (transaction.operationState === 'ready') {
-        // This explicit activation retry resumes the persisted BOC, never a new signature.
-        transaction = await walletManager.retryOperation(operationId, async (review) => {
-          if (
-            review.identity.publicKey !== expectedIdentity.publicKey ||
-            review.identity.addressRaw !== expectedIdentity.addressRaw ||
-            review.identity.revision !== expectedIdentity.revision
-          )
-            throw new Error('Native wallet changed during Cocoon funding retry')
-          return true
-        })
-      }
-      if (transaction.status !== 'confirmed') {
-        const operation = await walletManager.waitForOperation(operationId)
-        if (operation?.phase !== 'included' || operation.execution !== 'succeeded')
-          throw new Error('Cocoon funding is pending confirmation')
-      }
-      return transaction
-    },
+    sendNative: (to, amount, identity) => fundCocoon('activation', to, amount, identity),
     persistence: cocoonPersistence,
   }
   const settingsCoordinator = new SettingsCoordinator({
