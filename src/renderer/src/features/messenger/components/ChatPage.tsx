@@ -16,7 +16,7 @@ import {
   type ChatTimelineItem,
   type ChatTimelineMessage,
 } from './chat/util'
-import { messengerClient } from '@/features/messenger/client'
+import { messengerClient } from '../client'
 
 function ChatPage(): React.JSX.Element {
   const { rooms, add, remove, canonicalize, updateName } = useFollowedRooms()
@@ -406,45 +406,34 @@ function ChatPage(): React.JSX.Element {
     [beginCanonical, finishCanonical, refreshPending]
   )
 
-  const retryPending = useCallback(async () => {
-    const operation = pendingOperationRef.current
-    const targetRoom = roomRef.current
-    if (!operation || operation.room !== targetRoom || pendingBusy || status !== 'connected') return
-    setPendingBusy(true)
-    setError(null)
-    try {
-      const result = await messengerClient.retryPending(targetRoom, operation.eventId)
-      if (roomRef.current !== targetRoom || pendingOperationRef.current?.eventId !== operation.eventId) return
-      setTimeline((current) => mergeTimelineItems(current, result.item, Number.POSITIVE_INFINITY))
-      setPendingOperation(null)
-    } catch (cause) {
-      if (roomRef.current !== targetRoom) return
-      await refreshPending(targetRoom).catch(() => {})
-      if (roomRef.current === targetRoom) setError(cause instanceof Error ? cause.message : String(cause))
-    } finally {
-      if (roomRef.current === targetRoom) setPendingBusy(false)
-    }
-  }, [pendingBusy, refreshPending, status])
-
-  const discardPending = useCallback(async () => {
+  const resolvePending = async (action: 'retry' | 'discard') => {
     const operation = pendingOperationRef.current
     const targetRoom = roomRef.current
     if (!operation || operation.room !== targetRoom || pendingBusy) return
+    if (action === 'retry' && status !== 'connected') return
+
+    const stillSelected = () =>
+      roomRef.current === targetRoom && pendingOperationRef.current?.eventId === operation.eventId
     setPendingBusy(true)
     setError(null)
     try {
-      await messengerClient.discardPending(targetRoom, operation.eventId)
-      if (roomRef.current === targetRoom && pendingOperationRef.current?.eventId === operation.eventId) {
-        setPendingOperation(null)
+      if (action === 'retry') {
+        const result = await messengerClient.retryPending(targetRoom, operation.eventId)
+        if (!stillSelected()) return
+        setTimeline((current) => mergeTimelineItems(current, result.item, Number.POSITIVE_INFINITY))
+      } else {
+        await messengerClient.discardPending(targetRoom, operation.eventId)
+        if (!stillSelected()) return
       }
+      setPendingOperation(null)
     } catch (cause) {
-      if (roomRef.current !== targetRoom) return
+      if (!stillSelected()) return
       await refreshPending(targetRoom).catch(() => {})
       if (roomRef.current === targetRoom) setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
       if (roomRef.current === targetRoom) setPendingBusy(false)
     }
-  }, [pendingBusy, refreshPending])
+  }
 
   const loadOlder = useCallback(async () => {
     const targetRoom = roomRef.current
@@ -519,8 +508,8 @@ function ChatPage(): React.JSX.Element {
           input={input}
           onInput={setInput}
           onSend={send}
-          onRetryPending={() => void retryPending()}
-          onDiscardPending={() => void discardPending()}
+          onRetryPending={() => void resolvePending('retry')}
+          onDiscardPending={() => void resolvePending('discard')}
           onLeave={leaveRoom}
           onOpenDm={handleOpenDm}
           onMutate={mutateRoom}
