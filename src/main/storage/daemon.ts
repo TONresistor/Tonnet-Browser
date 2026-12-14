@@ -69,7 +69,6 @@ export class StorageManager extends EventEmitter {
   private pollGeneration = 0
   private lastBagsJson = ''
   private readonly pollFailures = new RepetitionAggregator(log)
-  private lifecycleTail: Promise<void> = Promise.resolve()
   private desiredRunning = false
   private startFlight: Promise<void> | null = null
   private stopFlight: Promise<void> | null = null
@@ -111,17 +110,13 @@ export class StorageManager extends EventEmitter {
     this.desiredRunning = true
     const controller = new AbortController()
     this.startAbortController = controller
-    const flight = this.enqueueLifecycle(() => this.startOnce(controller.signal)).finally(() => {
-      if (this.startFlight === flight) this.startFlight = null
-      if (this.startAbortController === controller) this.startAbortController = null
-    })
+    const flight = this.supervisor
+      .enqueueLifecycle(() => this.startOnce(controller.signal))
+      .finally(() => {
+        if (this.startFlight === flight) this.startFlight = null
+        if (this.startAbortController === controller) this.startAbortController = null
+      })
     this.startFlight = flight
-    return flight
-  }
-
-  private enqueueLifecycle(operation: () => Promise<void>): Promise<void> {
-    const flight = this.lifecycleTail.then(operation)
-    this.lifecycleTail = flight.catch(() => {})
     return flight
   }
 
@@ -362,13 +357,15 @@ export class StorageManager extends EventEmitter {
       processStop = this.supervisor.stop()
     }
 
-    const flight = this.enqueueLifecycle(async () => {
-      if (processStop) await processStop
-      await this.teardown()
-      if (shouldEmitStopped) this.emit('stopped')
-    }).finally(() => {
-      if (this.stopFlight === flight) this.stopFlight = null
-    })
+    const flight = this.supervisor
+      .enqueueLifecycle(async () => {
+        if (processStop) await processStop
+        await this.teardown()
+        if (shouldEmitStopped) this.emit('stopped')
+      })
+      .finally(() => {
+        if (this.stopFlight === flight) this.stopFlight = null
+      })
     this.stopFlight = flight
     return flight
   }
@@ -386,7 +383,7 @@ export class StorageManager extends EventEmitter {
   applySettingsChange(source?: AppSettings): Promise<void> {
     const controller = new AbortController()
     this.settingsAbortControllers.add(controller)
-    const flight = this.enqueueLifecycle(() => this.applySettingsChangeOnce(controller.signal, source))
+    const flight = this.supervisor.enqueueLifecycle(() => this.applySettingsChangeOnce(controller.signal, source))
     return flight.finally(() => this.settingsAbortControllers.delete(controller))
   }
 
