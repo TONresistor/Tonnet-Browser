@@ -50,31 +50,108 @@ function resolveInternalImport(importer, specifier) {
   return null
 }
 
-function importSpecifiersFor(file) {
-  const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
-  const imports = []
-  source.forEachChild((node) => {
+const graph = new Map()
+const errors = []
+const fileNames = files.map(relative)
+const rules = [...config.forbiddenPatterns, ...config.forbiddenImports, ...config.forbiddenDependencies]
+
+function matchesPrefix(file, prefix) {
+  return file === prefix || file.startsWith(`${prefix}/`)
+}
+
+function appliesTo(rule, file) {
+  return (
+    rule.from.some((prefix) => matchesPrefix(file, prefix)) &&
+    !rule.except?.some((prefix) => matchesPrefix(file, prefix))
+  )
+}
+
+for (const rule of rules) {
+  if (rule.optional) continue
+  for (const prefix of [...rule.from, ...(rule.to ?? []), ...(rule.except ?? [])]) {
+    if (!fileNames.some((name) => matchesPrefix(name, prefix))) errors.push(`${rule.id}: no source matches ${prefix}`)
+  }
+}
+
+const existingEdges = new Set()
+for (const rule of config.forbiddenDependencies) {
+  for (const source of rule.existingSources ?? []) {
+    for (const target of rule.to) existingEdges.add(`${rule.id}: ${source} -> ${target}`)
+  }
+}
+
+function checkDependency(source, target) {
+  if (
+    !source.startsWith('src/wallet-engine/') &&
+    target.startsWith('src/wallet-engine/') &&
+    target !== 'src/wallet-engine/index.ts'
+  )
+    errors.push(`wallet-engine-public-entry-only: ${source} -> ${target}`)
+  if (
+    (source.startsWith('src/renderer/') || source.startsWith('src/preload/')) &&
+    target.startsWith('src/wallet-engine/')
+  )
+    errors.push(`wallet-engine-main-process-only: ${source} -> ${target}`)
+  for (const rule of config.forbiddenDependencies) {
+    if (!appliesTo(rule, source) || !rule.to.some((prefix) => matchesPrefix(target, prefix))) continue
+    const edge = `${rule.id}: ${source} -> ${target}`
+    if (!existingEdges.delete(edge)) errors.push(edge)
+  }
+}
+
+let dynamicEdges = 0
+for (const file of files) {
+  const name = relative(file)
+  const content = fs.readFileSync(file, 'utf8')
+  for (const rule of config.forbiddenPatterns) {
+    if (!appliesTo(rule, name) || (rule.excludePattern && new RegExp(rule.excludePattern).test(name))) continue
+    if (new RegExp(rule.pattern, 'm').test(content)) errors.push(`${rule.id}: ${name} matches /${rule.pattern}/`)
+  }
+
+  const source = ts.createSourceFile(file, content, ts.ScriptTarget.Latest, false)
+  const imports = new Set()
+  const dependencies = new Set()
+  function visit(node) {
     if (
       (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
       node.moduleSpecifier &&
       ts.isStringLiteral(node.moduleSpecifier)
     ) {
-      imports.push(node.moduleSpecifier.text)
+      const specifier = node.moduleSpecifier.text
+      imports.add(specifier)
+      const dependency = resolveInternalImport(file, specifier)
+      if (dependency) dependencies.add(dependency)
+    } else if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      node.arguments.length &&
+      ts.isStringLiteralLike(node.arguments[0])
+    ) {
+      imports.add(node.arguments[0].text)
+      dynamicEdges++
+    } else if (
+      ts.isImportTypeNode(node) &&
+      ts.isLiteralTypeNode(node.argument) &&
+      ts.isStringLiteral(node.argument.literal)
+    ) {
+      imports.add(node.argument.literal.text)
     }
-  })
-  return imports
+    ts.forEachChild(node, visit)
+  }
+  visit(source)
+  // Deferred imports cross the same boundaries without forming eager cycles.
+  graph.set(file, [...dependencies])
+  const targets = new Set()
+  for (const specifier of imports) {
+    for (const rule of config.forbiddenImports) {
+      if (appliesTo(rule, name) && rule.imports.includes(specifier)) errors.push(`${rule.id}: ${name} -> ${specifier}`)
+    }
+    const dependency = resolveInternalImport(file, specifier)
+    if (dependency) targets.add(relative(dependency))
+  }
+  for (const target of targets) checkDependency(name, target)
 }
-
-const importSpecifiers = new Map(files.map((file) => [file, importSpecifiersFor(file)]))
-const graph = new Map(
-  files.map((file) => [
-    file,
-    importSpecifiers
-      .get(file)
-      .map((specifier) => resolveInternalImport(file, specifier))
-      .filter(Boolean),
-  ])
-)
+for (const edge of existingEdges) errors.push(`Remove obsolete dependency exception: ${edge}`)
 
 function stronglyConnectedComponents() {
   let nextIndex = 0
@@ -119,65 +196,8 @@ const fingerprint = (component) => component.map(relative).sort().join('|')
 const cycles = stronglyConnectedComponents()
 const actualCycles = new Set(cycles.map(fingerprint))
 const allowedCycles = new Set(config.allowedCycles.map((cycle) => [...cycle].sort().join('|')))
-const errors = []
-
-for (const file of files) {
-  const fileName = relative(file)
-  for (const rule of config.forbiddenPatterns ?? []) {
-    if (!rule.from.some((prefix) => matchesPrefix(fileName, prefix))) continue
-    if (new RegExp(rule.pattern, 'm').test(fs.readFileSync(file, 'utf8'))) {
-      errors.push(`${rule.id}: ${fileName} matches /${rule.pattern}/`)
-    }
-  }
-}
-
 for (const cycle of [...actualCycles].sort()) {
   if (!allowedCycles.has(cycle)) errors.push(`New import cycle:\n  ${cycle.split('|').join('\n  ')}`)
-}
-
-function matchesPrefix(file, prefix) {
-  return file === prefix || file.startsWith(`${prefix}/`)
-}
-
-for (const [source, specifiers] of importSpecifiers) {
-  const sourceName = relative(source)
-  for (const rule of config.forbiddenImports ?? []) {
-    if (!rule.from.some((prefix) => matchesPrefix(sourceName, prefix))) continue
-    for (const specifier of specifiers) {
-      if (rule.imports.includes(specifier)) errors.push(`${rule.id}: ${sourceName} -> ${specifier}`)
-    }
-  }
-}
-
-for (const [source, dependencies] of graph) {
-  const sourceNameForWallet = relative(source)
-  for (const dependency of dependencies) {
-    const targetNameForWallet = relative(dependency)
-    if (
-      !sourceNameForWallet.startsWith('src/wallet-engine/') &&
-      targetNameForWallet.startsWith('src/wallet-engine/') &&
-      targetNameForWallet !== 'src/wallet-engine/index.ts'
-    )
-      errors.push(`wallet-engine-public-entry-only: ${sourceNameForWallet} -> ${targetNameForWallet}`)
-    if (
-      (sourceNameForWallet.startsWith('src/renderer/') || sourceNameForWallet.startsWith('src/preload/')) &&
-      targetNameForWallet.startsWith('src/wallet-engine/')
-    )
-      errors.push(`wallet-engine-main-process-only: ${sourceNameForWallet} -> ${targetNameForWallet}`)
-  }
-
-  const sourceName = relative(source)
-  for (const dependency of dependencies) {
-    const targetName = relative(dependency)
-    for (const rule of config.forbiddenDependencies) {
-      if (
-        rule.from.some((prefix) => matchesPrefix(sourceName, prefix)) &&
-        rule.to.some((prefix) => matchesPrefix(targetName, prefix))
-      ) {
-        errors.push(`${rule.id}: ${sourceName} -> ${targetName}`)
-      }
-    }
-  }
 }
 
 if (errors.length > 0) {
@@ -188,6 +208,6 @@ if (errors.length > 0) {
 
 console.log(
   `Architecture check passed: ${files.length} production files, ` +
-    `${[...graph.values()].reduce((total, dependencies) => total + dependencies.length, 0)} internal edges, ` +
+    `${[...graph.values()].reduce((total, dependencies) => total + dependencies.length, 0)} static edges, ${dynamicEdges} literal dynamic imports, ` +
     `${cycles.length} temporary cycle exceptions.`
 )

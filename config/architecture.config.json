@@ -60,56 +60,15 @@
       "pattern": "\\b(?:accessSync|existsSync|readFileSync|writeFileSync|realpathSync|renameSync|unlinkSync|rmSync|statSync)\\s*\\("
     },
     {
-      "id": "messenger-feature-must-use-owned-client",
-      "from": ["src/renderer/src/features/messenger/components"],
-      "pattern": "window\\.electron"
-    },
-    {
-      "id": "storage-feature-must-use-owned-client",
-      "from": [
-        "src/renderer/src/features/storage/components",
-        "src/renderer/src/features/settings/components/SettingsPage.tsx"
-      ],
-      "pattern": "window\\.electron\\.storage"
-    },
-    {
-      "id": "history-feature-must-use-owned-client",
-      "from": [
-        "src/renderer/src/components/pages/HistoryPage.tsx",
-        "src/renderer/src/components/browser/AddressBar.tsx",
-        "src/renderer/src/features/settings/components/SettingsPage.tsx"
-      ],
-      "pattern": "window\\.electron\\.history"
-    },
-    {
-      "id": "cocoon-feature-must-use-owned-client",
-      "from": ["src/renderer/src/features/cocoon/components", "src/renderer/src/features/cocoon/useCocoonSession.ts"],
-      "pattern": "window\\.electron\\.(?:cocoon|on)"
-    },
-    {
-      "id": "wallet-feature-must-use-owned-client",
-      "from": [
-        "src/renderer/src/features/wallet/components",
-        "src/renderer/src/features/wallet/store.ts",
-        "src/renderer/src/components/browser/TipButton.tsx",
-        "src/renderer/src/features/cocoon/components/StakePanel.tsx"
-      ],
-      "pattern": "window\\.electron\\.wallet"
-    },
-    {
       "id": "bridge-consumers-must-use-narrow-providers",
       "from": ["src/main/index.ts", "src/main/ipc", "src/main/settings"],
       "pattern": "\\btonBridgeRuntime\\b|\\b(?:applyPort|applyBridgePort)\\s*\\("
     },
     {
       "id": "renderer-code-must-use-owned-clients",
-      "from": [
-        "src/renderer/src/App.tsx",
-        "src/renderer/src/components",
-        "src/renderer/src/hooks",
-        "src/renderer/src/stores"
-      ],
-      "pattern": "window\\.electron"
+      "from": ["src/renderer/src"],
+      "pattern": "window\\.electron",
+      "excludePattern": "^src/renderer/src/(?:app-shell|features/[^/]+)/client\\.ts$"
     },
     {
       "id": "ipc-push-listeners-must-be-owned",
@@ -148,7 +107,8 @@
         "src/main/proxy/manager.ts",
         "src/main/proxy/bridge-manager.ts",
         "src/main/storage/daemon.ts",
-        "src/main/cocoon/manager.ts"
+        "src/main/cocoon/manager.ts",
+        "src/main/messenger/client-manager.ts"
       ],
       "imports": ["child_process", "node:child_process"]
     },
@@ -158,8 +118,8 @@
       "imports": ["fs", "node:fs", "fs/promises", "node:fs/promises"]
     },
     {
-      "id": "chat-membership-must-use-versioned-repository",
-      "from": ["src/main/chat/membership.ts"],
+      "id": "messenger-client-must-not-own-persistence",
+      "from": ["src/main/messenger"],
       "imports": ["fs", "node:fs", "fs/promises", "node:fs/promises"]
     },
     {
@@ -202,12 +162,14 @@
     {
       "id": "domains-must-not-depend-on-infrastructure",
       "from": ["src/domains"],
-      "to": ["src/infrastructure", "src/main", "src/preload", "src/renderer"]
+      "to": ["src/infrastructure", "src/main", "src/preload", "src/renderer"],
+      "optional": true
     },
     {
       "id": "application-must-not-depend-on-electron-adapters",
       "from": ["src/application"],
-      "to": ["src/infrastructure/electron", "src/main/ipc", "src/renderer"]
+      "to": ["src/infrastructure/electron", "src/main/ipc", "src/renderer"],
+      "optional": true
     },
     {
       "id": "cocoon-use-cases-must-not-depend-on-composition-root",
@@ -294,6 +256,19 @@
       "id": "wallet-engine-must-be-autonomous",
       "from": ["src/wallet-engine"],
       "to": ["src/main", "src/preload", "src/renderer", "src/shared"]
+    },
+    {
+      "id": "wallet-store-must-stay-in-wallet",
+      "from": ["src/renderer/src"],
+      "except": ["src/renderer/src/features/wallet"],
+      "to": ["src/renderer/src/features/wallet/store.ts"],
+      "existingSources": [
+        "src/renderer/src/app-shell/useApplicationBootstrap.ts",
+        "src/renderer/src/components/browser/AddressBar.tsx",
+        "src/renderer/src/components/browser/StatusBar.tsx",
+        "src/renderer/src/components/browser/TipButton.tsx",
+        "src/renderer/src/hooks/usePaymentApprovals.ts"
+      ]
     }
   ]
 }
