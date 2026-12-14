@@ -299,8 +299,11 @@ export function createServices(): ServiceRegistry {
 export async function destroyServices(registry: ServiceRegistry): Promise<void> {
   registry.ipcRegistrations.dispose()
   registry.lifecycleRegistrations.dispose()
-  // Flush history before anything else (idempotent, safe if already called by before-quit)
-  await registry.historyManager.onAppExit()
+  try {
+    await registry.historyManager.onAppExit()
+  } catch (error) {
+    log.error('Failed to flush history on exit:', error)
+  }
 
   registry.tabManager.dispose()
   await registry.messengerClientManager.stop()
