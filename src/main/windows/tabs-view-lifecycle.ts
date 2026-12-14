@@ -94,7 +94,7 @@ export function safeDetach(manager: TabViewLifecycleManager, view: WebContentsVi
 }
 
 export function activateTabView(manager: TabViewLifecycleManager, tabId: string, view: WebContentsView): void {
-  if (!manager.window || manager.views.get(tabId) !== view || view.webContents.isDestroyed()) return
+  if (!manager.window || manager.views.get(tabId) !== view) return
   manager.window.contentView.addChildView(view)
   updateViewBounds(view, manager.window, manager.sidebarWidth)
   manager.views.activate(tabId)
@@ -103,7 +103,7 @@ export function activateTabView(manager: TabViewLifecycleManager, tabId: string,
 export function closeTabView(manager: TabViewLifecycleManager, view: WebContentsView, reason: string): void {
   manager.storage.fileBrowserCache.delete(view.webContents.id)
   safeDetach(manager, view, reason)
-  if (!view.webContents.isDestroyed()) view.webContents.close()
+  view.webContents.close()
 }
 
 export async function rebuildViewsForIsolation(
