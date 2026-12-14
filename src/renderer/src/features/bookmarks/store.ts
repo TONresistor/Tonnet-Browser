@@ -5,7 +5,7 @@
  */
 
 import { create } from 'zustand'
-import { bookmarksClient } from '@/features/bookmarks/client'
+import { bookmarksClient } from './client'
 import { newId } from '@/lib/id'
 import type { Bookmark, BookmarkFolder } from '@shared/ipc-contract/bookmarks'
 
@@ -40,7 +40,23 @@ interface BookmarksState {
   resetBookmarks: () => void
 }
 
-// Single-invocation create (no double ()() pattern, no persist middleware)
+function moveInOrder<T extends { id: string; order: number }>(
+  items: T[],
+  id: string,
+  index: number,
+  belongsToTarget: (item: T) => boolean,
+  move: (item: T) => T
+): T[] {
+  const item = items.find((candidate) => candidate.id === id)
+  if (!item) return items
+  const siblings = items
+    .filter((candidate) => candidate.id !== id && belongsToTarget(candidate))
+    .sort((a, b) => a.order - b.order)
+  siblings.splice(index, 0, move(item))
+  const updated = new Map(siblings.map((sibling, order) => [sibling.id, { ...sibling, order }]))
+  return items.map((candidate) => updated.get(candidate.id) ?? candidate)
+}
+
 export const useBookmarksStore = create<BookmarksState>((set, get) => ({
   bookmarks: [],
   folders: [],
@@ -167,66 +183,28 @@ export const useBookmarksStore = create<BookmarksState>((set, get) => ({
     })
   },
 
-  reorderBookmarks: (bookmarkId, targetFolderId, newIndex) => {
-    set((state) => {
-      const bookmark = state.bookmarks.find((b) => b.id === bookmarkId)
-      if (!bookmark) return state
-
-      const isSameFolder = bookmark.folderId === targetFolderId
-
-      let targetBookmarks = state.bookmarks
-        .filter((b) => b.folderId === targetFolderId)
-        .sort((a, b) => a.order - b.order)
-
-      if (isSameFolder) {
-        targetBookmarks = targetBookmarks.filter((b) => b.id !== bookmarkId)
-      }
-
-      targetBookmarks.splice(newIndex, 0, bookmark)
-
-      const updatedBookmarks = targetBookmarks.map((b, idx) => ({
-        ...b,
-        order: idx,
-        folderId: targetFolderId,
-      }))
-
-      return {
-        bookmarks: state.bookmarks.map((b) => {
-          const updated = updatedBookmarks.find((ub) => ub.id === b.id)
-          return updated || b
-        }),
-      }
-    })
+  reorderBookmarks: (id, folderId, index) => {
+    set(({ bookmarks }) => ({
+      bookmarks: moveInOrder(
+        bookmarks,
+        id,
+        index,
+        (item) => item.folderId === folderId,
+        (item) => ({ ...item, folderId })
+      ),
+    }))
   },
 
-  reorderFolders: (folderId, newIndex, parentId) => {
-    set((state) => {
-      const folder = state.folders.find((f) => f.id === folderId)
-      if (!folder) return state
-
-      const isSameParent = folder.parentId === parentId
-
-      let targetFolders = state.folders.filter((f) => f.parentId === parentId).sort((a, b) => a.order - b.order)
-
-      if (isSameParent) {
-        targetFolders = targetFolders.filter((f) => f.id !== folderId)
-      }
-
-      targetFolders.splice(newIndex, 0, folder)
-
-      const updatedFolders = targetFolders.map((f, idx) => ({
-        ...f,
-        order: idx,
-        parentId: parentId,
-      }))
-
-      return {
-        folders: state.folders.map((f) => {
-          const updated = updatedFolders.find((uf) => uf.id === f.id)
-          return updated || f
-        }),
-      }
-    })
+  reorderFolders: (id, index, parentId) => {
+    set(({ folders }) => ({
+      folders: moveInOrder(
+        folders,
+        id,
+        index,
+        (item) => item.parentId === parentId,
+        (item) => ({ ...item, parentId })
+      ),
+    }))
   },
 }))
 
