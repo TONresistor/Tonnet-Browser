@@ -7,7 +7,7 @@ import { app } from 'electron'
 import { join } from 'path'
 import { existsSync, readFileSync } from 'fs'
 import { VersionedJsonRepository } from '../persistence/versioned-json-repository'
-import { UnsupportedSchemaVersionError } from '../persistence/schema-version'
+import { readSupportedVersion, UnsupportedSchemaVersionError } from '../persistence/schema-version'
 import type { ThemeType } from '../../shared/defaults'
 import type {
   GeneralSettings,
@@ -300,11 +300,7 @@ export function migrateMessengerAutostart(raw: unknown): { migrated: boolean; da
 }
 
 function assertSettingsVersion(raw: unknown): void {
-  if (!raw || typeof raw !== 'object') return
-  const version = (raw as { schemaVersion?: unknown }).schemaVersion
-  if (typeof version === 'number' && Number.isInteger(version) && version > SETTINGS_SCHEMA_VERSION) {
-    throw new UnsupportedSchemaVersionError(version, SETTINGS_SCHEMA_VERSION, getSettingsFile())
-  }
+  readSupportedVersion(raw, SETTINGS_SCHEMA_VERSION, getSettingsFile())
 }
 
 /** Run all pre-validation migrations in sequence, reporting if any changed the data. */

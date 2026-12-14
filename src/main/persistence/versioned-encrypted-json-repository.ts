@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs'
 import type { z } from 'zod'
 import type { ISecureStorage } from '../ports/secure-storage'
 import { SENC_MARKER, writeSencJsonFile } from '../utils/senc'
-import { assertSupportedSchemaVersion } from './schema-version'
+import { readSupportedVersion } from './schema-version'
 
 export type EncryptedDocumentErrorStage = 'format' | 'decrypt' | 'parse' | 'schema'
 
@@ -55,8 +55,7 @@ export class VersionedEncryptedJsonRepository<T> {
     } catch (error) {
       throw new EncryptedDocumentError('parse', `Invalid JSON in ${this.options.filePath}`, { cause: error })
     }
-    const storedVersion = readStoredVersion(parsed)
-    assertSupportedSchemaVersion(storedVersion, this.options.version, this.options.filePath)
+    const storedVersion = readSupportedVersion(parsed, this.options.version, this.options.filePath)
     const migrated = this.options.migrate(parsed, storedVersion)
     try {
       return this.options.schema.parse(migrated)
@@ -91,10 +90,4 @@ export class VersionedEncryptedJsonRepository<T> {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     })
   }
-}
-
-function readStoredVersion(value: unknown): number {
-  if (!value || typeof value !== 'object') return 0
-  const version = (value as { schemaVersion?: unknown }).schemaVersion
-  return typeof version === 'number' && Number.isInteger(version) && version >= 0 ? version : 0
 }
