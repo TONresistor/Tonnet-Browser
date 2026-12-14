@@ -86,9 +86,10 @@ describe('WalletManagementPanel', () => {
     return dialog
   }
   const fill = (selector: string, value: string) => {
-    const input = container.querySelector<HTMLInputElement>(selector)
+    const input = container.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)
     if (!input) throw new Error('Expected a field')
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, value)
+    const prototype = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+    Object.getOwnPropertyDescriptor(prototype, 'value')?.set?.call(input, value)
     input.dispatchEvent(new Event('input', { bubbles: true }))
   }
 
@@ -117,6 +118,41 @@ describe('WalletManagementPanel', () => {
     expect(container.querySelector('input[placeholder="passwordFields.password"]')).not.toBeNull()
     expect(container.querySelector('input[placeholder="passwordFields.confirmation"]')).not.toBeNull()
     expect(useUIStore.getState().walletManagementIntent).toBeNull()
+  })
+
+  it.each(['import', 'recover'] as const)('keeps the correct wallet target for %s', async (intent) => {
+    walletManagement.isCreated = true
+    walletManagement.accounts = { activeId: second.id, profiles: [primary, second] }
+    useUIStore.setState({ walletManagementIntent: intent })
+    const words = Array.from({ length: 24 }, (_, index) => `fixture-${index}`)
+    walletManagement.discoverAccounts.mockResolvedValueOnce([{ ...second, version: 'v4R2', balance: null }])
+    await act(async () => root.render(<WalletManagementPanel />))
+    const dialog = activeDialog()
+    await act(async () => fill('dialog textarea', words.join(', ')))
+    await clickButton('accounts.find', dialog)
+    expect(walletManagement.discoverAccounts).toHaveBeenCalledWith(words)
+    const candidate = Array.from(dialog.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('v4R2')
+    )
+    if (!candidate) throw new Error('Expected a discovered wallet')
+    await act(async () => candidate.click())
+    await act(async () => fill('#wallet-import-panel input', 'fixture-password'))
+    if (intent === 'recover') {
+      await clickButton('accounts.recover', dialog)
+      expect(dialog.querySelector('[role="alert"]')?.textContent).toBe('accounts.newPasswordRequired')
+      expect(walletManagement.importWallet).not.toHaveBeenCalled()
+      await act(async () => fill('dialog input[placeholder="passwordFields.confirmation"]', 'fixture-password'))
+    } else {
+      expect(dialog.querySelectorAll('input')).toHaveLength(1)
+    }
+    await clickButton(intent === 'recover' ? 'accounts.recover' : 'import.title', dialog)
+    expect(walletManagement.importWallet).toHaveBeenCalledWith(
+      words,
+      'fixture-password',
+      'v4R2',
+      intent === 'recover' ? second.id : true
+    )
+    expect(dialog.open).toBe(false)
   })
 
   it('asks for the current Wallet password once when adding a wallet', async () => {

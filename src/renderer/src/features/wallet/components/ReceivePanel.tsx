@@ -3,11 +3,15 @@
  */
 
 import { useState, useEffect, useLayoutEffect, useRef, memo, type ReactNode } from 'react'
-import { Copy, Check } from 'lucide-react'
+import { ArrowDown, ArrowUp, Copy, Check } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { UI_COPY_FEEDBACK_MS } from '@shared/constants'
 import { createLogger } from '@/logger'
 import { cn } from '@/lib/utils'
+import { formatTonAmount } from '@/lib/ton-utils'
+import { BalanceCard } from '@/components/ui/ios/BalanceHero'
+import { ActionTile } from '@/components/ui/ios/ActionTile'
+import { SwapIcon } from './SwapForm'
 import type { BitMatrix } from 'qrcode'
 
 const log = createLogger('wallet:receive')
@@ -191,7 +195,7 @@ interface WalletReceiveTransitionProps {
   card: ReactNode
 }
 
-export function WalletReceiveTransition({ address, receiving, compact, card }: WalletReceiveTransitionProps) {
+function WalletReceiveTransition({ address, receiving, compact, card }: WalletReceiveTransitionProps) {
   const [shown, setShown] = useState(receiving)
   const flipping = shown !== receiving
   const balanceFace = useRef<HTMLDivElement>(null)
@@ -261,6 +265,88 @@ export function WalletReceiveTransition({ address, receiving, compact, card }: W
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+interface WalletBalancePanelProps {
+  address: string
+  balance: string
+  receiving: boolean
+  compact?: boolean
+  onSend: () => void
+  onReceive: () => void
+  onSwap: () => void
+}
+
+export function WalletBalancePanel({
+  address,
+  balance,
+  receiving,
+  compact,
+  onSend,
+  onReceive,
+  onSwap,
+}: WalletBalancePanelProps) {
+  const { t } = useTranslation('wallet')
+  const receiveAction = useRef<HTMLButtonElement>(null)
+  const actionClass = compact ? undefined : 'w-auto min-w-20 gap-1 rounded-xl px-3 py-2'
+  const iconClass = compact ? 'size-6' : 'size-5'
+  const card = (
+    <WalletReceiveTransition
+      address={address}
+      receiving={receiving}
+      compact={compact}
+      card={
+        <BalanceCard
+          amount={formatTonAmount(balance)}
+          address={address}
+          copyLabel={t('receive.copyAria')}
+          copiedLabel={t('receive.copied')}
+          receiveLabel={t('tabs.receive')}
+          onReceive={() => {
+            receiveAction.current?.focus({ preventScroll: true })
+            onReceive()
+          }}
+          compact={compact}
+        />
+      }
+    />
+  )
+  const actions = (
+    <div className={compact ? 'flex justify-center gap-3 px-4 pb-2' : 'mx-auto grid w-fit grid-cols-3 gap-2'}>
+      <ActionTile
+        className={actionClass}
+        icon={<ArrowUp className={iconClass} strokeWidth={2.5} />}
+        label={t('tabs.send')}
+        onClick={onSend}
+      />
+      <ActionTile
+        ref={receiveAction}
+        className={actionClass}
+        icon={<ArrowDown className={iconClass} strokeWidth={2.5} />}
+        label={t('tabs.receive')}
+        aria-expanded={receiving}
+        onClick={onReceive}
+      />
+      <ActionTile
+        className={actionClass}
+        icon={<SwapIcon className={iconClass} />}
+        label={t('tabs.swap')}
+        onClick={onSwap}
+      />
+    </div>
+  )
+
+  return compact ? (
+    <>
+      <div className="px-4 py-4">{card}</div>
+      {actions}
+    </>
+  ) : (
+    <div className="mb-2 space-y-3">
+      {card}
+      {actions}
     </div>
   )
 }

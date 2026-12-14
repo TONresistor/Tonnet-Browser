@@ -1,5 +1,7 @@
 {
   "accounts": {
+    "find": "Find wallet accounts",
+    "selectToImport": "Select the wallet account you want to import.",
     "walletToRestore": "Wallet to restore",
     "walletToRestoreDate": "Needs restoration · {{date}}",
     "phraseForWallet": "Recovery phrase for {{name}}",
@@ -244,6 +246,8 @@
   "import": {
     "title": "Import Wallet",
     "description": "Enter your 24-word TON recovery phrase",
+    "wordCount_one": "{{count}} word",
+    "wordCount_other": "{{count}} words",
     "placeholder": "Enter 24 words separated by spaces...",
     "button": "Import Wallet",
     "importing": "Importing...",

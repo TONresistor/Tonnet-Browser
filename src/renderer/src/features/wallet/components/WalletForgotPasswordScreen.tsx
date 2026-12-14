@@ -31,15 +31,7 @@ export function WalletForgotPasswordScreen({
         <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t('forgotPassword.recoverDescription')}</p>
       </div>
 
-      <ActionButton
-        variant="filled"
-        className="w-full"
-        onClick={() => {
-          onRecover()
-          onBack()
-        }}
-        icon={<Upload className="h-4 w-4" />}
-      >
+      <ActionButton variant="filled" className="w-full" onClick={onRecover} icon={<Upload className="h-4 w-4" />}>
         {t('forgotPassword.recover')}
       </ActionButton>
       <Button type="button" variant="glass" size="sm" onClick={onBack} className="w-full">
