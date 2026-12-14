@@ -93,6 +93,19 @@ export function safeDetach(manager: TabViewLifecycleManager, view: WebContentsVi
   }
 }
 
+export function activateTabView(manager: TabViewLifecycleManager, tabId: string, view: WebContentsView): void {
+  if (!manager.window || manager.views.get(tabId) !== view || view.webContents.isDestroyed()) return
+  manager.window.contentView.addChildView(view)
+  updateViewBounds(view, manager.window, manager.sidebarWidth)
+  manager.views.activate(tabId)
+}
+
+export function closeTabView(manager: TabViewLifecycleManager, view: WebContentsView, reason: string): void {
+  manager.storage.fileBrowserCache.delete(view.webContents.id)
+  safeDetach(manager, view, reason)
+  if (!view.webContents.isDestroyed()) view.webContents.close()
+}
+
 export async function rebuildViewsForIsolation(
   manager: TabViewLifecycleManager,
   firstPartyIsolation: boolean
@@ -123,14 +136,10 @@ export async function rebuildViewsForIsolation(
     for (const item of prepared) {
       manager.views.replace(item.tabId, item.next, item.events)
       const cachedBrowser = manager.storage.fileBrowserCache.get(item.previous.webContents.id)
-      manager.storage.fileBrowserCache.delete(item.previous.webContents.id)
       if (cachedBrowser) manager.storage.fileBrowserCache.set(item.next.webContents.id, cachedBrowser)
-      safeDetach(manager, item.previous, 'privacy isolation change')
-      item.previous.webContents.close()
+      closeTabView(manager, item.previous, 'privacy isolation change')
       if (manager.views.activeViewId === item.tabId && manager.window) {
-        manager.window.contentView.addChildView(item.next)
-        updateViewBounds(item.next, manager.window, manager.sidebarWidth)
-        manager.views.activate(item.tabId)
+        activateTabView(manager, item.tabId, item.next)
         manager.emitActiveZoom()
       }
       if (item.url) {
@@ -179,18 +188,14 @@ export async function ensureViewIdentity(
   try {
     setupViewEvents(manager, nextView, tabId)
     if (currentView) {
-      manager.storage.fileBrowserCache.delete(currentView.webContents.id)
-      safeDetach(manager, currentView, 'identity change')
-      currentView.webContents.close()
+      closeTabView(manager, currentView, 'identity change')
       manager.sessions.cleanupDomainForTab(tabId)
     }
     manager.sessions.setTabDomain(tabId, identity)
     manager.sessions.updateDomainActivity(identity)
     manager.useNativeView(tabId)
     if (manager.getActiveTabId() === tabId && manager.window) {
-      manager.window.contentView.addChildView(nextView)
-      updateViewBounds(nextView, manager.window, manager.sidebarWidth)
-      manager.views.activate(tabId)
+      activateTabView(manager, tabId, nextView)
       manager.emitActiveZoom()
     }
     return nextView

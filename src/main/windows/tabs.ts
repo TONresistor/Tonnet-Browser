@@ -38,7 +38,14 @@ import {
 } from '../../shared/ipc-contract/browsing'
 import { ViewRegistry } from './view-registry'
 import { attachActiveView } from './tabs-attach'
-import { loadViewUrl, rebuildViewsForIsolation, safeDetach, setupViewEvents } from './tabs-view-lifecycle'
+import {
+  activateTabView,
+  closeTabView,
+  loadViewUrl,
+  rebuildViewsForIsolation,
+  safeDetach,
+  setupViewEvents,
+} from './tabs-view-lifecycle'
 import { loadBagFileFor, loadStorageBagFor } from './tabs-storage-navigation'
 import { PageZoomController } from './page-zoom'
 import type { WebContentsInputHandler } from './browser-shortcuts'
@@ -474,9 +481,7 @@ function closeTabFor(manager: TabManager, tabId: string): boolean {
   if (!manager.hasTab(tabId)) return false
 
   if (view) {
-    manager.storage.fileBrowserCache.delete(view.webContents.id)
-    safeDetach(manager, view, 'closeTab')
-    view.webContents.close()
+    closeTabView(manager, view, 'closeTab')
     manager.views.remove(tabId)
   }
 
@@ -499,9 +504,7 @@ function switchTabFor(manager: TabManager, tabId: string): boolean {
   manager.activateTab(tabId)
   const view = manager.getActiveView()
   if (view) {
-    manager.window.contentView.addChildView(view)
-    updateViewBounds(view, manager.window, manager.sidebarWidth)
-    manager.views.activate(tabId)
+    activateTabView(manager, tabId, view)
   } else {
     manager.views.deactivate()
   }
@@ -525,21 +528,16 @@ function hideAllViewsFor(manager: TabManager, tabId?: string): void {
 }
 
 function showActiveViewFor(manager: TabManager): void {
-  if (!manager.window) return
+  const tabId = manager.getActiveTabId()
   const view = manager.getActiveView()
-  if (view) {
-    if (manager.getActiveTabId()) manager.views.activate(manager.getActiveTabId()!)
-    manager.window.contentView.addChildView(view)
-    updateViewBounds(view, manager.window, manager.sidebarWidth)
-  }
+  if (tabId && view) activateTabView(manager, tabId, view)
 }
 
 function cleanupTabViewsFor(manager: TabManager): void {
   manager.hideAllViews()
 
   for (const [, { view }] of manager.views.entries()) {
-    safeDetach(manager, view)
-    view.webContents.close()
+    closeTabView(manager, view, 'cleanup')
   }
   manager.views.clear()
   manager.clearTabs()
@@ -622,8 +620,7 @@ async function navigateInTabFor(manager: TabManager, tabId: string, url: string)
       log.error(`Failed to create view for ${domain}:`, error)
       return false
     }
-    safeDetach(manager, view, 'domain change')
-    view.webContents.close()
+    closeTabView(manager, view, 'domain change')
     manager.sessions.setTabDomain(tabId, domain)
     manager.sessions.updateDomainActivity(domain)
     manager.useNativeView(tabId)
