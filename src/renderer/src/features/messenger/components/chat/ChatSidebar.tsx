@@ -22,6 +22,7 @@ interface ChatSidebarProps {
   onSelectDm: (address: string) => void
   onRemoveDm: (address: string) => void
   onAdd: () => void
+  onNewMessage: () => void
 }
 
 type SidebarTab = 'groups' | 'messages' | 'profile'
@@ -221,6 +222,7 @@ function ChatSidebar({
   onSelectDm,
   onRemoveDm,
   onAdd,
+  onNewMessage,
 }: ChatSidebarProps): React.JSX.Element {
   const [tab, setTab] = useState<SidebarTab>('groups')
   const [query, setQuery] = useState('')
@@ -287,9 +289,9 @@ function ChatSidebar({
         {tab !== 'profile' && (
           <button
             type="button"
-            onClick={onAdd}
-            aria-label="Add chat"
-            title="Add chat"
+            onClick={tab === 'messages' ? onNewMessage : onAdd}
+            aria-label={tab === 'messages' ? 'New message' : 'Add chat'}
+            title={tab === 'messages' ? 'New message' : 'Add chat'}
             className="absolute right-3 flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
           >
             <SquarePen className="h-[18px] w-[18px]" />
@@ -342,7 +344,14 @@ function ChatSidebar({
         {tab === 'messages' &&
           (filteredDms.length === 0 ? (
             <div className="px-3 py-8 text-center text-[13px] text-muted-foreground">
-              {dms.length === 0 ? 'No conversations yet. Open a group and tap a member to start a DM.' : 'No matches.'}
+              {dms.length === 0 ? (
+                <>
+                  No conversations yet. Tap the <span className="font-medium text-foreground">compose</span> icon to
+                  message a Messenger ID or .ton name, or tap a group member.
+                </>
+              ) : (
+                'No matches.'
+              )}
             </div>
           ) : (
             <div role="listbox" aria-label="Direct messages" className="space-y-0.5 py-1">
