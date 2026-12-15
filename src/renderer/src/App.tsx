@@ -59,7 +59,7 @@ function App() {
   // Track current sidebar width in real-time during resize
   const [currentSidebarWidth, setCurrentSidebarWidth] = useState(savedSidebarWidth)
   const [walletSidebarOpen, setWalletSidebarOpen] = useState(false)
-  const [walletSidebarWidth, setWalletSidebarWidth] = useState(320)
+  const [walletSidebarWidth, setWalletSidebarWidth] = useState(350)
   const [cocoonSidebarOpen, setCocoonSidebarOpen] = useState(false)
   const [cocoonSidebarWidth, setCocoonSidebarWidth] = useState(320)
   const walletSystemStorageRetry = useRef(
