@@ -343,7 +343,7 @@ function ChatRoomView({
                 </button>
               </div>
             )}
-            {visible.length === 0 && (
+            {visible.length === 0 && (q || status !== 'error') && (
               <div className="mt-10 text-center text-sm text-muted-foreground">
                 {q ? 'No matching messages.' : connected ? 'No message yet.' : 'Connecting to the room…'}
               </div>

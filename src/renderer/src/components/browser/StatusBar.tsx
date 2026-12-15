@@ -10,7 +10,7 @@ import { SliderInput } from '@/components/ui/ios/SliderInput'
 import { useBrowserStore } from '@/stores/browser'
 import { useShallow } from 'zustand/react/shallow'
 import { usePreferencesStore } from '@/features/settings/preferences-store'
-import { useWalletStore } from '@/features/wallet/store'
+import { useWalletCreated, useWalletBalance } from '@/features/wallet/public'
 import { formatTonAmount } from '@/lib/ton-utils'
 import { useTabsStore } from '@/stores/tabs'
 import { storageClient } from '@/features/storage/client'
@@ -52,8 +52,8 @@ export const StatusBar = memo(function StatusBar() {
       setStorageStats: s.setStorageStats,
     }))
   )
-  const walletCreated = useWalletStore((s) => s.isCreated)
-  const walletBalance = useWalletStore((s) => s.balance)
+  const walletCreated = useWalletCreated()
+  const walletBalance = useWalletBalance()
   const { openOrSwitchToTab, activeTabId, activeTabUrl } = useTabsStore(
     useShallow((s) => ({
       openOrSwitchToTab: s.openOrSwitchToTab,

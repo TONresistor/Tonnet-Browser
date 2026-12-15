@@ -18,7 +18,6 @@ import { useTranslation } from 'react-i18next'
 import { useConfirmAction } from '@/hooks/useConfirmAction'
 import { normalizeHomepage } from '@/lib/url-utils'
 
-const log = createLogger('settings')
 import { SettingsLayout } from '@/features/settings/components/SettingsLayout'
 import { SettingsSidebar } from '@/features/settings/components/SettingsSidebar'
 import { SettingsActions } from '@/features/settings/components/SettingsActions'
@@ -44,47 +43,16 @@ import type { WalletSectionHandle } from '@/features/settings/components/section
 import type { BridgeSectionHandle } from '@/features/settings/components/sections/BridgeSection'
 import type { Http402SectionHandle } from '@/features/settings/components/sections/Http402ExperimentalPanel'
 
-export function SettingsPage() {
-  const { t } = useTranslation('settings')
+const log = createLogger('settings')
 
-  // State
+function useSettingsSearch(isLoaded: boolean) {
+  const { t } = useTranslation('settings')
   const activeSection = useUIStore((s) => s.settingsActiveSection)
   const setActiveSection = useUIStore((s) => s.setSettingsActiveSection)
   const [search, setSearch] = useState('')
   const [searchTarget, setSearchTarget] = useState<SettingsSearchResult | null>(null)
-  const [clearing, setClearing] = useState(false)
-  const [cleared, setCleared] = useState(false)
-  const [changingHistoryMode, setChangingHistoryMode] = useState(false)
-  const resetConfirm = useConfirmAction()
-  const [historyError, setHistoryError] = useState<string | null>(null)
-  const [persistenceError, setPersistenceError] = useState<HistoryStats['persistenceError']>()
-  const [walletDirty, setWalletDirty] = useState(false)
-  const [bridgeDirty, setBridgeDirty] = useState(false)
-  const [http402Dirty, setHttp402Dirty] = useState(false)
-
-  // Refs
-  const clearTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const contentRef = useRef<HTMLDivElement | null>(null)
   const searchResultsRef = useRef<HTMLDivElement | null>(null)
-  const historyErrorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const walletSectionRef = useRef<WalletSectionHandle | null>(null)
-  const bridgeSectionRef = useRef<BridgeSectionHandle | null>(null)
-  const http402SectionRef = useRef<Http402SectionHandle | null>(null)
-
-  // Stores
-  const {
-    draft,
-    saved,
-    isLoaded,
-    hasChanges: prefsHasChanges,
-    isSaving,
-    loadFromMain,
-    setDraft,
-    save,
-    discard,
-    resetToDefaults,
-  } = usePreferencesStore()
-  const hasChanges = prefsHasChanges || walletDirty || bridgeDirty || http402Dirty
   const isSearching = search.trim().length > 0
   const results = isSearching ? searchSettings(search, t) : []
 
@@ -131,6 +99,84 @@ export function SettingsPage() {
     return () => observer.disconnect()
   }, [activeSection, isLoaded, searchTarget])
 
+  const handleSearchChange = (value: string) => {
+    setSearchTarget(null)
+    setSearch(value)
+  }
+
+  const handleSectionChange = (section: SettingsSection) => {
+    handleSearchChange('')
+    setActiveSection(section)
+  }
+
+  const openSearchResult = (result: SettingsSearchResult) => {
+    setSearch('')
+    setSearchTarget(result)
+    setActiveSection(result.section)
+  }
+
+  return {
+    activeSection,
+    search,
+    results,
+    contentRef,
+    searchResultsRef,
+    isSearching,
+    handleSearchChange,
+    handleSectionChange,
+    openSearchResult,
+  }
+}
+
+export function SettingsPage() {
+  const { t } = useTranslation('settings')
+
+  // State
+  const [clearing, setClearing] = useState(false)
+  const [cleared, setCleared] = useState(false)
+  const [changingHistoryMode, setChangingHistoryMode] = useState(false)
+  const resetConfirm = useConfirmAction()
+  const [historyError, setHistoryError] = useState<string | null>(null)
+  const [persistenceError, setPersistenceError] = useState<HistoryStats['persistenceError']>()
+  const [walletDirty, setWalletDirty] = useState(false)
+  const [bridgeDirty, setBridgeDirty] = useState(false)
+  const [bridgeRestartRequired, setBridgeRestartRequired] = useState(false)
+  const [http402Dirty, setHttp402Dirty] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
+
+  // Refs
+  const clearTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const historyErrorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const walletSectionRef = useRef<WalletSectionHandle | null>(null)
+  const bridgeSectionRef = useRef<BridgeSectionHandle | null>(null)
+  const http402SectionRef = useRef<Http402SectionHandle | null>(null)
+
+  // Stores
+  const {
+    draft,
+    saved,
+    isLoaded,
+    hasChanges: prefsHasChanges,
+    isSaving,
+    loadFromMain,
+    setDraft,
+    save,
+    discard,
+    resetToDefaults,
+  } = usePreferencesStore()
+  const {
+    activeSection,
+    search,
+    results,
+    contentRef,
+    searchResultsRef,
+    isSearching,
+    handleSearchChange,
+    handleSectionChange,
+    openSearchResult,
+  } = useSettingsSearch(isLoaded)
+  const hasChanges = prefsHasChanges || walletDirty || bridgeDirty || http402Dirty
   useEffect(() => {
     if (activeSection !== 'privacy') return
     let current = true
@@ -159,22 +205,6 @@ export function SettingsPage() {
   }, [])
 
   // Handlers
-  const handleSearchChange = (value: string) => {
-    setSearchTarget(null)
-    setSearch(value)
-  }
-
-  const handleSectionChange = (section: SettingsSection) => {
-    handleSearchChange('')
-    setActiveSection(section)
-  }
-
-  const openSearchResult = (result: SettingsSearchResult) => {
-    setSearch('')
-    setSearchTarget(result)
-    setActiveSection(result.section)
-  }
-
   const handleSelectFolder = async () => {
     try {
       const result = await storageClient.selectDownloadFolder()
@@ -200,32 +230,55 @@ export function SettingsPage() {
 
   const handleResetAll = () => {
     if (resetConfirm.trigger()) {
+      setSaveError(null)
       void resetToDefaults().catch((error) => log.error('Failed to reset settings:', error))
     }
   }
 
   const handleSave = async () => {
+    if (isSaving || submitting) return
+    setSaveError(null)
     if (draft.homepage !== saved.homepage && normalizeHomepage(draft.homepage) === null) {
       handleSectionChange('general')
       return
     }
+    const wallet = walletSectionRef.current
+    const bridge = bridgeSectionRef.current
+    if (wallet?.hasChanges && wallet.invalidEndpoint) {
+      handleSectionChange('wallet')
+      return
+    }
+    if (bridge?.invalidConfig) {
+      handleSectionChange('bridge')
+      setSaveError(t('errors.invalidBridgeConfig'))
+      return
+    }
+    setSubmitting(true)
+    let stage: 'settings' | 'bridge' | 'experimental' = 'settings'
     try {
-      await save()
-      if (walletSectionRef.current?.hasChanges) {
-        await walletSectionRef.current.save()
-      }
-      if (bridgeSectionRef.current?.hasChanges) {
-        await bridgeSectionRef.current.save()
+      await save({
+        ...(wallet?.hasChanges && { wallet: wallet.settings }),
+        ...(bridge?.policy && { bridge: { defaultPolicy: bridge.policy } }),
+      })
+      if (bridge?.saveConfig) {
+        stage = 'bridge'
+        await bridge.saveConfig()
       }
       if (http402SectionRef.current?.hasChanges) {
+        stage = 'experimental'
         await http402SectionRef.current.save()
       }
     } catch (error) {
+      if (stage !== 'settings') handleSectionChange(stage)
+      setSaveError(t(stage === 'bridge' ? 'errors.bridgeSaveFailed' : 'errors.saveFailed'))
       log.error('Failed to save settings:', error)
+    } finally {
+      setSubmitting(false)
     }
   }
 
   const handleDiscard = () => {
+    setSaveError(null)
     discard()
     walletSectionRef.current?.discard()
     bridgeSectionRef.current?.discard()
@@ -315,12 +368,6 @@ export function SettingsPage() {
           />
         )
 
-      case 'wallet':
-        return <WalletSection onDirtyChange={setWalletDirty} sectionRef={walletSectionRef} />
-
-      case 'bridge':
-        return <BridgeSection onDirtyChange={setBridgeDirty} sectionRef={bridgeSectionRef} />
-
       case 'cocoon':
         return <CocoonSection draft={draft} setDraft={setDraft} />
 
@@ -382,12 +429,41 @@ export function SettingsPage() {
         <>
           <div ref={contentRef} hidden={isSearching && isLoaded} tabIndex={-1} className="outline-none">
             {isLoaded ? renderContent() : <LoadingState />}
+            {/* Keep pending drafts available to Save/Discard without rendering inactive controls. */}
+            {isLoaded && (activeSection === 'wallet' || walletDirty) && (
+              <WalletSection
+                visible={activeSection === 'wallet'}
+                onDirtyChange={setWalletDirty}
+                sectionRef={walletSectionRef}
+              />
+            )}
+            {isLoaded && (activeSection === 'bridge' || bridgeDirty) && (
+              <BridgeSection
+                visible={activeSection === 'bridge'}
+                onDirtyChange={setBridgeDirty}
+                sectionRef={bridgeSectionRef}
+                restartRequired={bridgeRestartRequired}
+                onRestartRequiredChange={setBridgeRestartRequired}
+              />
+            )}
           </div>
           {isLoaded && isSearching && renderSearchResults()}
         </>
       }
       actions={
-        <SettingsActions hasChanges={hasChanges} isSaving={isSaving} onSave={handleSave} onDiscard={handleDiscard} />
+        <>
+          {saveError && hasChanges && (
+            <p role="alert" className="px-6 py-2 text-sm text-destructive">
+              {saveError}
+            </p>
+          )}
+          <SettingsActions
+            hasChanges={hasChanges}
+            isSaving={isSaving || submitting}
+            onSave={handleSave}
+            onDiscard={handleDiscard}
+          />
+        </>
       }
     />
   )

@@ -10,8 +10,8 @@ import type { SettingsSection } from '@/features/settings/components/types'
 interface UIState {
   settingsActiveSection: SettingsSection
   setSettingsActiveSection: (section: SettingsSection) => void
-  walletManagementIntent: 'import' | null
-  setWalletManagementIntent: (intent: 'import' | null) => void
+  walletManagementIntent: 'import' | 'recover' | null
+  setWalletManagementIntent: (intent: UIState['walletManagementIntent']) => void
 }
 
 export const useUIStore = create<UIState>((set) => ({

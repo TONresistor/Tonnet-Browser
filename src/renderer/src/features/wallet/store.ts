@@ -10,9 +10,12 @@ import type { WalletTransaction, WalletSnapshot, PaymentNotificationData, Notifi
 import { WALLET_TX_DISPLAY_CAP } from '@shared/constants'
 import { walletClient } from '@/features/wallet/client'
 import i18n from '@/i18n'
-import type { WalletAccountCandidate } from '@shared/ipc-contract/wallet'
+import type { WalletAccountCandidate, WalletProfiles } from '@shared/ipc-contract/wallet'
 
 interface WalletStore {
+  accounts: WalletProfiles
+  selectAccount: (id: string) => Promise<void>
+  renameAccount: (id: string, name: string) => Promise<void>
   snapshotRevision: number
   sessionRevision: number
   isCreated: boolean
@@ -38,19 +41,25 @@ interface WalletStore {
   approvePending402: () => Promise<void>
   rejectPending402: () => Promise<void>
   init: () => Promise<void>
-  create: (options: { password?: string }) => Promise<string[] | null>
+  create: (options: { password?: string; additional?: true }) => Promise<CreatedWalletBackup>
   discoverAccounts: (mnemonic: string[]) => Promise<WalletAccountCandidate[]>
   importWallet: (
     mnemonic: string[],
     password: string,
-    walletVersion: WalletAccountCandidate['version']
+    walletVersion: WalletAccountCandidate['version'],
+    additional?: true | string
   ) => Promise<void>
-  exportMnemonic: (password?: string) => Promise<string[]>
-  unlock: (password: string) => Promise<void>
+  exportMnemonic: (password?: string, id?: string) => Promise<string[]>
+  unlock: (password: string, previousPassword?: string) => Promise<void>
   lock: () => Promise<void>
   setupPassword: (password: string) => Promise<void>
-  createBackupChallenge: (password?: string) => Promise<{ challengeId: string; indexes: number[] }>
-  markBackupVerified: (challengeId: string, password: string | undefined, answers: string[]) => Promise<void>
+  createBackupChallenge: (password?: string, creationId?: string) => Promise<{ challengeId: string; indexes: number[] }>
+  markBackupVerified: (
+    challengeId: string,
+    password: string | undefined,
+    answers: string[],
+    creationId?: string
+  ) => Promise<void>
   changePassword: (currentPassword: string, nextPassword: string) => Promise<void>
   refreshBalance: () => Promise<void>
   send: (
@@ -62,26 +71,70 @@ interface WalletStore {
   ) => Promise<void>
   loadHistory: (limit?: number) => Promise<void>
   clearHistory: () => Promise<void>
-  deleteWallet: (password: string) => Promise<void>
-  forgetWallet: () => Promise<void>
+  deleteWallet: (password: string, id?: string) => Promise<void>
   setError: (error: string | null) => void
 }
 
+interface CreatedWalletBackup {
+  creationId: string
+  sessionRevision: number
+  mnemonic: string[]
+}
+
+// Keep the creation result only until the Wallet page takes it. It never enters
+// Zustand state, navigation parameters or browser storage.
+let pendingBackup: (CreatedWalletBackup & { password: string; timer: ReturnType<typeof setTimeout> }) | null = null
+
+export function discardCreatedWalletBackup(): void {
+  if (!pendingBackup) return
+  const { creationId, mnemonic, timer } = pendingBackup
+  pendingBackup = null
+  clearTimeout(timer)
+  mnemonic.fill('')
+  void walletClient.cancelCreation(creationId).catch(() => undefined)
+}
+
+export function stageCreatedWalletBackup(backup: CreatedWalletBackup, password: string): void {
+  discardCreatedWalletBackup()
+  if (backup.sessionRevision !== useWalletStore.getState().sessionRevision) {
+    backup.mnemonic.fill('')
+    void walletClient.cancelCreation(backup.creationId).catch(() => undefined)
+    throw new Error(i18n.t('wallet:accounts.changed'))
+  }
+  pendingBackup = { ...backup, password, timer: setTimeout(discardCreatedWalletBackup, 30_000) }
+}
+
+export function takeCreatedWalletBackup(): (CreatedWalletBackup & { password: string }) | null {
+  if (!pendingBackup) return null
+  if (pendingBackup.sessionRevision !== useWalletStore.getState().sessionRevision) {
+    discardCreatedWalletBackup()
+    return null
+  }
+  const { timer, ...backup } = pendingBackup
+  clearTimeout(timer)
+  pendingBackup = null
+  return backup
+}
+
 const PENDING_SEND_KEY = 'wallet-pending-send'
-function pendingSend(): { id: string; intent: string } | null {
+function pendingSend(key: string): { id: string; intent: string } | null {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(PENDING_SEND_KEY) ?? 'null')
+    const saved = JSON.parse(sessionStorage.getItem(key) ?? 'null')
     return typeof saved?.id === 'string' && typeof saved.intent === 'string' ? saved : null
   } catch {
     return null
   }
 }
-function forgetPendingSend(id: string): void {
+function forgetPendingSend(key: string, id: string): void {
   try {
-    if (pendingSend()?.id === id) sessionStorage.removeItem(PENDING_SEND_KEY)
+    if (pendingSend(key)?.id === id) sessionStorage.removeItem(key)
   } catch {
     /* The engine also protects unresolved sends when browser storage is unavailable. */
   }
+}
+function pendingSendKey(accounts?: WalletProfiles): string {
+  const id = accounts?.activeId
+  return id && id !== 'legacy' ? `${PENDING_SEND_KEY}:${id}` : PENDING_SEND_KEY
 }
 function confirmedSend(transactions: readonly WalletTransaction[], id: string): boolean {
   return transactions.some(
@@ -97,7 +150,16 @@ export const useWalletStore = create<WalletStore>((set, get) => {
     set((current) => {
       if (snapshot.revision <= current.snapshotRevision) return current
       accepted = true
+      if (pendingBackup && snapshot.sessionRevision !== pendingBackup.sessionRevision) {
+        discardCreatedWalletBackup()
+      }
+      const accountChanged =
+        snapshot.addressRaw !== current.addressRaw ||
+        (snapshot.accounts !== undefined && snapshot.accounts.activeId !== current.accounts.activeId)
       return {
+        accounts: snapshot.accounts ?? current.accounts,
+        ...(accountChanged && { pending402Notification: null, error: null }),
+        ...(snapshot.sessionRevision !== current.sessionRevision && { isSending: false }),
         snapshotRevision: snapshot.revision,
         sessionRevision: snapshot.sessionRevision,
         isCreated: snapshot.isCreated,
@@ -115,14 +177,24 @@ export const useWalletStore = create<WalletStore>((set, get) => {
         backupVerified: snapshot.backupVerified ?? false,
       }
     })
-    const saved = accepted ? pendingSend() : null
-    if (saved && confirmedSend(snapshot.transactions, saved.id)) forgetPendingSend(saved.id)
+    const key = pendingSendKey(snapshot.accounts)
+    const saved = accepted ? pendingSend(key) : null
+    if (saved && confirmedSend(snapshot.transactions, saved.id)) forgetPendingSend(key, saved.id)
   }
   const refreshSnapshot = async (): Promise<void> => applySnapshot(await walletClient.getSnapshot())
   const unsubscribe = walletClient.onSnapshotChanged(applySnapshot)
   if (import.meta.hot) import.meta.hot.dispose(unsubscribe)
 
   return {
+    accounts: { activeId: null, profiles: [] },
+    selectAccount: async (id) => {
+      await walletClient.selectAccount(id)
+      await refreshSnapshot()
+    },
+    renameAccount: async (id, name) => {
+      await walletClient.renameAccount(id, name)
+      await refreshSnapshot()
+    },
     snapshotRevision: -1,
     sessionRevision: 0,
     isCreated: false,
@@ -188,16 +260,19 @@ export const useWalletStore = create<WalletStore>((set, get) => {
       }
     },
 
-    create: async (options: { password?: string }) => {
+    create: async (options: { password?: string; additional?: true }) => {
       set({ isLoading: true, error: null })
+      let backup: CreatedWalletBackup | undefined
       try {
-        const result = await walletClient.create(options)
-        if (result) {
-          await refreshSnapshot()
-          return result.mnemonic ?? null
-        }
-        return null
+        backup = await walletClient.create(options)
+        await refreshSnapshot()
+        if (backup.sessionRevision !== get().sessionRevision) throw new Error(i18n.t('wallet:accounts.changed'))
+        return backup
       } catch (err) {
+        if (backup) {
+          backup.mnemonic.fill('')
+          void walletClient.cancelCreation(backup.creationId).catch(() => undefined)
+        }
         set({ error: errorMessage(err) })
         throw err
       } finally {
@@ -207,10 +282,16 @@ export const useWalletStore = create<WalletStore>((set, get) => {
 
     discoverAccounts: (mnemonic: string[]) => walletClient.discoverAccounts(mnemonic),
 
-    importWallet: async (mnemonic: string[], password: string, walletVersion: WalletAccountCandidate['version']) => {
+    importWallet: async (
+      mnemonic: string[],
+      password: string,
+      walletVersion: WalletAccountCandidate['version'],
+      additional?: true | string
+    ) => {
       set({ isLoading: true, error: null })
       try {
-        await walletClient.importWallet(mnemonic, password, walletVersion)
+        if (additional) await walletClient.importWallet(mnemonic, password, walletVersion, additional)
+        else await walletClient.importWallet(mnemonic, password, walletVersion)
         await refreshSnapshot()
       } catch (err) {
         set({ error: errorMessage(err) })
@@ -220,13 +301,14 @@ export const useWalletStore = create<WalletStore>((set, get) => {
       }
     },
 
-    exportMnemonic: async (password?: string) => {
-      const result = await walletClient.exportMnemonic(password)
+    exportMnemonic: async (password?: string, id?: string) => {
+      const result = await (id ? walletClient.exportMnemonic(password, id) : walletClient.exportMnemonic(password))
       return result.mnemonic
     },
 
-    unlock: async (password: string) => {
-      await walletClient.unlock(password)
+    unlock: async (password: string, previousPassword?: string) => {
+      if (previousPassword) await walletClient.unlock(password, previousPassword)
+      else await walletClient.unlock(password)
       await refreshSnapshot()
       set({ error: null })
     },
@@ -241,10 +323,19 @@ export const useWalletStore = create<WalletStore>((set, get) => {
       await refreshSnapshot()
     },
 
-    createBackupChallenge: (password?: string) => walletClient.createBackupChallenge(password),
+    createBackupChallenge: (password?: string, creationId?: string) =>
+      creationId
+        ? walletClient.createBackupChallenge(password, creationId)
+        : walletClient.createBackupChallenge(password),
 
-    markBackupVerified: async (challengeId: string, password: string | undefined, answers: string[]) => {
-      await walletClient.markBackupVerified(challengeId, password, answers)
+    markBackupVerified: async (
+      challengeId: string,
+      password: string | undefined,
+      answers: string[],
+      creationId?: string
+    ) => {
+      if (creationId) await walletClient.markBackupVerified(challengeId, password, answers, creationId)
+      else await walletClient.markBackupVerified(challengeId, password, answers)
       await refreshSnapshot()
     },
 
@@ -270,7 +361,9 @@ export const useWalletStore = create<WalletStore>((set, get) => {
       encryptedComment?: boolean,
       jetton?: WalletSendJetton
     ) => {
-      const saved = pendingSend()
+      const { sessionRevision, accounts } = get()
+      const key = pendingSendKey(accounts)
+      const saved = pendingSend(key)
       const completedAtEntry = saved ? confirmedSend(get().transactions, saved.id) : false
       const intent = Array.from(
         new Uint8Array(
@@ -289,29 +382,32 @@ export const useWalletStore = create<WalletStore>((set, get) => {
         ),
         (byte) => byte.toString(16).padStart(2, '0')
       ).join('')
+      if (get().sessionRevision !== sessionRevision) throw new Error(i18n.t('wallet:accounts.changed'))
       let operationId: string = crypto.randomUUID()
       try {
         if (saved?.intent === intent && !completedAtEntry) operationId = saved.id
-        sessionStorage.setItem(PENDING_SEND_KEY, JSON.stringify({ intent, id: operationId }))
+        sessionStorage.setItem(key, JSON.stringify({ intent, id: operationId }))
       } catch {
         /* the engine also guards unresolved operations */
       }
       set({ isSending: true, error: null })
       try {
-        const transaction = jetton
-          ? await walletClient.send(to, amount, comment, encryptedComment, operationId, jetton)
-          : await walletClient.send(to, amount, comment, encryptedComment, operationId)
-        if (transaction.status !== 'pending') forgetPendingSend(operationId)
+        const transaction = accounts.activeId
+          ? await walletClient.send(to, amount, comment, encryptedComment, operationId, jetton, sessionRevision)
+          : jetton
+            ? await walletClient.send(to, amount, comment, encryptedComment, operationId, jetton)
+            : await walletClient.send(to, amount, comment, encryptedComment, operationId)
+        if (transaction.status !== 'pending') forgetPendingSend(key, operationId)
         void refreshSnapshot().catch(() => undefined)
         if (transaction.status === 'failed')
           throw new Error(
             i18n.t(transaction.operationState === 'expired' ? 'wallet:send.transferExpired' : 'wallet:send.error')
           )
       } catch (err) {
-        set({ error: errorMessage(err) })
+        if (get().sessionRevision === sessionRevision) set({ error: errorMessage(err) })
         throw err
       } finally {
-        set({ isSending: false })
+        if (get().sessionRevision === sessionRevision) set({ isSending: false })
       }
     },
 
@@ -324,20 +420,10 @@ export const useWalletStore = create<WalletStore>((set, get) => {
       }
     },
 
-    deleteWallet: async (password: string) => {
+    deleteWallet: async (password: string, id?: string) => {
       try {
-        await walletClient.deleteWallet(password)
-        await refreshSnapshot()
-        set({ error: null })
-      } catch (err) {
-        set({ error: errorMessage(err) })
-        throw err
-      }
-    },
-
-    forgetWallet: async () => {
-      try {
-        await walletClient.forgetWallet()
+        if (id) await walletClient.deleteWallet(password, id)
+        else await walletClient.deleteWallet(password)
         await refreshSnapshot()
         set({ error: null })
       } catch (err) {

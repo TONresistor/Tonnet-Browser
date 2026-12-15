@@ -14,6 +14,7 @@ export function WalletBackupPhraseScreen({
   onReveal,
   onCopy,
   onContinue,
+  onCancel,
 }: {
   words: string[]
   revealed: boolean
@@ -23,6 +24,7 @@ export function WalletBackupPhraseScreen({
   onReveal: () => void
   onCopy: () => void
   onContinue: () => void | Promise<void>
+  onCancel?: () => void
 }) {
   const { t } = useTranslation('wallet')
   const [acknowledged, setAcknowledged] = useState(false)
@@ -96,8 +98,13 @@ export function WalletBackupPhraseScreen({
           >
             {pending
               ? t('backup.preparing', { defaultValue: 'Preparing verification…' })
-              : t('backup.continueVerification', { defaultValue: 'I saved it — continue' })}
+              : t('backup.continueVerification', { defaultValue: 'I saved it' })}
           </ActionButton>
+          {onCancel && (
+            <Button type="button" variant="ghost" className="w-full" disabled={pending} onClick={onCancel}>
+              {t('common:buttons.cancel')}
+            </Button>
+          )}
         </div>
       </div>
     </div>

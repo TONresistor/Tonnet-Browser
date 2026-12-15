@@ -22,7 +22,7 @@ export const rpcDomainLinkSchema = z.object({
   Owner: z.string().min(1).max(128),
   TxURL: DomainTransactionUrlSchema,
 })
-const actor = z.object({ key, name: z.string().max(64), domain: z.string().max(126).optional() })
+const actor = rpcIdentitySchema
 const event = z.object({
   room: key,
   event_id: key,

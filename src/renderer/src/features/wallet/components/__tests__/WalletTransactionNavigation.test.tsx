@@ -8,6 +8,21 @@ const walletMock = vi.hoisted(() => ({
   state: {} as Record<string, unknown>,
   getJettons: vi.fn(),
   getNfts: vi.fn(),
+  cancelCreation: vi.fn().mockResolvedValue(undefined),
+  takeCreatedWalletBackup: vi.fn(),
+}))
+
+const walletMenu = vi.hoisted(() => ({
+  show: vi.fn(),
+  hide: vi.fn(),
+  onAction: undefined as ((action: string) => void) | undefined,
+}))
+
+vi.mock('@/hooks/useOverlay', () => ({
+  useOverlay: (_id: string, handler?: (action: string) => void) => {
+    walletMenu.onAction = handler
+    return { show: walletMenu.show, hide: walletMenu.hide }
+  },
 }))
 
 vi.mock('zustand/react/shallow', () => ({
@@ -15,6 +30,7 @@ vi.mock('zustand/react/shallow', () => ({
 }))
 
 vi.mock('@/features/wallet/store', () => ({
+  takeCreatedWalletBackup: walletMock.takeCreatedWalletBackup,
   useWalletStore: Object.assign((selector: (state: Record<string, unknown>) => unknown) => selector(walletMock.state), {
     getState: () => walletMock.state,
   }),
@@ -23,6 +39,7 @@ vi.mock('@/features/wallet/store', () => ({
 vi.mock('@/features/wallet/client', () => ({
   walletClient: {
     resolveRecipient: vi.fn(),
+    cancelCreation: walletMock.cancelCreation,
     setSensitiveDisplay: vi.fn(),
     getJettons: walletMock.getJettons,
     getNfts: walletMock.getNfts,
@@ -61,6 +78,7 @@ const transaction: WalletTransaction = {
 
 function storeState(): Record<string, unknown> {
   return {
+    accounts: { activeId: null, profiles: [] },
     isCreated: true,
     address: `0:${'22'.repeat(32)}`,
     balance: '5000000000',
@@ -71,6 +89,7 @@ function storeState(): Record<string, unknown> {
     decryptFailed: false,
     weakEncryption: false,
     isLocked: false,
+    sessionRevision: 1,
     needsPasswordSetup: false,
     passwordProtected: false,
     backupVerified: true,
@@ -87,7 +106,6 @@ function storeState(): Record<string, unknown> {
     createBackupChallenge: vi.fn(),
     exportMnemonic: vi.fn(),
     lock: vi.fn(),
-    forgetWallet: vi.fn(),
   }
 }
 
@@ -100,6 +118,11 @@ describe('wallet transaction navigation', () => {
     walletMock.state = storeState()
     walletMock.getJettons.mockReset()
     walletMock.getNfts.mockReset()
+    walletMock.cancelCreation.mockClear()
+    walletMock.takeCreatedWalletBackup.mockReset()
+    walletMenu.show.mockClear()
+    walletMenu.hide.mockClear()
+    walletMenu.onAction = undefined
     container = document.createElement('div')
     document.body.appendChild(container)
     root = createRoot(container)
@@ -123,6 +146,13 @@ describe('wallet transaction navigation', () => {
         const { WalletSidebar } = await import('../WalletSidebar')
         await act(async () => root.render(<WalletSidebar onClose={vi.fn()} />))
       }
+
+      expect(walletMock.state.init).toHaveBeenCalledOnce()
+      expect(walletMock.state.loadHistory).toHaveBeenCalledOnce()
+      const refresh = container.querySelector<HTMLButtonElement>('button[aria-label="page.refresh"]')
+      await act(async () => refresh?.click())
+      expect(walletMock.state.refreshBalance).toHaveBeenCalledOnce()
+      expect(walletMock.state.loadHistory).toHaveBeenCalledTimes(2)
 
       const address = container.querySelector<HTMLButtonElement>('button[aria-label="receive.copyAria"]')
       const qr = container.querySelector<HTMLButtonElement>('button[aria-label="tabs.receive"]')
@@ -168,6 +198,43 @@ describe('wallet transaction navigation', () => {
       expect(receive.getAttribute('aria-expanded')).toBe('false')
     }
   )
+
+  it('ignores stale discovery results after editing a recovery phrase', async () => {
+    const { WalletPage } = await import('../WalletPage')
+    const candidate = { version: 'v4R2', address: 'fixture-address', balance: null }
+    let resolveFirst!: (accounts: (typeof candidate)[]) => void
+    const pending = new Promise<(typeof candidate)[]>((resolve) => {
+      resolveFirst = resolve
+    })
+    const discoverAccounts = vi
+      .fn()
+      .mockReturnValueOnce(pending)
+      .mockResolvedValueOnce([{ ...candidate, version: 'v5R1' }])
+    walletMock.state = { ...walletMock.state, decryptFailed: true, discoverAccounts }
+    await act(async () => root.render(<WalletPage />))
+    const phrase = container.querySelector('textarea')
+    if (!phrase) throw new Error('Expected recovery input')
+    const changePhrase = (word: string) => {
+      const value = Array(24).fill(word).join(' ')
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(phrase, value)
+      phrase.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    const find = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === 'accounts.find'
+    )
+    if (!find) throw new Error('Expected account discovery')
+    expect(find.disabled).toBe(true)
+    await act(async () => changePhrase('first-fixture'))
+    await act(async () => find.click())
+    expect(find.disabled).toBe(true)
+    await act(async () => changePhrase('second-fixture'))
+    await act(async () => find.click())
+    expect(container.textContent).toContain('v5R1')
+    await act(async () => resolveFirst([candidate]))
+    expect(container.textContent).not.toContain('v4R2')
+    expect(container.textContent).toContain('v5R1')
+    expect(walletMock.state.importWallet).not.toHaveBeenCalled()
+  })
 
   it('drills into transaction details inside the sidebar and returns to its overview', async () => {
     const { WalletSidebar } = await import('../WalletSidebar')
@@ -347,6 +414,98 @@ describe('wallet transaction navigation', () => {
     expect(container.querySelector('input[type="password"]')).not.toBeNull()
     expect(container.querySelector('button[aria-label="Lock wallet"]')).toBeNull()
     expect(container.textContent).not.toContain('tabs.transactions')
+  })
+
+  it('places the name-only wallet switcher in the overview titles and leaves it out of unlock', async () => {
+    const selectAccount = vi.fn().mockResolvedValue(undefined)
+    const accounts = {
+      activeId: 'first',
+      profiles: [
+        { id: 'first', name: 'Everyday', address: 'UQ-visible-only-on-receive' },
+        { id: 'second', name: 'Savings', address: 'UQ-other-address' },
+      ],
+    }
+    walletMock.state = { ...walletMock.state, accounts, selectAccount }
+    const { WalletPage } = await import('../WalletPage')
+    const { WalletSidebar } = await import('../WalletSidebar')
+    await act(async () => root.render(<WalletPage />))
+    const pageTrigger = container.querySelector<HTMLButtonElement>('h1 button[aria-haspopup="menu"]')
+    expect(pageTrigger?.textContent?.trim()).toBe('Everyday')
+    await act(async () => {
+      pageTrigger?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    })
+    expect(pageTrigger?.getAttribute('aria-expanded')).toBe('true')
+    expect(walletMenu.show).toHaveBeenCalledWith(expect.any(Object), {
+      type: 'menu',
+      surface: expect.objectContaining({ background: expect.any(String), foreground: expect.any(String) }),
+      items: [
+        { id: 'wallet:first', label: 'Everyday', icon: '✓', disabled: true },
+        { id: 'wallet:second', label: 'Savings' },
+      ],
+    })
+    await act(async () => walletMenu.onAction?.('dismiss'))
+    expect(pageTrigger?.getAttribute('aria-expanded')).toBe('false')
+    expect(selectAccount).not.toHaveBeenCalled()
+
+    const onClose = vi.fn()
+    await act(async () => root.render(<WalletSidebar onClose={onClose} />))
+    const sidebarTrigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')
+    expect(sidebarTrigger?.textContent?.trim()).toBe('Everyday')
+    await act(async () => sidebarTrigger?.click())
+    expect(walletMenu.show).toHaveBeenCalledTimes(2)
+    await act(async () => walletMenu.onAction?.('wallet:second'))
+    expect(selectAccount).toHaveBeenCalledWith('second')
+    expect(sidebarTrigger?.getAttribute('aria-expanded')).toBe('false')
+
+    walletMock.state = { ...walletMock.state, accounts: { ...accounts, activeId: 'second' }, isLocked: true }
+    await act(async () => root.render(<WalletSidebar onClose={onClose} />))
+    expect(container.textContent).toContain('Savings')
+    expect(container.querySelector('button[aria-haspopup="menu"]')).toBeNull()
+    await act(async () => root.render(<WalletPage />))
+    expect(container.textContent).toContain('Savings')
+    expect(container.querySelector('button[aria-haspopup="menu"]')).toBeNull()
+  })
+
+  it('shows empty transaction history directly in the panel', async () => {
+    walletMock.state = { ...walletMock.state, transactions: [] }
+    const { WalletSidebar } = await import('../WalletSidebar')
+    await act(async () => root.render(<WalletSidebar onClose={vi.fn()} />))
+
+    const panel = container.querySelector('[role="tabpanel"]:not([hidden])')
+    expect(panel?.textContent).toContain('history.empty')
+    expect(panel?.querySelector('section')).toBeNull()
+  })
+
+  it('shows the backup after creating a wallet in Settings without requesting the password again', async () => {
+    const mnemonic = Array.from({ length: 24 }, (_, index) => `created-word-${index}`)
+    walletMock.state = { ...walletMock.state, backupVerified: true, passwordProtected: true }
+    walletMock.takeCreatedWalletBackup.mockReturnValueOnce({
+      creationId: 'fixture-creation',
+      mnemonic,
+      password: 'fixture-wallet-password',
+      sessionRevision: 1,
+    })
+    const { WalletPage } = await import('../WalletPage')
+    await act(async () => root.render(<WalletPage />))
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+
+    expect(container.querySelector('input[type="password"]')).toBeNull()
+    expect(walletMock.state.exportMnemonic).not.toHaveBeenCalled()
+    expect(container.textContent).not.toContain(mnemonic[0])
+    const reveal = Array.from(container.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('export.showButton')
+    )
+    await act(async () => reveal?.click())
+    expect(container.textContent).toContain(mnemonic[0])
+    const shownWord = mnemonic[0]
+    const cancel = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'common:buttons.cancel'
+    )
+    expect(cancel).toBeDefined()
+    await act(async () => cancel?.click())
+    expect(walletMock.cancelCreation).toHaveBeenCalledWith('fixture-creation')
+    expect(container.textContent).not.toContain(shownWord)
+    expect(container.textContent).toContain('tabs.transactions')
   })
 
   it('removes displayed recovery words when the full wallet advances to its backup challenge', async () => {

@@ -9,7 +9,7 @@ import { writeSecureFileAtomic } from '../utils/secure-fs'
 export class FileOperationJournalStore implements JournalStore {
   private tail: Promise<unknown> = Promise.resolve()
   constructor(private readonly root = join(app.getPath('userData'), 'wallet-operations')) {}
-  private path(account: string): string {
+  path(account: string): string {
     return join(this.root, createHash('sha256').update(account).digest('hex') + '.json')
   }
   async read(account: string): Promise<Buffer | null> {

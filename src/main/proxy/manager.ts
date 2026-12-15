@@ -74,7 +74,6 @@ export class ProxyManager extends EventEmitter {
   private resolveSol: boolean = DEFAULT_SETTINGS.resolveSol
   private solRpc: string = DEFAULT_SETTINGS.solRpc
   private proxyVerbosity: number = DEFAULT_SETTINGS.proxyVerbosity
-  private lifecycleTail: Promise<void> = Promise.resolve()
   private readonly cancellableOperations = new Set<AbortController>()
   private sharedStart: Promise<void> | null = null
   private shouldRun = false
@@ -145,24 +144,14 @@ export class ProxyManager extends EventEmitter {
   private static MAX_START_RETRIES = 3
   private static RETRY_DELAY_MS = 2000
 
-  private enqueueLifecycle<TResult>(operation: () => Promise<TResult>): Promise<TResult> {
-    const result = this.lifecycleTail.then(operation)
-    this.lifecycleTail = result.then(
-      () => undefined,
-      () => undefined
-    )
-    return result
-  }
-
   private enqueueCancellable<TResult>(operation: (signal: AbortSignal) => Promise<TResult>): Promise<TResult> {
     const controller = new AbortController()
     this.cancellableOperations.add(controller)
-    const result = this.enqueueLifecycle(() => operation(controller.signal))
-    result.then(
-      () => this.cancellableOperations.delete(controller),
-      () => this.cancellableOperations.delete(controller)
-    )
-    return result
+    return this.supervisor
+      .enqueueLifecycle(() => operation(controller.signal))
+      .finally(() => {
+        this.cancellableOperations.delete(controller)
+      })
   }
 
   private abortCancellableOperations(): void {
@@ -173,16 +162,10 @@ export class ProxyManager extends EventEmitter {
     if (this.sharedStart) return this.sharedStart
 
     this.shouldRun = true
-    const flight = this.enqueueCancellable((signal) => this.ensureStarted(signal, this.readSettings()))
+    const flight = this.enqueueCancellable((signal) => this.ensureStarted(signal, this.readSettings())).finally(() => {
+      if (this.sharedStart === flight) this.sharedStart = null
+    })
     this.sharedStart = flight
-    flight.then(
-      () => {
-        if (this.sharedStart === flight) this.sharedStart = null
-      },
-      () => {
-        if (this.sharedStart === flight) this.sharedStart = null
-      }
-    )
     return flight
   }
 
@@ -365,9 +348,7 @@ export class ProxyManager extends EventEmitter {
     if (!this.process && !this.bridge.isRunning() && this.status === 'stopped') return
     log.info('Stopping proxy and bridge...')
     this.tunnelRoute = ''
-    const promises: Promise<void>[] = [this.bridge.stop()]
-    if (this.supervisor.isRunning) promises.push(this.supervisor.stop())
-    await Promise.allSettled(promises)
+    await this.stopRunningProcesses()
     this.setStatus('stopped')
     this.emit('disconnected')
   }
@@ -376,7 +357,7 @@ export class ProxyManager extends EventEmitter {
     this.shouldRun = false
     this.abortCancellableOperations()
     this.sharedStart = null
-    return this.enqueueLifecycle(() => this.stopLifecycle())
+    return this.supervisor.enqueueLifecycle(() => this.stopLifecycle())
   }
 
   getStatus() {

@@ -4,7 +4,7 @@ import {
   WALLET_EVENT_CONTRACTS,
   walletCreateContract,
   walletDeleteContract,
-  walletForgetContract,
+  walletDeleteArchiveContract,
   walletGetStateContract,
   walletImportContract,
   walletUnlockContract,
@@ -59,9 +59,10 @@ describe('wallet IPC contract', () => {
     expect(walletCreateContract.input.parse([{}])).toEqual([{}])
     expect(walletCreateContract.input.parse([{ password: 'correct horse battery staple' }])).toBeDefined()
     expect(() => walletCreateContract.input.parse([{ password: 'short' }])).toThrow()
-    expect(walletCreateContract.output.parse({ ...state, mnemonic }).mnemonic).toEqual(mnemonic)
-    expect(() => walletCreateContract.output.parse({ ...state, mnemonic: mnemonic.slice(0, 12) })).toThrow()
-    expect(() => walletCreateContract.output.parse({ ...state, mnemonic: mnemonic.slice(1) })).toThrow()
+    const draft = { creationId: '741b22db-bfa2-4e2b-81d8-3b7bcdb9c097', sessionRevision: 1, mnemonic }
+    expect(walletCreateContract.output.parse(draft)).toEqual(draft)
+    expect(() => walletCreateContract.output.parse({ ...draft, mnemonic: mnemonic.slice(0, 12) })).toThrow()
+    expect(() => walletCreateContract.output.parse({ ...state, mnemonic })).toThrow()
     expect(walletCreateContract.redaction).toBe('secret')
     expect(walletImportContract.input.parse([mnemonic, 'correct horse battery staple', 'v4R2'])).toBeDefined()
     expect(() => walletImportContract.input.parse([mnemonic, undefined, 'v4R2'])).toThrow()
@@ -111,10 +112,11 @@ describe('wallet IPC contract', () => {
     expect(walletDeleteContract.redaction).toBe('secret')
   })
 
-  it('allows a confirmed local reset without sending a password', () => {
-    expect(walletForgetContract.input.parse([])).toEqual([])
-    expect(() => walletForgetContract.input.parse(['password'])).toThrow()
-    expect(walletForgetContract.redaction).toBe('sensitive')
+  it('requires a scoped reference to delete an old wallet backup', () => {
+    const target = { walletId: 'legacy', archiveId: '1780000000000-42c55a1a-069e-448b-8585-529a08a0192c' }
+    expect(walletDeleteArchiveContract.input.parse([target])).toEqual([target])
+    expect(() => walletDeleteArchiveContract.input.parse([{ ...target, archiveId: '../wallet-key.dat' }])).toThrow()
+    expect(() => walletDeleteArchiveContract.input.parse([])).toThrow()
   })
 
   it('validates payment notifications before renderer delivery', () => {

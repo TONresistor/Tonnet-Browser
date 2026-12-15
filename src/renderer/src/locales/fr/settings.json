@@ -492,6 +492,10 @@
     "customThemePrefix": "Thème personnalisé"
   },
   "errors": {
+    "invalidIndexerEndpoint": "Saisissez une URL d’indexeur valide. Utilisez HTTPS pour un serveur distant.",
+    "invalidBridgeConfig": "Vérifiez les réglages de la passerelle avant d’enregistrer.",
+    "bridgeSaveFailed": "Impossible d’enregistrer la configuration de la passerelle. Certains réglages ont peut-être déjà été appliqués. Réessayez ou annulez les modifications en attente.",
+    "saveFailed": "Impossible d’enregistrer les réglages. Vérifiez vos modifications et réessayez.",
     "historyModeChangeFailed": "Impossible de changer le mode d'historique : {{error}}",
     "historyModeChangeError": "Erreur lors du changement du mode d'historique : {{error}}"
   },

@@ -34,17 +34,17 @@ export function registerHistoryHandlers(registry: ServiceRegistry): void {
     }
   })
 
-  secureContractHandle(historySearchContract, (query, limit?: number) => {
+  secureContractHandle(historySearchContract, async (query, limit?: number) => {
     try {
-      return historyManager.search(query, limit)
+      return await historyManager.search(query, limit)
     } catch (error) {
       ipcFailure('HISTORY_SEARCH_FAILED', 'Unable to search history', false, error)
     }
   })
 
-  secureContractHandle(historyGetRecentContract, (limit?: number) => {
+  secureContractHandle(historyGetRecentContract, async (limit?: number) => {
     try {
-      return historyManager.getRecent(limit)
+      return await historyManager.getRecent(limit)
     } catch (error) {
       ipcFailure('HISTORY_READ_FAILED', 'Unable to read recent history', false, error)
     }
@@ -102,17 +102,17 @@ export function registerHistoryHandlers(registry: ServiceRegistry): void {
     }
   })
 
-  secureContractHandle(historyGetStatsContract, () => {
+  secureContractHandle(historyGetStatsContract, async () => {
     try {
-      return historyManager.getStats()
+      return await historyManager.getStats()
     } catch (error) {
       ipcFailure('HISTORY_STATS_FAILED', 'Unable to read history statistics', false, error)
     }
   })
 
-  secureContractHandle(historyHasPersistentFileContract, () => {
+  secureContractHandle(historyHasPersistentFileContract, async () => {
     try {
-      return historyManager.hasPersistentFile()
+      return await historyManager.hasPersistentFile()
     } catch (error) {
       ipcFailure('HISTORY_STORAGE_CHECK_FAILED', 'Unable to inspect history storage', false, error)
     }

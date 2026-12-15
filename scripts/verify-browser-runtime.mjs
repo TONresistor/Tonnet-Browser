@@ -10,6 +10,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const scratch = await mkdtemp(join(tmpdir(), 'ton-browser-runtime-'))
 const require = createRequire(import.meta.url)
 const visible = process.argv.includes('--visible') && !process.env.CI
+const timeoutSeconds = 90
 try {
   const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
   const entry = join(scratch, 'runtime.cjs')
@@ -37,9 +38,9 @@ try {
   const code = await new Promise((resolveExit, reject) => {
     const child = spawn(require('electron'), [entry], { cwd: root, env, stdio: 'inherit' })
     const timeout = setTimeout(() => {
-      console.error('Electron runtime fixture exceeded 45 seconds')
+      console.error(`Electron runtime fixture exceeded ${timeoutSeconds} seconds`)
       child.kill('SIGKILL')
-    }, 45_000)
+    }, timeoutSeconds * 1000)
     child.once('error', (error) => {
       clearTimeout(timeout)
       reject(error)

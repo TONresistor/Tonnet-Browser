@@ -53,74 +53,18 @@ import {
   rpcJoinSchema,
   rpcRoomKeySchema,
   type RpcPendingOperation,
+  type RpcIdentity,
+  type RpcEvent,
+  type RpcState,
+  type RpcConnection,
+  type RpcPresence,
 } from '../../messenger/protocol'
-
-interface RpcIdentity {
-  key: string
-  name: string
-  domain?: string
-}
-
-interface RpcActor {
-  key: string
-  name: string
-  domain?: string
-}
-
-interface RpcEvent {
-  room: string
-  event_id: string
-  seqno: string
-  message_id: string
-  committed_at: number
-  actor: RpcActor
-  kind:
-    | 'message'
-    | 'pin'
-    | 'unpin'
-    | 'metadata'
-    | 'write-policy'
-    | 'admin-grant'
-    | 'admin-revoke'
-    | 'moderator-grant'
-    | 'moderator-revoke'
-    | 'ban'
-    | 'unban'
-  text?: string
-  target_message_id?: string
-  subject_key?: string
-  name?: string
-  description?: string
-  write_policy?: 'everyone' | 'admins'
-}
-
-interface RpcState {
-  room: string
-  name: string
-  description: string
-  write_policy: 'everyone' | 'admins'
-  admins: string[]
-  moderators: string[]
-  pinned_messages: string[]
-  banned: string[]
-  revision_seqno: string
-  latest_seqno: string
-}
-
-interface RpcConnection {
-  node_role: 'sequencer' | 'relay'
-}
-
-interface RpcPresence {
-  room: string
-  online_users: number
-}
 
 function ownIdentity(value: RpcIdentity): OwnChatIdentity {
   return { identityKey: value.key, name: value.name, domain: value.domain }
 }
 
-function identityView(actor: RpcActor): ChatIdentityInfo {
+function identityView(actor: RpcIdentity): ChatIdentityInfo {
   const fingerprint = actor.key.slice(0, 10)
   if (actor.domain) return { tier: 'domain', name: actor.domain, domain: actor.domain, fingerprint }
   return { tier: 'identity', name: actor.name || `#${fingerprint}`, fingerprint }
@@ -141,19 +85,19 @@ function timelineItem(value: RpcEvent, ownKey?: string): ChatTimelineItem {
         kind: 'message',
         messageId: value.message_id,
         nick: value.actor.name,
-        text: value.text ?? '',
+        text: value.text,
         self: value.actor.key === ownKey,
         identity: identityView(value.actor),
       }
     case 'pin':
     case 'unpin':
-      return { ...base, kind: value.kind, targetMessageId: value.target_message_id ?? '0' }
+      return { ...base, kind: value.kind, targetMessageId: value.target_message_id }
     case 'metadata':
-      return { ...base, kind: 'metadata', name: value.name ?? '', description: value.description ?? '' }
+      return { ...base, kind: 'metadata', name: value.name, description: value.description }
     case 'write-policy':
       return { ...base, kind: 'write-policy', anyoneCanWrite: value.write_policy === 'everyone' }
     default:
-      return { ...base, kind: value.kind, subjectKey: value.subject_key ?? '' }
+      return { ...base, kind: value.kind, subjectKey: value.subject_key }
   }
 }
 

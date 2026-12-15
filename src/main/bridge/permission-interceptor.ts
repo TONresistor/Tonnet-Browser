@@ -47,7 +47,6 @@ export class BridgePermissionInterceptor {
   private rebindFlight: { port: number; promise: Promise<void> } | null = null
   private pendingRpc = new Map<string, PendingRpc>()
   private pendingPermissionByKey = new Map<string, Promise<boolean>>()
-  private activeSenders = new Set<Electron.WebContents>()
   private senderConnections = new Map<Electron.WebContents, SenderBridgeConnection>()
   private senderDomains = new Map<Electron.WebContents, string>()
   private wsPort: number = DEFAULT_SETTINGS.wsPort
@@ -72,41 +71,39 @@ export class BridgePermissionInterceptor {
     void this.connectToBridge(this.connectionGeneration).catch(() => {})
   }
 
+  private releaseUnusedDomain(domain: string): void {
+    for (const activeDomain of this.senderDomains.values()) {
+      if (activeDomain === domain) return
+    }
+    for (const scope of ['blockchain', 'p2p', 'write'] as const) {
+      this.bridgePermissionStore.revokeSessionPermission(domain, scope)
+    }
+  }
+
+  private trackSender(sender: Electron.WebContents, domain: string): void {
+    const previous = this.senderDomains.get(sender)
+    if (previous === domain) return
+    this.senderDomains.set(sender, domain)
+    if (previous !== undefined) {
+      this.disposeSenderConnection(sender)
+      this.releaseUnusedDomain(previous)
+      return
+    }
+    sender.once('destroyed', () => {
+      const lastDomain = this.senderDomains.get(sender)
+      this.senderDomains.delete(sender)
+      this.disposeSenderConnection(sender)
+      if (lastDomain !== undefined) this.releaseUnusedDomain(lastDomain)
+    })
+  }
+
   async handleRequest(
     domain: string,
     data: string,
     sendResponse: (data: string) => void,
     sender?: Electron.WebContents
   ): Promise<void> {
-    if (sender) {
-      const previousDomain = this.senderDomains.get(sender)
-      if (previousDomain && previousDomain !== domain) {
-        this.disposeSenderConnection(sender)
-      }
-      this.senderDomains.set(sender, domain)
-      if (previousDomain && previousDomain !== domain && ![...this.senderDomains.values()].includes(previousDomain)) {
-        for (const scope of ['blockchain', 'p2p', 'write'] as BridgeScope[]) {
-          this.bridgePermissionStore.revokeSessionPermission(previousDomain, scope)
-        }
-      }
-      if (!this.activeSenders.has(sender)) {
-        this.activeSenders.add(sender)
-        sender.once('destroyed', () => {
-          const lastDomain = this.senderDomains.get(sender)
-          this.activeSenders.delete(sender)
-          this.disposeSenderConnection(sender)
-          this.senderDomains.delete(sender)
-          if (lastDomain) {
-            const otherHasDomain = [...this.senderDomains.values()].includes(lastDomain)
-            if (!otherHasDomain) {
-              for (const scope of ['blockchain', 'p2p', 'write'] as BridgeScope[]) {
-                this.bridgePermissionStore.revokeSessionPermission(lastDomain, scope)
-              }
-            }
-          }
-        })
-      }
-    }
+    if (sender) this.trackSender(sender, domain)
 
     let parsed: { id?: string | number; method?: string; [key: string]: unknown }
     try {
@@ -458,7 +455,7 @@ export class BridgePermissionInterceptor {
       try {
         await this.connectToBridge(generation)
         for (const sender of senders) {
-          if (sender.isDestroyed() || !this.activeSenders.has(sender)) continue
+          if (sender.isDestroyed() || !this.senderDomains.has(sender)) continue
           const connection: SenderBridgeConnection = {
             ws: null,
             connectFlight: null,
@@ -573,7 +570,6 @@ export class BridgePermissionInterceptor {
     }
     this.pendingRpc.clear()
     for (const sender of [...this.senderConnections.keys()]) this.disposeSenderConnection(sender)
-    this.activeSenders.clear()
     this.senderDomains.clear()
 
     this.ws?.close()

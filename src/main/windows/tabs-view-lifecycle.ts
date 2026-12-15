@@ -15,6 +15,95 @@ import type { ViewRegistry } from './view-registry'
 
 const log = createLogger('tabs')
 
+const REOPEN_TTL_MS = 30_000
+
+interface ReopenSlot {
+  domain: string
+  session: Electron.Session
+  view?: WebContentsView
+  ready: boolean
+  expiry: NodeJS.Timeout
+  cancel?: () => void
+}
+
+/** One fresh, blank renderer for the last TON Site. Never reuse a site's live document. */
+export class RecentSiteView {
+  private slot: ReopenSlot | null = null
+
+  prepare(previous: WebContentsView, domain: string | undefined, zoom: number, next?: WebContentsView): void {
+    const wc = previous.webContents
+    if (!domain?.endsWith('.ton') || wc.isDestroyed() || URL.parse(wc.getURL())?.hostname !== domain) return
+    this.clear()
+    const slot: ReopenSlot = {
+      domain,
+      session: wc.session,
+      ready: false,
+      expiry: setTimeout(() => this.clear(), REOPEN_TTL_MS),
+    }
+    this.slot = slot
+
+    // Do not compete with an in-progress navigation for a renderer process.
+    const start = () => {
+      if (this.slot !== slot) return
+      slot.cancel = undefined
+      void this.prepareBlank(slot, zoom)
+    }
+    if (next) {
+      next.webContents.once('did-stop-loading', start)
+      slot.cancel = () => next.webContents.removeListener('did-stop-loading', start)
+    } else {
+      const timer = setTimeout(start, 0)
+      slot.cancel = () => clearTimeout(timer)
+    }
+  }
+
+  private async prepareBlank(slot: ReopenSlot, zoom: number): Promise<void> {
+    try {
+      slot.view = createBrowserView(slot.session, zoom)
+      await slot.view.webContents.loadURL('about:blank')
+      slot.ready = true
+    } catch {
+      if (this.slot === slot) this.clear()
+    }
+  }
+
+  acquire(session: Electron.Session, domain: string, zoom: number): WebContentsView {
+    const slot = this.slot
+    if (!slot || slot.session !== session || slot.domain !== domain) return createBrowserView(session, zoom)
+    const view = slot.view
+    if (
+      !slot.ready ||
+      !view ||
+      view.webContents.isDestroyed() ||
+      view.webContents.isCrashed() ||
+      view.webContents.getURL() !== 'about:blank'
+    ) {
+      this.clear()
+      return createBrowserView(session, zoom)
+    }
+
+    this.slot = null
+    clearTimeout(slot.expiry)
+    // Remove our local entry before the tab listeners publish native back/forward state.
+    view.webContents.once('did-navigate', () => {
+      const history = view.webContents.navigationHistory
+      if (history.getActiveIndex() > 0 && history.getEntryAtIndex(0)?.url === 'about:blank') {
+        history.removeEntryAtIndex(0)
+      }
+    })
+    return view
+  }
+
+  clear(): void {
+    const slot = this.slot
+    if (!slot) return
+    this.slot = null
+    clearTimeout(slot.expiry)
+    slot.cancel?.()
+    if (slot.view && !slot.view.webContents.isDestroyed()) slot.view.webContents.close()
+  }
+}
+
 export interface TabViewLifecycleManager {
   readonly window: BrowserWindow | null
   readonly sidebarWidth: number
@@ -27,6 +116,8 @@ export interface TabViewLifecycleManager {
   ownsWindowGeneration(generation: number): boolean
   getSessionForDomain(domain: string, firstPartyIsolation?: boolean): Promise<Electron.Session>
   getActiveTabId(): string | null
+  useNativeView(tabId: string): void
+  usesNativeView(tabId: string): boolean
   hasTab(tabId: string): boolean
   cancelNavigation(tabId: string): void
   ownsNavigation(tabId: string, epoch: number): boolean
@@ -44,7 +135,7 @@ function createViewEventStore(manager: TabViewLifecycleManager, view: WebContent
         view,
         tabId,
         (url) => {
-          if (manager.views.get(tabId) !== view) return true
+          if (manager.views.get(tabId) !== view || !manager.usesNativeView(tabId)) return true
           const currentDomain = manager.sessions.getTabDomain(tabId)
           if (!currentDomain) return false
           if (currentDomain === extractDomain(url)) {
@@ -91,6 +182,19 @@ export function safeDetach(manager: TabViewLifecycleManager, view: WebContentsVi
   }
 }
 
+export function activateTabView(manager: TabViewLifecycleManager, tabId: string, view: WebContentsView): void {
+  if (!manager.window || manager.views.get(tabId) !== view) return
+  manager.window.contentView.addChildView(view)
+  updateViewBounds(view, manager.window, manager.sidebarWidth)
+  manager.views.activate(tabId)
+}
+
+export function closeTabView(manager: TabViewLifecycleManager, view: WebContentsView, reason: string): void {
+  manager.storage.fileBrowserCache.delete(view.webContents.id)
+  safeDetach(manager, view, reason)
+  view.webContents.close()
+}
+
 export async function rebuildViewsForIsolation(
   manager: TabViewLifecycleManager,
   firstPartyIsolation: boolean
@@ -121,14 +225,10 @@ export async function rebuildViewsForIsolation(
     for (const item of prepared) {
       manager.views.replace(item.tabId, item.next, item.events)
       const cachedBrowser = manager.storage.fileBrowserCache.get(item.previous.webContents.id)
-      manager.storage.fileBrowserCache.delete(item.previous.webContents.id)
       if (cachedBrowser) manager.storage.fileBrowserCache.set(item.next.webContents.id, cachedBrowser)
-      safeDetach(manager, item.previous, 'privacy isolation change')
-      item.previous.webContents.close()
-      if (manager.getActiveTabId() === item.tabId && manager.window) {
-        manager.window.contentView.addChildView(item.next)
-        updateViewBounds(item.next, manager.window, manager.sidebarWidth)
-        manager.views.activate(item.tabId)
+      closeTabView(manager, item.previous, 'privacy isolation change')
+      if (manager.views.activeViewId === item.tabId && manager.window) {
+        activateTabView(manager, item.tabId, item.next)
         manager.emitActiveZoom()
       }
       if (item.url) {
@@ -157,7 +257,10 @@ export async function ensureViewIdentity(
     throw new Error(`Navigation superseded during identity resolution: ${tabId}`)
   }
   const currentView = manager.views.get(tabId)
-  if (currentView && manager.sessions.getTabDomain(tabId) === identity) return currentView
+  if (currentView && manager.sessions.getTabDomain(tabId) === identity) {
+    manager.useNativeView(tabId)
+    return currentView
+  }
 
   const generation = manager.captureWindowGeneration()
   const session = await manager.getSessionForDomain(identity)
@@ -174,17 +277,14 @@ export async function ensureViewIdentity(
   try {
     setupViewEvents(manager, nextView, tabId)
     if (currentView) {
-      manager.storage.fileBrowserCache.delete(currentView.webContents.id)
-      safeDetach(manager, currentView, 'identity change')
-      currentView.webContents.close()
+      closeTabView(manager, currentView, 'identity change')
       manager.sessions.cleanupDomainForTab(tabId)
     }
     manager.sessions.setTabDomain(tabId, identity)
     manager.sessions.updateDomainActivity(identity)
+    manager.useNativeView(tabId)
     if (manager.getActiveTabId() === tabId && manager.window) {
-      manager.window.contentView.addChildView(nextView)
-      updateViewBounds(nextView, manager.window, manager.sidebarWidth)
-      manager.views.activate(tabId)
+      activateTabView(manager, tabId, nextView)
       manager.emitActiveZoom()
     }
     return nextView

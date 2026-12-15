@@ -4,7 +4,8 @@ export type { DecryptCommentRequest } from './encrypted-comment'
 export { isEncryptedCommentBody, readEncryptedTransferComment } from './encrypted-comment'
 export { checkReserveKeyRuntime, isReserveKeyMessage } from './reserve-keys'
 export type { SecureStorage, VaultPersistence, HistoryStore, BridgeProvider, JournalStore } from './ports'
-export { WalletDecryptionError, WalletSystemStorageError } from './key-storage'
+export { WalletDecryptionError, WalletKeyStorage, WalletSystemStorageError } from './key-storage'
+export { PasswordEnvelopeSchema, decryptWalletSecret, encryptWalletSecret } from './password-vault'
 export { WalletEngineError } from './errors'
 export { WalletHistoryManager } from './history'
 export { WalletStateSchema, WalletTransactionSchema } from './schemas'
@@ -29,6 +30,7 @@ export {
   WalletVersionSchema,
   discoverWalletAccounts,
   deriveWalletAccount,
+  generateWalletMnemonic,
   createWalletContract,
 } from './wallet-versions'
 export type {

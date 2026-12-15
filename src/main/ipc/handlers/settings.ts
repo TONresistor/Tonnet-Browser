@@ -44,6 +44,31 @@ function settingsFailure(error: unknown, code: 'SETTINGS_WRITE_FAILED' | 'SETTIN
   ipcFailure(code, 'Unable to save settings', false, error)
 }
 
+function registerDiagnosticHandlers(): void {
+  const diagnosticLog = createLogger('logging')
+  secureContractHandle(settingsDiagnosticsGetContract, () => diagnosticLoggingStatus())
+  secureContractHandle(settingsDiagnosticsEnableContract, () => {
+    const until = enableDiagnosticLogging()
+    diagnosticLog.status('logging.diagnostics.enabled', 'diagnostic logging enabled · 15 min', { until })
+    return diagnosticLoggingStatus()
+  })
+  secureContractHandle(settingsDiagnosticsDisableContract, () => {
+    disableDiagnosticLogging()
+    diagnosticLog.status('logging.diagnostics.disabled', 'diagnostic logging disabled')
+    return diagnosticLoggingStatus()
+  })
+  secureContractHandle(settingsDiagnosticsCopyContract, async () => {
+    await flushNativeLogs()
+    const report = await buildDiagnosticReport(app.getPath('logs'), {
+      appVersion: app.getVersion(),
+      diagnosticLogging: diagnosticLoggingStatus(),
+    })
+    await clipboard.writeText(report)
+    diagnosticLog.event('info', 'logging.diagnostics.copied', 'diagnostic report copied')
+    return { success: true as const }
+  })
+}
+
 export function registerSettingsHandlers(registry: ServiceRegistry): void {
   // ===== Clear Browsing Data =====
   secureContractHandle(clearBrowsingDataContract, async () => {
@@ -120,27 +145,7 @@ export function registerSettingsHandlers(registry: ServiceRegistry): void {
     return getSetting(category)
   })
 
-  secureContractHandle(settingsDiagnosticsGetContract, () => diagnosticLoggingStatus())
-  secureContractHandle(settingsDiagnosticsEnableContract, () => {
-    const until = enableDiagnosticLogging()
-    createLogger('logging').status('logging.diagnostics.enabled', 'diagnostic logging enabled · 15 min', { until })
-    return diagnosticLoggingStatus()
-  })
-  secureContractHandle(settingsDiagnosticsDisableContract, () => {
-    disableDiagnosticLogging()
-    createLogger('logging').status('logging.diagnostics.disabled', 'diagnostic logging disabled')
-    return diagnosticLoggingStatus()
-  })
-  secureContractHandle(settingsDiagnosticsCopyContract, async () => {
-    await flushNativeLogs()
-    const report = await buildDiagnosticReport(app.getPath('logs'), {
-      appVersion: app.getVersion(),
-      diagnosticLogging: diagnosticLoggingStatus(),
-    })
-    await clipboard.writeText(report)
-    createLogger('logging').event('info', 'logging.diagnostics.copied', 'diagnostic report copied')
-    return { success: true as const }
-  })
+  registerDiagnosticHandlers()
 
   secureContractHandle(settingsSetContract, async (category, values) => {
     if (typeof category !== 'string' || !(SETTINGS_CATEGORIES as readonly string[]).includes(category)) {

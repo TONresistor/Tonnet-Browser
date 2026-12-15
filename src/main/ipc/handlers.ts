@@ -12,6 +12,7 @@ import {
   registerTabsHandlers,
   registerViewsHandlers,
   registerNavigationHandlers,
+  registerDnsHandlers,
   registerStorageHandlers,
   registerBookmarkHandlers,
   registerWindowHandlers,
@@ -50,6 +51,10 @@ export function registerIpcHandlers(registry: ServiceRegistry): void {
     registerTabsHandlers(registry.tabManager)
     registerViewsHandlers(registry)
     registerNavigationHandlers(registry.tabManager)
+    registerDnsHandlers(
+      (domain) => registry.walletManager.resolveDomain(domain),
+      (domain) => registry.tabManager.storage.storageBagCache.get(domain)
+    )
     registerStorageHandlers(registry)
     registerBookmarkHandlers()
     registerWindowHandlers(registry)

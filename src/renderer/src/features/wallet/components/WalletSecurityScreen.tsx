@@ -1,12 +1,14 @@
 import { ActionButton } from '@/components/ui/ios/ActionButton'
 import { SecureLockIcon } from '@/components/ui/SecureLockIcon'
 import { WalletPasswordFields } from './WalletPasswordFields'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 
 type SecurityMode = 'setup' | 'unlock' | 'backup'
 
 interface WalletSecurityScreenProps {
   mode: SecurityMode
+  walletTitle?: ReactNode
   password: string
   confirmation?: string
   error?: string | null
@@ -15,6 +17,7 @@ interface WalletSecurityScreenProps {
   onSubmit: () => void | Promise<void>
   showPassword?: boolean
   onForgotPassword?: () => void
+  previousPassword?: { value: string; onChange: (value: string) => void }
 }
 
 const COPY: Record<SecurityMode, { title: string; description: string; action: string; warning?: boolean }> = {
@@ -38,6 +41,7 @@ const COPY: Record<SecurityMode, { title: string; description: string; action: s
 
 export function WalletSecurityScreen({
   mode,
+  walletTitle,
   password,
   confirmation,
   error,
@@ -46,7 +50,9 @@ export function WalletSecurityScreen({
   onSubmit,
   showPassword = true,
   onForgotPassword,
+  previousPassword,
 }: WalletSecurityScreenProps) {
+  const { t } = useTranslation('wallet')
   const copy = COPY[mode]
   const passwordInputRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
@@ -66,6 +72,7 @@ export function WalletSecurityScreen({
         }`}
       >
         <div>
+          {walletTitle && <div className="mb-1 text-sm font-medium text-muted-foreground">{walletTitle}</div>}
           <h2 className="font-semibold text-heading">{copy.title}</h2>
           <p className="mt-1 text-xs text-muted-foreground">{copy.description}</p>
         </div>
@@ -77,6 +84,16 @@ export function WalletSecurityScreen({
             onConfirmationChange={onConfirmationChange}
             passwordInputRef={passwordInputRef}
             autoFocus={mode === 'unlock'}
+            existing={mode !== 'setup'}
+            passwordLabel={mode !== 'setup' ? t('accounts.currentPassword') : undefined}
+          />
+        )}
+        {previousPassword && (
+          <WalletPasswordFields
+            password={previousPassword.value}
+            onPasswordChange={previousPassword.onChange}
+            passwordLabel={t('accounts.previousPassword')}
+            existing
           />
         )}
         <ActionButton

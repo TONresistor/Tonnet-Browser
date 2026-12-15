@@ -94,21 +94,42 @@ describe('useIpcEvents', () => {
     vi.unstubAllGlobals()
   })
 
-  it('resets an active tab to the target URL', async () => {
+  it('keeps the previous page reachable after following a cross-domain link', async () => {
     await mount()
     mocks.listeners.get('tab:history-reset')?.('tab-1', 'http://second.ton/page')
 
     expect(mocks.state.updateTab).toHaveBeenCalledWith('tab-1', {
       url: 'http://second.ton/page',
-      history: ['http://second.ton/page'],
-      historyIndex: 0,
-      canGoBack: false,
+      history: ['http://first.ton', 'http://second.ton/page'],
+      historyIndex: 1,
+      nativeFloor: 0,
+      pendingNative: 'visit',
+      canGoBack: true,
       canGoForward: false,
       legacyStorageHistory: false,
       nativeCanGoBack: false,
       nativeCanGoForward: false,
     })
-    expect(mocks.setNavigation).toHaveBeenCalledWith('http://second.ton/page', false, false)
+    expect(mocks.setNavigation).toHaveBeenCalledWith('http://second.ton/page', true, false)
+  })
+
+  it('drops the cross-domain forward entry when a new link branches off after Back', async () => {
+    await mount()
+    mocks.state.tabs[0].history.push('http://second.ton')
+    mocks.listeners.get('page:navigate')?.({
+      tabId: 'tab-1',
+      url: 'http://first.ton/new',
+      canGoBack: true,
+      canGoForward: false,
+    })
+    expect(mocks.updateTab).toHaveBeenCalledWith(
+      'tab-1',
+      expect.objectContaining({
+        history: ['http://first.ton', 'http://first.ton/new'],
+        canGoBack: true,
+        canGoForward: false,
+      })
+    )
   })
 
   it('updates a background tab without changing active chrome', async () => {
@@ -132,6 +153,7 @@ describe('useIpcEvents', () => {
     await mount()
     if (url === 'closed') mocks.state.tabs = []
     else mocks.state.tabs[0].url = url
+    mocks.listeners.get('tab:history-reset')?.('tab-1', 'http://old.ton')
     mocks.listeners.get('page:navigate')?.({
       tabId: 'tab-1',
       url: 'http://old.ton',
@@ -142,6 +164,7 @@ describe('useIpcEvents', () => {
     mocks.listeners.get('page:title')?.('Old', 'tab-1')
     mocks.listeners.get('page:favicon')?.('data:image/png;base64,AAA', 'tab-1')
     expect(mocks.updateTab).not.toHaveBeenCalled()
+    expect(mocks.state.updateTab).not.toHaveBeenCalled()
     expect(mocks.setNavigation).not.toHaveBeenCalled()
     expect(mocks.setLoading).not.toHaveBeenCalled()
     expect(mocks.setTitle).not.toHaveBeenCalled()

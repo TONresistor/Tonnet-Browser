@@ -15,23 +15,34 @@ import { NumberInput } from '../shared/NumberInput'
 import { GroupHeader } from '../shared/GroupHeader'
 import { createLogger } from '@/logger'
 import { useTranslation } from 'react-i18next'
-import { REQUIRED_NAMESPACES, OPTIONAL_NAMESPACES, isRequiredNamespace } from '@shared/bridge-config'
+import {
+  BridgeConfigPartialSchema,
+  REQUIRED_NAMESPACES,
+  OPTIONAL_NAMESPACES,
+  isRequiredNamespace,
+} from '@shared/bridge-config'
 import type { BridgeConfig, NamespaceKey } from '@shared/bridge-config'
 import type { BridgePermission } from '@shared/types'
 import { useSectionHandle } from '@/hooks/useSectionHandle'
 import { settingsClient } from '@/features/settings/client'
+import { usePreferencesStore } from '@/features/settings/preferences-store'
 
 const log = createLogger('bridge-settings')
 
 // --- Types ---
 
 export interface BridgeSectionHandle {
-  save: () => Promise<void>
+  policy?: 'ask' | 'deny'
+  saveConfig?: () => Promise<void>
+  invalidConfig: boolean
   discard: () => void
   hasChanges: boolean
 }
 
 interface BridgeSectionProps {
+  visible?: boolean
+  restartRequired: boolean
+  onRestartRequiredChange: (required: boolean) => void
   onDirtyChange?: (dirty: boolean) => void
   sectionRef?: React.RefObject<BridgeSectionHandle | null>
 }
@@ -51,12 +62,19 @@ function deepClone<T>(obj: T): T {
 
 // --- Component ---
 
-export const BridgeSection = memo(function BridgeSection({ onDirtyChange, sectionRef }: BridgeSectionProps) {
+export const BridgeSection = memo(function BridgeSection({
+  visible = true,
+  restartRequired,
+  onRestartRequiredChange,
+  onDirtyChange,
+  sectionRef,
+}: BridgeSectionProps) {
   const { t } = useTranslation('settings')
 
   // Bridge config state
   const [savedConfig, setSavedConfig] = useState<BridgeConfig | null>(null)
-  const [draftConfig, setDraftConfig] = useState<BridgeConfig | null>(null)
+  const [editedConfig, setEditedConfig] = useState<BridgeConfig | null>(null)
+  const draftConfig = editedConfig ?? savedConfig
 
   // Default policy state
   const [savedPolicy, setSavedPolicy] = useState<'ask' | 'deny'>('ask')
@@ -64,14 +82,14 @@ export const BridgeSection = memo(function BridgeSection({ onDirtyChange, sectio
 
   // UI state
   const [permissions, setPermissions] = useState<BridgePermission[]>([])
-  const [restartRequired, setRestartRequired] = useState(false)
   const [restarting, setRestarting] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
 
   const configChanged = JSON.stringify(savedConfig) !== JSON.stringify(draftConfig)
   const policyChanged = savedPolicy !== draftPolicy
-  const hasChanges = configChanged || policyChanged
+  const savingPolicy = usePreferencesStore((state) => state.pendingSections?.bridge?.defaultPolicy !== undefined)
+  const hasChanges = configChanged || policyChanged || savingPolicy
 
   // Load on mount
   useEffect(() => {
@@ -83,12 +101,19 @@ export const BridgeSection = memo(function BridgeSection({ onDirtyChange, sectio
       if (!change.settings || (!change.reset && change.category !== 'bridge')) return
       canonicalRevision += 1
       resetSinceLoad ||= change.reset === true
+      if (change.reset) setEditedConfig(null)
       const next = change.settings.bridge
       const values = change.values as Partial<typeof next> | undefined
       const replacePolicyDraft =
         change.reset || !policyInitialized || !values || Object.prototype.hasOwnProperty.call(values, 'defaultPolicy')
       setSavedPolicy(next.defaultPolicy)
-      if (replacePolicyDraft) setDraftPolicy(next.defaultPolicy)
+      if (replacePolicyDraft) {
+        const submitted =
+          !change.reset && policyInitialized
+            ? usePreferencesStore.getState().pendingSections?.bridge?.defaultPolicy
+            : undefined
+        setDraftPolicy((current) => (submitted !== undefined && current !== submitted ? current : next.defaultPolicy))
+      }
       policyInitialized = true
       setPermissions((current) => {
         if (change.reset) return next.permissions
@@ -112,10 +137,7 @@ export const BridgeSection = memo(function BridgeSection({ onDirtyChange, sectio
         ])
 
         if (!active) return
-        if (config) {
-          setSavedConfig(config)
-          setDraftConfig(deepClone(config))
-        }
+        if (config) setSavedConfig(config)
 
         if (canonicalRevision === loadRevision) {
           const policy = (bridgeSettings as { defaultPolicy?: string })?.defaultPolicy
@@ -151,32 +173,36 @@ export const BridgeSection = memo(function BridgeSection({ onDirtyChange, sectio
     }
   }, [])
 
-  // Save
-  const saveToMain = useCallback(async () => {
-    try {
-      if (policyChanged) {
-        await bridgeClient.updateSettings({ defaultPolicy: draftPolicy })
-        setSavedPolicy(draftPolicy)
-      }
-      if (configChanged && draftConfig) {
-        await bridgeClient.setConfig(draftConfig)
-        setSavedConfig(deepClone(draftConfig))
-        setRestartRequired(true)
-      }
-    } catch (err) {
-      log.error('Failed to save bridge settings:', err)
-      throw err
-    }
-  }, [draftConfig, draftPolicy, configChanged, policyChanged])
+  const saveConfig = useCallback(async () => {
+    if (!draftConfig) return
+    await bridgeClient.setConfig(draftConfig)
+    setSavedConfig(draftConfig)
+    setEditedConfig((current) => (current === draftConfig ? null : current))
+    onRestartRequiredChange(true)
+  }, [draftConfig, onRestartRequiredChange])
 
-  // Discard
   const discardChanges = useCallback(() => {
-    setDraftConfig(savedConfig ? deepClone(savedConfig) : null)
+    setEditedConfig(null)
     setDraftPolicy(savedPolicy)
-  }, [savedConfig, savedPolicy])
+  }, [savedPolicy])
 
-  // Notify parent of dirty state + expose save/discard handle via ref
-  useSectionHandle(sectionRef, { save: saveToMain, discard: discardChanges, hasChanges }, onDirtyChange)
+  useSectionHandle(
+    sectionRef,
+    {
+      policy: policyChanged ? draftPolicy : undefined,
+      saveConfig: configChanged ? saveConfig : undefined,
+      invalidConfig: configChanged && !BridgeConfigPartialSchema.safeParse(draftConfig).success,
+      discard: discardChanges,
+      hasChanges,
+    },
+    onDirtyChange
+  )
+
+  if (!visible) return null
+
+  function setDraftConfig(update: (current: BridgeConfig | null) => BridgeConfig | null) {
+    setEditedConfig((current) => update(current ?? savedConfig))
+  }
 
   // Config updaters
   const setNamespaceEnabled = (ns: NamespaceKey, enabled: boolean) => {
@@ -229,7 +255,7 @@ export const BridgeSection = memo(function BridgeSection({ onDirtyChange, sectio
     try {
       const result = await bridgeClient.restart()
       if (result.success) {
-        setRestartRequired(false)
+        onRestartRequiredChange(false)
       }
     } catch (err) {
       log.error('Bridge restart failed:', err)

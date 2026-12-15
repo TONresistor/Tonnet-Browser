@@ -13,7 +13,7 @@ import { TextInput } from '../shared/TextInput'
 import { createLogger } from '@/logger'
 import { walletClient } from '@/features/wallet/client'
 import { useTranslation } from 'react-i18next'
-import type { WalletSettings } from '@shared/types'
+import { WalletSettingsSchema, type WalletSettings } from '@shared/types'
 import { LoaderCircle } from 'lucide-react'
 import { WalletManagementPanel } from './WalletManagementPanel'
 import { ConnectedAppsPanel } from './ConnectedAppsPanel'
@@ -37,24 +37,35 @@ const DEFAULT_WALLET_SETTINGS: WalletSettings = {
 }
 
 export interface WalletSectionHandle {
-  save: () => Promise<void>
+  settings: Pick<WalletSettings, 'autoLockMinutes' | 'indexerEnabled' | 'indexerEndpoint' | 'indexerApiKey'>
+  invalidEndpoint: boolean
   discard: () => void
   hasChanges: boolean
 }
 
 interface WalletSectionProps {
+  visible?: boolean
   onDirtyChange?: (dirty: boolean) => void
   sectionRef?: React.RefObject<WalletSectionHandle | null>
 }
 
-export const WalletSection = memo(function WalletSection({ onDirtyChange, sectionRef }: WalletSectionProps) {
+export const WalletSection = memo(function WalletSection({
+  visible = true,
+  onDirtyChange,
+  sectionRef,
+}: WalletSectionProps) {
   const { t } = useTranslation('settings')
   const tonConnectEnabled = usePreferencesStore((state) => state.saved.tonConnectEnabled)
   const [saved, setSaved] = useState<WalletSettings>(DEFAULT_WALLET_SETTINGS)
   const [draft, setDraft] = useState<WalletSettings>(DEFAULT_WALLET_SETTINGS)
   const [isLoading, setIsLoading] = useState(true)
+  const [autoLockInput, setAutoLockInput] = useState<string | null>(null)
 
-  const hasChanges = JSON.stringify(saved) !== JSON.stringify(draft)
+  const minutes = autoLockInput !== null && /^\d+$/.test(autoLockInput) ? Number(autoLockInput) : null
+  const nextAutoLock = minutes !== null && minutes <= 1440 ? minutes : draft.autoLockMinutes
+  const savingWallet = usePreferencesStore((state) => Boolean(state.pendingSections?.wallet))
+  const hasChanges =
+    savingWallet || JSON.stringify(saved) !== JSON.stringify({ ...draft, autoLockMinutes: nextAutoLock })
 
   // Load settings on mount
   useEffect(() => {
@@ -66,6 +77,8 @@ export const WalletSection = memo(function WalletSection({ onDirtyChange, sectio
       canonicalRevision += 1
       const next = change.settings.wallet
       const values = change.values as Partial<WalletSettings> | undefined
+      const submitted =
+        !change.reset && initialized ? usePreferencesStore.getState().pendingSections?.wallet : undefined
       const replaceIndexerDraft =
         change.reset ||
         !initialized ||
@@ -73,17 +86,22 @@ export const WalletSection = memo(function WalletSection({ onDirtyChange, sectio
         ['indexerEnabled', 'indexerEndpoint', 'indexerApiKey'].some((key) =>
           Object.prototype.hasOwnProperty.call(values, key)
         )
+      if (change.reset || !initialized || values?.autoLockMinutes !== undefined) {
+        setAutoLockInput((input) =>
+          submitted && input !== null && input !== String(submitted.autoLockMinutes) ? input : null
+        )
+      }
       setSaved(next)
-      setDraft((current) =>
-        replaceIndexerDraft
-          ? next
-          : {
-              ...next,
-              indexerEnabled: current.indexerEnabled,
-              indexerEndpoint: current.indexerEndpoint,
-              indexerApiKey: current.indexerApiKey,
-            }
-      )
+      setDraft((current) => {
+        const merged = { ...next }
+        for (const key of ['indexerEnabled', 'indexerEndpoint', 'indexerApiKey', 'autoLockMinutes'] as const) {
+          const editedAfterSave = submitted && key in submitted && current[key] !== submitted[key]
+          if (editedAfterSave || (!replaceIndexerDraft && key !== 'autoLockMinutes')) {
+            Object.assign(merged, { [key]: current[key] })
+          }
+        }
+        return merged
+      })
       setIsLoading(false)
       initialized = true
     })
@@ -109,27 +127,23 @@ export const WalletSection = memo(function WalletSection({ onDirtyChange, sectio
     }
   }, [])
 
-  const saveToMain = useCallback(async () => {
-    try {
-      await walletClient.updateSettings({
-        autoLockMinutes: draft.autoLockMinutes,
-        indexerEnabled: draft.indexerEnabled,
-        indexerEndpoint: draft.indexerEndpoint,
-        indexerApiKey: draft.indexerApiKey,
-      })
-      setSaved(draft)
-    } catch (err) {
-      log.error('Failed to save wallet settings:', err)
-      throw err
-    }
-  }, [draft])
+  const invalidEndpoint = !WalletSettingsSchema.shape.indexerEndpoint.safeParse(draft.indexerEndpoint).success
+  const settings = {
+    autoLockMinutes: nextAutoLock,
+    indexerEnabled: draft.indexerEnabled,
+    indexerEndpoint: draft.indexerEndpoint,
+    indexerApiKey: draft.indexerApiKey,
+  }
 
   const discardChanges = useCallback(() => {
     setDraft(saved)
+    setAutoLockInput(null)
   }, [saved])
 
   // Notify parent of dirty state + expose save/discard handle via ref
-  useSectionHandle(sectionRef, { save: saveToMain, discard: discardChanges, hasChanges }, onDirtyChange)
+  useSectionHandle(sectionRef, { settings, invalidEndpoint, discard: discardChanges, hasChanges }, onDirtyChange)
+
+  if (!visible) return null
 
   const updateDraft = (updates: Partial<WalletSettings>) => {
     setDraft((prev) => ({ ...prev, ...updates }))
@@ -147,32 +161,31 @@ export const WalletSection = memo(function WalletSection({ onDirtyChange, sectio
     <div>
       <SectionHeader title={t('wallet.title')} description={t('wallet.description')} />
 
-      {/* Wallet management: export / import */}
-      <WalletManagementPanel />
-
-      {tonConnectEnabled && <ConnectedAppsPanel />}
-
-      <div className="mt-4">
-        <GroupHeader title="Wallet security" />
-        <div className="settings-group px-4">
+      <WalletManagementPanel
+        autoLock={
           <SettingRow
             label="Auto-lock"
             description="Clear the decrypted signing key after this many minutes. Use 0 only if you understand the risk."
           >
             <TextInput
-              value={String(draft.autoLockMinutes)}
+              value={autoLockInput ?? String(draft.autoLockMinutes)}
               onChange={(value) => {
-                const minutes = Number.parseInt(value, 10)
-                if (Number.isInteger(minutes) && minutes >= 0 && minutes <= 1440) {
-                  updateDraft({ autoLockMinutes: minutes })
-                }
+                if (/^\d*$/.test(value)) setAutoLockInput(value)
               }}
+              onBlur={() => {
+                updateDraft({ autoLockMinutes: nextAutoLock })
+                setAutoLockInput(null)
+              }}
+              inputMode="numeric"
+              className="w-24 text-right tabular-nums"
               placeholder="5"
               ariaLabel="Wallet auto-lock minutes"
             />
           </SettingRow>
-        </div>
-      </div>
+        }
+      />
+
+      {tonConnectEnabled && <ConnectedAppsPanel />}
 
       <div className="mt-4">
         <GroupHeader title={t('wallet.historyGroup', { defaultValue: 'Blockchain data' })} />
@@ -186,7 +199,12 @@ export const WalletSection = memo(function WalletSection({ onDirtyChange, sectio
           >
             <Toggle
               checked={draft.indexerEnabled}
-              onChange={(v) => updateDraft({ indexerEnabled: v })}
+              onChange={(v) =>
+                updateDraft({
+                  indexerEnabled: v,
+                  ...(!v && invalidEndpoint && { indexerEndpoint: saved.indexerEndpoint }),
+                })
+              }
               ariaLabel={t('wallet.indexerEnabled', { defaultValue: 'HTTP indexer fallback' })}
             />
           </SettingRow>
@@ -198,12 +216,20 @@ export const WalletSection = memo(function WalletSection({ onDirtyChange, sectio
                   defaultValue: 'Toncenter-compatible v3 API base URL (Orbs or a self-hosted instance also work).',
                 })}
               >
-                <TextInput
-                  value={draft.indexerEndpoint}
-                  onChange={(v) => updateDraft({ indexerEndpoint: v })}
-                  placeholder={DEFAULT_TON_INDEXER_ENDPOINT}
-                  ariaLabel={t('wallet.indexerEndpoint', { defaultValue: 'Indexer endpoint' })}
-                />
+                <div className="w-64">
+                  <TextInput
+                    value={draft.indexerEndpoint}
+                    aria-invalid={invalidEndpoint}
+                    onChange={(v) => updateDraft({ indexerEndpoint: v })}
+                    placeholder={DEFAULT_TON_INDEXER_ENDPOINT}
+                    ariaLabel={t('wallet.indexerEndpoint', { defaultValue: 'Indexer endpoint' })}
+                  />
+                  {invalidEndpoint && (
+                    <p role="alert" className="mt-1 text-xs text-destructive">
+                      {t('errors.invalidIndexerEndpoint')}
+                    </p>
+                  )}
+                </div>
               </SettingRow>
               <SettingRow
                 label={t('wallet.indexerApiKey', { defaultValue: 'API key (optional)' })}

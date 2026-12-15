@@ -286,19 +286,21 @@ async function resolveBagDetails(
     await getStorageManager(state).addBag(bagId)
   }
 
-  // Wait for files
-  if (!details || details.files.length === 0) {
-    for (let i = 0; i < timeout; i++) {
-      if (!isCurrent()) return null
-      await new Promise((r) => setTimeout(r, 1000))
-      if (!isCurrent()) return null
-      try {
-        details = await getStorageManager(state).getBagDetails(bagId)
-        if (details.files.length > 0) break
-      } catch {
-        log.debug(`Waiting for bag ${bagId} files (${i + 1}/${timeout})`)
-      }
+  // The daemon may have metadata within milliseconds. Back off to the
+  // normal one-second interval, keeping the same overall timeout.
+  const deadline = Date.now() + timeout * 1_000
+  let delay = 50
+  while (!details?.files.length && isCurrent()) {
+    const remaining = deadline - Date.now()
+    if (remaining <= 0) break
+    await new Promise((resolve) => setTimeout(resolve, Math.min(delay, remaining)))
+    if (!isCurrent()) return null
+    try {
+      details = await getStorageManager(state).getBagDetails(bagId)
+    } catch {
+      log.debug('Waiting for bag metadata')
     }
+    delay = Math.min(delay * 2, 1_000)
   }
 
   return details && details.files.length > 0 ? details : null
@@ -355,12 +357,15 @@ export async function loadStorageBag(
   const bagId = opts.bagId ?? state.storageBagCache.get(opts.domain ?? '')
   if (!bagId) throw new Error('No storage bag detected for this domain')
 
-  // Show loading page
+  // Fetch metadata while Chromium renders the local loading page.
   const loadingHtml = generateLoadingPage(label)
-  await loadDataHtml(view.webContents, loadingHtml)
-  if (!isCurrent()) return
-
-  const details = await resolveBagDetails(state, bagId, timeout, isCurrent)
+  let loading = true
+  const [, details] = await Promise.all([
+    loadDataHtml(view.webContents, loadingHtml),
+    resolveBagDetails(state, bagId, timeout, () => loading && isCurrent()),
+  ]).finally(() => {
+    loading = false
+  })
   if (!isCurrent()) return
   if (!details) {
     if (opts.domain) {

@@ -7,42 +7,49 @@
 import { errorMessage } from '@shared/errors'
 import { useEffect, useRef, useState, useCallback, memo } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { ArrowUp, ArrowDown, RefreshCw, Plus, LoaderCircle, AlertTriangle, ArrowLeft } from 'lucide-react'
+import { RefreshCw, Plus, LoaderCircle, AlertTriangle, ArrowLeft } from 'lucide-react'
 import Lottie from 'lottie-react'
 import explorerAnimation from '@/assets/explorer.json'
 import { Button } from '@/components/ui/button'
 import { AppIcon } from '@/components/ui/AppIcon'
-import { useWalletStore } from '@/features/wallet/store'
-import { formatTonAmount } from '@/lib/ton-utils'
+import { takeCreatedWalletBackup, useWalletStore } from '../store'
 import { cn } from '@/lib/utils'
-import { SendForm } from '@/features/wallet/components/SendForm'
-import { SwapForm, SwapIcon, SwapSettingsButton } from './SwapForm'
-import { WalletReceiveTransition } from '@/features/wallet/components/ReceivePanel'
-import { WalletNftDetail, WalletOverviewTabs, useWalletNftDetail } from '@/features/wallet/components/TransactionList'
-import { TransactionDetailView } from '@/features/wallet/components/TransactionDetailView'
-import { useWalletContentView } from '@/features/wallet/components/wallet-view-state'
+import { SendForm } from './SendForm'
+import { SwapForm, SwapSettingsButton } from './SwapForm'
+import { WalletBalancePanel } from './ReceivePanel'
+import { WalletNftDetail, WalletOverviewTabs } from './TransactionList'
+import { TransactionDetailView } from './TransactionDetailView'
+import { useWalletContentView } from './wallet-view-state'
 import { ActionButton } from '@/components/ui/ios/ActionButton'
-import { ActionTile } from '@/components/ui/ios/ActionTile'
-import { BalanceCard } from '@/components/ui/ios/BalanceHero'
 import { UI_COPY_FEEDBACK_MS } from '@shared/constants'
 import { useTranslation } from 'react-i18next'
 import { WalletPasswordFields } from './WalletPasswordFields'
 import { WalletSecurityScreen } from './WalletSecurityScreen'
-import type { WalletAccountCandidate } from '@shared/ipc-contract/wallet'
 import { WalletBackupChallenge } from './WalletBackupChallenge'
 import { copySensitiveText } from '../sensitive-clipboard'
 import { WalletRecoveryScreen } from './WalletRecoveryScreen'
-import { walletClient } from '@/features/wallet/client'
+import { walletClient } from '../client'
 import { WalletBackupPhraseScreen } from './WalletBackupPhraseScreen'
 import { WalletForgotPasswordScreen } from './WalletForgotPasswordScreen'
 import { SecureLockIcon } from '@/components/ui/SecureLockIcon'
 import { WalletSystemStorageGate } from './WalletSystemStorageGate'
+import { WalletSelector } from './WalletSelector'
 import { WalletReserveKeys } from './WalletReserveKeys'
 import { useNavigateActiveBrowserTab } from '@/features/browser/navigation'
 
 type BackupFlowStep = 'idle' | 'phrase' | 'challenge'
 export function WalletPage() {
+  const activeId = useWalletStore((state) => state.accounts.activeId)
+  return <WalletPageContent key={activeId ?? 'legacy'} />
+}
+
+function WalletPageContent() {
   const { t } = useTranslation('wallet')
+  const accounts = useWalletStore((state) => state.accounts)
+  const [previousPassword, setPreviousPassword] = useState('')
+  const content = useWalletContentView()
+  const { wallet, scope, view, selectedTransaction, swapSettingsOpen, showSwapSettings } = content
+  const { selectedNft, closeNft } = content.nft
   const {
     isCreated,
     address,
@@ -51,66 +58,42 @@ export function WalletPage() {
     isLoading,
     isSending,
     error,
-    decryptFailed,
     systemStorageBlocked,
-    weakEncryption,
     isLocked,
-    sessionRevision,
     needsPasswordSetup,
     passwordProtected,
     backupVerified,
-    init,
+    send,
+    unlock,
+    setupPassword,
+    sessionRevision,
+  } = wallet
+  const {
+    decryptFailed,
+    weakEncryption,
     create,
     importWallet,
     discoverAccounts,
-    send,
-    loadHistory,
-    refreshBalance,
-    unlock,
-    setupPassword,
     markBackupVerified,
     createBackupChallenge,
     exportMnemonic,
     lock,
-    forgetWallet,
   } = useWalletStore(
     useShallow((s) => ({
-      isCreated: s.isCreated,
-      address: s.address,
-      balance: s.balance,
-      transactions: s.transactions,
-      isLoading: s.isLoading,
-      isSending: s.isSending,
-      error: s.error,
       decryptFailed: s.decryptFailed,
-      systemStorageBlocked: s.systemStorageBlocked,
       weakEncryption: s.weakEncryption,
-      isLocked: s.isLocked,
-      sessionRevision: s.sessionRevision,
-      needsPasswordSetup: s.needsPasswordSetup,
-      passwordProtected: s.passwordProtected,
-      backupVerified: s.backupVerified,
-      init: s.init,
       create: s.create,
       importWallet: s.importWallet,
       discoverAccounts: s.discoverAccounts,
-      send: s.send,
-      loadHistory: s.loadHistory,
-      refreshBalance: s.refreshBalance,
-      unlock: s.unlock,
-      setupPassword: s.setupPassword,
       markBackupVerified: s.markBackupVerified,
       createBackupChallenge: s.createBackupChallenge,
       exportMnemonic: s.exportMnemonic,
       lock: s.lock,
-      forgetWallet: s.forgetWallet,
     }))
   )
   const navigateActiveTab = useNavigateActiveBrowserTab()
   const [newMnemonic, setNewMnemonic] = useState<string[] | null>(null)
   const [copied, setCopied] = useState(false)
-  const [recoveryInput, setRecoveryInput] = useState('')
-  const [recoveryError, setRecoveryError] = useState<string | null>(null)
   const [mnemonicRevealed, setMnemonicRevealed] = useState(false)
   const [walletPassword, setWalletPassword] = useState('')
   const [walletPasswordConfirm, setWalletPasswordConfirm] = useState('')
@@ -118,24 +101,12 @@ export function WalletPage() {
   const [backupAnswers, setBackupAnswers] = useState<Record<number, string>>({})
   const [backupChallenge, setBackupChallenge] = useState<{ challengeId: string; indexes: number[] } | null>(null)
   const [backupStep, setBackupStep] = useState<BackupFlowStep>('idle')
+  const [backupSession, setBackupSession] = useState<number | null>(null)
+  const [creationId, setCreationId] = useState<string | null>(null)
   const [backupPending, setBackupPending] = useState(false)
-  const [accountCandidates, setAccountCandidates] = useState<WalletAccountCandidate[]>([])
-  const [selectedAccount, setSelectedAccount] = useState<WalletAccountCandidate | null>(null)
-  const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false)
-  const [manualRecovery, setManualRecovery] = useState(false)
+  const [recoveryView, setRecoveryView] = useState<'closed' | 'forgot' | 'recover'>('closed')
   const mnemonicTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingBackupPasswordRef = useRef<string | undefined>(undefined)
-  const { selectedNft, openNft, closeNft } = useWalletNftDetail(`${address}:${sessionRevision}`)
-  const {
-    view,
-    selectedTransaction,
-    showOverview,
-    showSend,
-    showSwap,
-    showSwapSettings,
-    toggleReceive,
-    showTransaction,
-  } = useWalletContentView(transactions, isCreated && !isLocked && !needsPasswordSetup && backupVerified)
   useEffect(() => {
     if (newMnemonic) {
       mnemonicTimerRef.current = setTimeout(() => {
@@ -143,6 +114,7 @@ export function WalletPage() {
         setNewMnemonic(null)
         setMnemonicRevealed(false)
         setBackupStep('idle')
+        setCreationId(null)
         pendingBackupPasswordRef.current = undefined
         setSecurityError('Recovery phrase display expired. Restart backup verification.')
       }, 5 * 60_000)
@@ -170,121 +142,113 @@ export function WalletPage() {
       setBackupChallenge(null)
       setBackupAnswers({})
       setBackupStep('idle')
+      setCreationId(null)
       setSecurityError('Verification expired. Restart backup verification.')
     }, 5 * 60_000)
     return () => clearTimeout(timer)
   }, [backupStep])
-  const parseWords = (text: string): string[] =>
-    text
-      .trim()
-      .split(/[\s,]+/)
-      .filter((w) => w.length > 0)
-  const handleRecoveryImport = useCallback(async () => {
-    const parsed = parseWords(recoveryInput)
-    if (parsed.length !== 24) {
-      setRecoveryError(t('import.error'))
-      return
+  useEffect(() => {
+    if (!creationId) return
+    return () => {
+      void walletClient.cancelCreation(creationId).catch(() => undefined)
     }
-    setRecoveryError(null)
-    try {
-      if (accountCandidates.length === 0) {
-        setAccountCandidates(await discoverAccounts(parsed))
-        return
+  }, [creationId])
+
+  const openBackupPhrase = useCallback(
+    (password: string | undefined, words: string[], expectedSession: number, draftId?: string) => {
+      const state = useWalletStore.getState()
+      if ((!draftId && state.isLocked) || state.sessionRevision !== expectedSession) {
+        words.fill('')
+        if (draftId) void walletClient.cancelCreation(draftId).catch(() => undefined)
+        throw new Error(t('accounts.changed'))
       }
-      if (!selectedAccount) {
-        setRecoveryError('Select the wallet account you want to import.')
-        return
-      }
-      if (walletPassword.length < 10 || walletPassword !== walletPasswordConfirm) {
-        setRecoveryError('Choose and confirm an app password of at least 10 characters.')
-        return
-      }
-      await importWallet(parsed, walletPassword, selectedAccount.version)
-      setManualRecovery(false)
-      setRecoveryInput('')
+      pendingBackupPasswordRef.current = password
+      setBackupSession(expectedSession)
+      setCreationId(draftId ?? null)
+      setNewMnemonic(words)
+      setBackupStep('phrase')
+      setBackupChallenge(null)
+      setBackupAnswers({})
+      setMnemonicRevealed(false)
+      setSecurityError(null)
       setWalletPassword('')
       setWalletPasswordConfirm('')
-    } catch (err) {
-      const message = errorMessage(err)
-      setRecoveryError(message)
-    }
-  }, [
-    recoveryInput,
-    importWallet,
-    discoverAccounts,
-    t,
-    accountCandidates.length,
-    selectedAccount,
-    walletPassword,
-    walletPasswordConfirm,
-  ])
+    },
+    [t]
+  )
   useEffect(() => {
-    init()
-    loadHistory()
-  }, [init, loadHistory])
-  const [assetRefresh, setAssetRefresh] = useState(0)
-  const handleRefresh = () => {
-    setAssetRefresh((value) => value + 1)
-    refreshBalance()
-    loadHistory()
-  }
-  const openBackupPhrase = useCallback((password: string | undefined, words: string[]) => {
-    pendingBackupPasswordRef.current = password
-    setNewMnemonic(words)
-    setBackupStep('phrase')
+    const timer = setTimeout(() => {
+      const backup = takeCreatedWalletBackup()
+      if (backup) openBackupPhrase(backup.password, backup.mnemonic, backup.sessionRevision, backup.creationId)
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [openBackupPhrase])
+  const resetBackup = useCallback(() => {
+    pendingBackupPasswordRef.current = undefined
+    setNewMnemonic(null)
+    setMnemonicRevealed(false)
     setBackupChallenge(null)
     setBackupAnswers({})
-    setMnemonicRevealed(false)
-    setSecurityError(null)
-    setWalletPassword('')
-    setWalletPasswordConfirm('')
+    setBackupStep('idle')
+    setBackupSession(null)
+    setCreationId(null)
   }, [])
+  useEffect(() => {
+    if (backupSession === null || (backupSession === sessionRevision && (!isLocked || creationId))) return
+    resetBackup()
+  }, [backupSession, creationId, isLocked, resetBackup, sessionRevision])
   const handleCreate = useCallback(async () => {
     if (walletPassword.length < 10 || walletPassword !== walletPasswordConfirm) {
-      setSecurityError('Choose and confirm a wallet password of at least 10 characters.')
+      setSecurityError(t('accounts.newPasswordRequired'))
       return
     }
     const password = walletPassword
     setSecurityError(null)
     try {
-      const words = await create({ password })
-      if (words) openBackupPhrase(password, words)
+      const backup = await create({ password })
+      openBackupPhrase(password, backup.mnemonic, backup.sessionRevision, backup.creationId)
     } catch (err) {
       setSecurityError(errorMessage(err))
     }
-  }, [create, openBackupPhrase, walletPassword, walletPasswordConfirm])
+  }, [create, openBackupPhrase, t, walletPassword, walletPasswordConfirm])
+  const finishUnlock = useCallback(
+    async (password: string) => {
+      const { backupVerified, sessionRevision } = useWalletStore.getState()
+      if (!backupVerified) {
+        openBackupPhrase(password, await exportMnemonic(password), sessionRevision)
+      } else {
+        setWalletPassword('')
+        setWalletPasswordConfirm('')
+      }
+    },
+    [exportMnemonic, openBackupPhrase]
+  )
+
   const handleUnlock = useCallback(async () => {
     setSecurityError(null)
     const password = walletPassword
     try {
-      await unlock(password)
-      if (!useWalletStore.getState().backupVerified) {
-        openBackupPhrase(password, await exportMnemonic(password))
-      } else {
-        setWalletPassword('')
-      }
+      if (accounts.needsPreviousPassword && previousPassword) await unlock(password, previousPassword)
+      else await unlock(password)
+      setPreviousPassword('')
+      await finishUnlock(password)
     } catch (err) {
       setSecurityError(errorMessage(err))
     }
-  }, [exportMnemonic, openBackupPhrase, unlock, walletPassword])
+  }, [accounts.needsPreviousPassword, finishUnlock, previousPassword, unlock, walletPassword])
   const handlePasswordSetup = useCallback(async () => {
     if (walletPassword.length < 10 || walletPassword !== walletPasswordConfirm) {
-      setSecurityError('Choose and confirm a wallet password of at least 10 characters.')
+      setSecurityError(t('accounts.newPasswordRequired'))
       return
     }
     const password = walletPassword
     try {
       await setupPassword(password)
-      if (!useWalletStore.getState().backupVerified) {
-        openBackupPhrase(password, await exportMnemonic(password))
-      } else {
-        setWalletPassword('')
-        setWalletPasswordConfirm('')
-      }
+      await finishUnlock(password)
     } catch (err) {
       setSecurityError(errorMessage(err))
     }
-  }, [exportMnemonic, openBackupPhrase, setupPassword, walletPassword, walletPasswordConfirm])
+  }, [finishUnlock, setupPassword, t, walletPassword, walletPasswordConfirm])
   const handleCopyMnemonic = useCallback(() => {
     if (!newMnemonic) return
     void copySensitiveText(newMnemonic.join(' '))
@@ -297,7 +261,9 @@ export function WalletPage() {
     setBackupPending(true)
     setSecurityError(null)
     try {
-      setBackupChallenge(await createBackupChallenge(password))
+      setBackupChallenge(
+        await (creationId ? createBackupChallenge(password, creationId) : createBackupChallenge(password))
+      )
       setBackupAnswers({})
       setMnemonicRevealed(false)
       setBackupStep('challenge')
@@ -306,7 +272,7 @@ export function WalletPage() {
     } finally {
       setBackupPending(false)
     }
-  }, [createBackupChallenge, newMnemonic])
+  }, [createBackupChallenge, creationId, newMnemonic])
 
   const handleVerifyBackup = useCallback(async () => {
     const password = pendingBackupPasswordRef.current
@@ -314,35 +280,27 @@ export function WalletPage() {
     setBackupPending(true)
     setSecurityError(null)
     try {
-      await markBackupVerified(
-        backupChallenge.challengeId,
-        password,
-        backupChallenge.indexes.map((index) => backupAnswers[index] ?? '')
-      )
-      setBackupAnswers({})
-      setBackupChallenge(null)
-      setBackupStep('idle')
-      setNewMnemonic(null)
-      setMnemonicRevealed(false)
-      pendingBackupPasswordRef.current = undefined
+      const answers = backupChallenge.indexes.map((index) => backupAnswers[index] ?? '')
+      if (creationId) await markBackupVerified(backupChallenge.challengeId, password, answers, creationId)
+      else await markBackupVerified(backupChallenge.challengeId, password, answers)
+      resetBackup()
     } catch (err) {
       setBackupAnswers({})
       setSecurityError(errorMessage(err))
       try {
-        setBackupChallenge(await createBackupChallenge(password))
+        setBackupChallenge(
+          await (creationId ? createBackupChallenge(password, creationId) : createBackupChallenge(password))
+        )
       } catch {
-        setBackupChallenge(null)
-        setBackupStep('idle')
-        setNewMnemonic(null)
-        pendingBackupPasswordRef.current = undefined
+        resetBackup()
         setSecurityError('Verification expired. Restart backup verification.')
       }
     } finally {
       setBackupPending(false)
     }
-  }, [backupAnswers, backupChallenge, createBackupChallenge, markBackupVerified])
+  }, [backupAnswers, backupChallenge, createBackupChallenge, creationId, markBackupVerified, resetBackup])
 
-  if (isLoading && !isCreated) {
+  if (isLoading && !isCreated && !decryptFailed && recoveryView !== 'recover') {
     return (
       <div
         className="flex items-center justify-center h-full bg-background-secondary"
@@ -357,44 +315,38 @@ export function WalletPage() {
     return <WalletSystemStorageGate onDismiss={() => void navigateActiveTab('ton://start')} />
   }
 
-  if (forgotPasswordOpen) {
+  if (recoveryView === 'forgot') {
     return (
       <WalletForgotPasswordScreen
-        onRecover={() => setManualRecovery(true)}
-        onForget={forgetWallet}
-        onBack={() => setForgotPasswordOpen(false)}
+        onRecover={() => {
+          setWalletPassword('')
+          setRecoveryView('recover')
+        }}
+        onBack={() => setRecoveryView('closed')}
       />
     )
   }
 
-  if (decryptFailed || manualRecovery) {
+  if (decryptFailed || recoveryView === 'recover') {
     return (
       <WalletRecoveryScreen
-        recoveryInput={recoveryInput}
-        recoveryError={recoveryError}
+        walletId={accounts.activeId ?? undefined}
         isLoading={isLoading}
-        passwordRequired
-        password={walletPassword}
-        confirmation={walletPasswordConfirm}
-        candidates={accountCandidates}
-        selected={selectedAccount}
-        onRecoveryInput={(value) => {
-          setRecoveryInput(value)
-          setRecoveryError(null)
-          setAccountCandidates([])
-          setSelectedAccount(null)
+        resetSharedPassword={accounts.passwordShared}
+        discoverAccounts={discoverAccounts}
+        importWallet={importWallet}
+        onComplete={() => {
+          setRecoveryView('closed')
+          setWalletPassword('')
+          setWalletPasswordConfirm('')
         }}
-        onPassword={setWalletPassword}
-        onConfirmation={setWalletPasswordConfirm}
-        onSelect={setSelectedAccount}
-        onImport={handleRecoveryImport}
-        onBack={manualRecovery ? () => setManualRecovery(false) : undefined}
-        onRemoveFromDevice={() => setForgotPasswordOpen(true)}
+        onBack={recoveryView === 'recover' ? () => setRecoveryView('closed') : undefined}
       />
     )
   }
 
-  if (backupStep === 'phrase' && newMnemonic) {
+  const backupSessionCurrent = backupSession === sessionRevision && (!isLocked || Boolean(creationId))
+  if (backupSessionCurrent && backupStep === 'phrase' && newMnemonic) {
     return (
       <WalletBackupPhraseScreen
         words={newMnemonic}
@@ -405,11 +357,12 @@ export function WalletPage() {
         onReveal={() => setMnemonicRevealed((revealed) => !revealed)}
         onCopy={handleCopyMnemonic}
         onContinue={handleBeginBackupChallenge}
+        onCancel={creationId ? resetBackup : undefined}
       />
     )
   }
 
-  if (backupStep === 'challenge' && backupChallenge) {
+  if (backupSessionCurrent && backupStep === 'challenge' && backupChallenge) {
     return (
       <WalletBackupChallenge
         indexes={backupChallenge.indexes}
@@ -432,6 +385,7 @@ export function WalletPage() {
     return (
       <WalletSecurityScreen
         mode={needsPasswordSetup ? 'setup' : 'unlock'}
+        walletTitle={accounts.activeId && <WalletSelector interactive={false} />}
         password={walletPassword}
         confirmation={needsPasswordSetup ? walletPasswordConfirm : undefined}
         error={securityError}
@@ -441,7 +395,12 @@ export function WalletPage() {
         }}
         onConfirmationChange={needsPasswordSetup ? setWalletPasswordConfirm : undefined}
         onSubmit={needsPasswordSetup ? handlePasswordSetup : handleUnlock}
-        onForgotPassword={!needsPasswordSetup ? () => setForgotPasswordOpen(true) : undefined}
+        previousPassword={
+          !needsPasswordSetup && accounts.needsPreviousPassword
+            ? { value: previousPassword, onChange: setPreviousPassword }
+            : undefined
+        }
+        onForgotPassword={!needsPasswordSetup ? () => setRecoveryView('forgot') : undefined}
       />
     )
   }
@@ -453,11 +412,19 @@ export function WalletPage() {
         password={walletPassword}
         error={securityError}
         showPassword={passwordProtected}
-        onPasswordChange={setWalletPassword}
+        onPasswordChange={(value) => {
+          setWalletPassword(value)
+          setSecurityError(null)
+        }}
         onSubmit={async () => {
           const password = passwordProtected ? walletPassword : undefined
+          if (passwordProtected && walletPassword.length < 10) {
+            setSecurityError(t('accounts.currentPassword'))
+            return
+          }
+          const expectedSession = useWalletStore.getState().sessionRevision
           try {
-            openBackupPhrase(password, await exportMnemonic(password))
+            openBackupPhrase(password, await exportMnemonic(password), expectedSession)
           } catch (err) {
             setSecurityError(errorMessage(err))
           }
@@ -467,18 +434,11 @@ export function WalletPage() {
   }
 
   if (view.kind === 'send' || view.kind === 'swap' || (view.kind === 'transaction' && selectedTransaction)) {
-    const swapSettingsOpen = view.kind === 'swap' && Boolean(view.settingsOpen)
     return (
       <div className="h-full bg-background-secondary overflow-auto" style={{ fontFamily: 'Inter, sans-serif' }}>
         <div className="p-5 max-w-md mx-auto">
           <div className="mb-4 flex items-center justify-between">
-            <Button
-              type="button"
-              variant="glass"
-              size="sm"
-              className="gap-1.5"
-              onClick={swapSettingsOpen ? () => showSwapSettings(false) : showOverview}
-            >
+            <Button type="button" variant="glass" size="sm" className="gap-1.5" onClick={content.goBack}>
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               {t('send.back')}
             </Button>
@@ -489,14 +449,14 @@ export function WalletPage() {
           {view.kind === 'send' && <SendForm onSend={send} isSending={isSending} error={error} balance={balance} />}
           {view.kind === 'swap' && (
             <SwapForm
-              key={`${address}:${sessionRevision}`}
+              key={scope}
               balance={balance}
               settingsOpen={swapSettingsOpen}
               onCloseSettings={() => showSwapSettings(false)}
             />
           )}
           {view.kind === 'transaction' && selectedTransaction && (
-            <TransactionDetailView transaction={selectedTransaction} selfAddress={address} onBack={showOverview} />
+            <TransactionDetailView transaction={selectedTransaction} selfAddress={address} onBack={content.goBack} />
           )}
         </div>
       </div>
@@ -513,16 +473,18 @@ export function WalletPage() {
         <div className={cn('mx-auto max-w-4xl px-5 pb-5', isCreated ? 'pt-3' : 'pt-5')}>
           {/* Header */}
           <div className={cn('flex items-center justify-center gap-2', isCreated ? 'mb-3' : 'mb-5')}>
-            <AppIcon name="wallet" className="h-5 w-5 text-icon" />
-            <h1 className="text-xl font-semibold text-heading">{t('page.title')}</h1>
+            <AppIcon name="wallet" className="h-5 w-5 shrink-0 text-icon" />
+            <h1 className="min-w-0 text-xl font-semibold text-heading">
+              <WalletSelector />
+            </h1>
             {isCreated && (
-              <div className="ml-1 flex items-center gap-1">
+              <div className="ml-1 flex shrink-0 items-center gap-1">
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon"
                   className="h-6 w-6"
-                  onClick={handleRefresh}
+                  onClick={content.refresh}
                   title={t('page.refresh')}
                   aria-label={t('page.refresh')}
                 >
@@ -535,8 +497,8 @@ export function WalletPage() {
                     size="icon"
                     className="h-6 w-6"
                     onClick={() => void lock()}
-                    title="Lock wallet"
-                    aria-label="Lock wallet"
+                    title={t('page.lock', { defaultValue: 'Lock wallet' })}
+                    aria-label={t('page.lock', { defaultValue: 'Lock wallet' })}
                   >
                     <SecureLockIcon className="h-3.5 w-3.5" />
                   </Button>
@@ -590,24 +552,10 @@ export function WalletPage() {
                 </div>
               )}
 
-              <AccountPanel
-                balance={balance}
-                address={address}
-                receiving={view.kind === 'receive'}
-                onSend={showSend}
-                onSwap={showSwap}
-                onReceive={toggleReceive}
-                t={t}
-              />
+              <WalletBalancePanel {...content.balancePanel} />
 
               <WalletReserveKeys key={address} passwordProtected={passwordProtected} transactions={transactions} />
-              <WalletOverviewTabs
-                key={`${address}:${sessionRevision}`}
-                transactions={transactions}
-                onSelect={showTransaction}
-                onSelectNft={openNft}
-                assetRefresh={assetRefresh}
-              />
+              <WalletOverviewTabs {...content.overviewTabs} key={scope} />
             </div>
           )}
         </div>
@@ -618,65 +566,3 @@ export function WalletPage() {
 }
 
 export default memo(WalletPage)
-
-// ── Account panel ────────────────────────────────────────────────────────────
-
-interface AccountPanelProps {
-  balance: string
-  address: string
-  receiving: boolean
-  onSend: () => void
-  onSwap: () => void
-  onReceive: () => void
-  t: ReturnType<typeof useTranslation>['t']
-}
-
-function AccountPanel({ balance, address, receiving, onSend, onSwap, onReceive, t }: AccountPanelProps) {
-  const actionClassName = 'w-auto min-w-20 gap-1 rounded-xl px-3 py-2'
-  const receiveAction = useRef<HTMLButtonElement>(null)
-
-  return (
-    <div className="mb-2 space-y-3">
-      <WalletReceiveTransition
-        address={address}
-        receiving={receiving}
-        card={
-          <BalanceCard
-            amount={formatTonAmount(balance)}
-            address={address}
-            copyLabel={t('receive.copyAria')}
-            copiedLabel={t('receive.copied')}
-            receiveLabel={t('tabs.receive')}
-            onReceive={() => {
-              receiveAction.current?.focus({ preventScroll: true })
-              onReceive()
-            }}
-          />
-        }
-      />
-
-      <div className="mx-auto grid w-fit grid-cols-3 gap-2">
-        <ActionTile
-          className={actionClassName}
-          icon={<ArrowUp className="size-5" strokeWidth={2.5} />}
-          label={t('tabs.send')}
-          onClick={onSend}
-        />
-        <ActionTile
-          ref={receiveAction}
-          className={actionClassName}
-          icon={<ArrowDown className="size-5" strokeWidth={2.5} />}
-          label={t('tabs.receive')}
-          aria-expanded={receiving}
-          onClick={onReceive}
-        />
-        <ActionTile
-          className={actionClassName}
-          icon={<SwapIcon className="size-5" />}
-          label={t('tabs.swap')}
-          onClick={onSwap}
-        />
-      </div>
-    </div>
-  )
-}

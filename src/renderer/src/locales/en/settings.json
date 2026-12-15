@@ -651,6 +651,10 @@
     "removeSitePolicy": "Remove policy for {{domain}}"
   },
   "errors": {
+    "invalidIndexerEndpoint": "Enter a valid indexer URL. Use HTTPS for remote servers.",
+    "invalidBridgeConfig": "Check your Bridge settings before saving.",
+    "bridgeSaveFailed": "The Bridge configuration could not be saved. Other settings may already have been applied. Retry or discard the pending changes.",
+    "saveFailed": "Could not save settings. Check your changes and try again.",
     "historyModeChangeFailed": "Failed to change history mode: {{error}}",
     "historyModeChangeError": "Error changing history mode: {{error}}"
   },

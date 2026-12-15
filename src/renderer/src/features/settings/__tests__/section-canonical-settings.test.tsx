@@ -59,6 +59,9 @@ describe('settings search', () => {
 
 const mocks = vi.hoisted(() => ({
   settingsListeners: new Set<(event: SettingsChangedEvent) => void>(),
+  setSettings: vi.fn(),
+  applySettings: vi.fn(),
+  resetSettings: vi.fn(),
   getWalletSettings: vi.fn(),
   updateWalletSettings: vi.fn(),
   getBridgeConfig: vi.fn(),
@@ -73,12 +76,19 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/features/settings/client', () => ({
   settingsClient: {
     isAvailable: () => true,
+    set: mocks.setSettings,
+    apply: mocks.applySettings,
+    reset: mocks.resetSettings,
+    diagnostics: { get: async () => ({ enabled: false, until: null }) },
     onChanged: vi.fn((listener: (event: SettingsChangedEvent) => void) => {
       mocks.settingsListeners.add(listener)
       return () => mocks.settingsListeners.delete(listener)
     }),
   },
 }))
+
+vi.mock('@/features/browser/navigation', () => ({ browserNavigation: { navigateActiveTab: vi.fn() } }))
+vi.mock('@/features/bookmarks/public', () => ({ useBookmarksCount: () => 0 }))
 
 vi.mock('@/features/wallet/client', () => ({
   walletClient: {
@@ -227,6 +237,227 @@ describe('canonical settings sections', () => {
     vi.unstubAllGlobals()
   })
 
+  async function mountSettings(section: 'wallet' | 'bridge') {
+    const { act } = await import('react')
+    const { usePreferencesStore } = await import('../preferences-store')
+    const { useUIStore } = await import('../ui-store')
+    const { SettingsPage } = await import('../components/SettingsPage')
+    const initial = AppSettingsSchema.parse({})
+    mocks.getWalletSettings.mockResolvedValue(initial.wallet)
+    mocks.getBridgeSettings.mockResolvedValue(initial.bridge)
+    mocks.getBridgeConfig.mockResolvedValue(bridgeConfig)
+    mocks.applySettings.mockImplementation(async (patch) => {
+      const settings = AppSettingsSchema.parse(patch)
+      for (const [category, values] of Object.entries(patch)) {
+        for (const listener of mocks.settingsListeners) listener({ category, values: values as object, settings })
+      }
+      return settings
+    })
+    mocks.resetSettings.mockImplementation(async () => {
+      for (const listener of mocks.settingsListeners) listener({ reset: true, settings: initial })
+      return { success: true, settings: initial }
+    })
+    usePreferencesStore.setState({ isLoaded: true })
+    useUIStore.getState().setSettingsActiveSection(section)
+    const container = await renderSection(SettingsPage, {})
+    const click = (label: string) => act(async () => option(container, label).click())
+    const toggle = (label: string) =>
+      container.querySelector<HTMLButtonElement>(`[role="switch"][aria-label="${label}"]`)
+    return { container, click, toggle, act }
+  }
+
+  it.each(['saveChanges', 'discard'])('can %s for Wallet and Bridge from Network', async (action) => {
+    const { container, click, toggle, act } = await mountSettings('wallet')
+    const indexer = 'wallet.indexerEnabled'
+    const jetton = 'bridge.namespaces.labels.jetton'
+
+    await act(async () => toggle(indexer)!.click())
+    await click('sections.bridge')
+    expect(toggle(indexer)).toBeNull()
+    await act(async () => toggle(jetton)!.click())
+    await click('bridge.policyDeny')
+    await click('sections.wallet')
+    expect(toggle(indexer)?.getAttribute('aria-checked')).toBe('true')
+    expect(toggle(jetton)).toBeNull()
+    await click('sections.bridge')
+    expect(toggle(jetton)?.getAttribute('aria-checked')).toBe('true')
+    await click('sections.network')
+    expect(container.textContent).toContain('actions.unsavedChanges')
+    expect(mocks.updateWalletSettings).not.toHaveBeenCalled()
+    expect(mocks.setBridgeConfig).not.toHaveBeenCalled()
+    await act(async () => toggle('network.autoConnectLabel')!.click())
+    await click(`actions.${action}`)
+    expect(container.textContent).not.toContain('actions.unsavedChanges')
+
+    if (action === 'saveChanges') {
+      expect(mocks.applySettings).toHaveBeenCalledExactlyOnceWith({
+        network: { autoConnect: true },
+        wallet: expect.objectContaining({ indexerEnabled: true }),
+        bridge: { defaultPolicy: 'deny' },
+      })
+      expect(mocks.updateWalletSettings).not.toHaveBeenCalled()
+      expect(mocks.updateBridgeSettings).not.toHaveBeenCalled()
+      expect(mocks.setBridgeConfig).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ namespaces: expect.objectContaining({ jetton: { enabled: true } }) })
+      )
+      await click('sections.bridge')
+      expect(container.textContent).toContain('bridge.restartRequired')
+    } else {
+      expect(mocks.applySettings).not.toHaveBeenCalled()
+      expect(mocks.updateWalletSettings).not.toHaveBeenCalled()
+      expect(mocks.setBridgeConfig).not.toHaveBeenCalled()
+      expect(toggle('network.autoConnectLabel')?.getAttribute('aria-checked')).toBe('false')
+      await click('sections.wallet')
+      expect(toggle(indexer)?.getAttribute('aria-checked')).toBe('false')
+      await click('sections.bridge')
+      expect(toggle(jetton)?.getAttribute('aria-checked')).toBe('false')
+    }
+  })
+
+  it('keeps newer Wallet and Bridge edits when the first save completes', async () => {
+    const { container, click, toggle, act } = await mountSettings('wallet')
+    const pending = deferred<void>()
+    const apply = mocks.applySettings.getMockImplementation()!
+    mocks.applySettings.mockImplementationOnce(async (patch) => {
+      await pending.promise
+      return apply(patch)
+    })
+    const endpoint = () => container.querySelector<HTMLInputElement>('[aria-label="wallet.indexerEndpoint"]')!
+    const edit = (value: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(endpoint(), value)
+        endpoint().dispatchEvent(new Event('input', { bubbles: true }))
+      })
+    await act(async () => toggle('wallet.indexerEnabled')!.click())
+    await edit('https://first.example')
+    await click('sections.bridge')
+    await click('bridge.policyDeny')
+    await click('actions.saveChanges')
+    expect(mocks.applySettings).toHaveBeenCalledExactlyOnceWith({
+      wallet: expect.objectContaining({ indexerEndpoint: 'https://first.example' }),
+      bridge: { defaultPolicy: 'deny' },
+    })
+
+    await click('bridge.policyAsk')
+    await click('sections.wallet')
+    await edit('https://second.example')
+    await act(async () => pending.resolve())
+    expect(endpoint().value).toBe('https://second.example')
+    await click('sections.bridge')
+    expect(option(container, 'bridge.policyAsk').getAttribute('aria-checked')).toBe('true')
+    await click('actions.saveChanges')
+    expect(mocks.applySettings).toHaveBeenCalledTimes(2)
+    expect(mocks.applySettings).toHaveBeenLastCalledWith({
+      wallet: expect.objectContaining({ indexerEndpoint: 'https://second.example' }),
+      bridge: { defaultPolicy: 'ask' },
+    })
+    expect(container.textContent).not.toContain('actions.unsavedChanges')
+  })
+
+  it('drops unsaved Bridge configuration on Reset All before a later Network save', async () => {
+    const { container, click, toggle, act } = await mountSettings('bridge')
+    await act(async () => toggle('bridge.namespaces.labels.jetton')!.click())
+    await click('sections.advanced')
+    await click('advanced.resetAll')
+    await click('advanced.resetAllConfirm')
+    expect(mocks.resetSettings).toHaveBeenCalledOnce()
+    expect(container.textContent).not.toContain('actions.unsavedChanges')
+    await click('sections.network')
+    await act(async () => toggle('network.autoConnectLabel')!.click())
+    await click('actions.saveChanges')
+    expect(mocks.applySettings).toHaveBeenCalledExactlyOnceWith({ network: { autoConnect: true } })
+    expect(mocks.setBridgeConfig).not.toHaveBeenCalled()
+  })
+
+  it('reveals an invalid Wallet field before writing any changes and preserves drafts for retry', async () => {
+    const { container, click, toggle, act } = await mountSettings('wallet')
+    const endpoint = () => container.querySelector<HTMLInputElement>('[aria-label="wallet.indexerEndpoint"]')!
+    const edit = (value: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(endpoint(), value)
+        endpoint().dispatchEvent(new Event('input', { bubbles: true }))
+      })
+    await act(async () => toggle('wallet.indexerEnabled')!.click())
+    await edit('')
+    await click('sections.bridge')
+    await act(async () => toggle('bridge.namespaces.labels.jetton')!.click())
+    await click('sections.network')
+    await act(async () => toggle('network.autoConnectLabel')!.click())
+    await click('actions.saveChanges')
+    expect(mocks.applySettings).not.toHaveBeenCalled()
+    expect(mocks.setBridgeConfig).not.toHaveBeenCalled()
+    expect(endpoint().getAttribute('aria-invalid')).toBe('true')
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe('errors.invalidIndexerEndpoint')
+    await edit('https://indexer.example')
+    await click('actions.saveChanges')
+    expect(mocks.applySettings).toHaveBeenCalledExactlyOnceWith({
+      network: { autoConnect: true },
+      wallet: expect.objectContaining({ indexerEndpoint: 'https://indexer.example' }),
+    })
+    expect(mocks.setBridgeConfig).toHaveBeenCalledOnce()
+    expect(container.textContent).not.toContain('actions.unsavedChanges')
+  })
+
+  it('reports a failed Bridge config write and retries only the unsaved part', async () => {
+    const { container, click, toggle, act } = await mountSettings('bridge')
+    mocks.setBridgeConfig.mockRejectedValueOnce(new Error('unavailable'))
+    await act(async () => toggle('bridge.namespaces.labels.jetton')!.click())
+    await click('sections.network')
+    await act(async () => toggle('network.autoConnectLabel')!.click())
+    await click('actions.saveChanges')
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe('errors.bridgeSaveFailed')
+    expect(toggle('bridge.namespaces.labels.jetton')?.getAttribute('aria-checked')).toBe('true')
+    await click('actions.saveChanges')
+    expect(mocks.applySettings).toHaveBeenCalledOnce()
+    expect(mocks.setBridgeConfig).toHaveBeenCalledTimes(2)
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+    expect(container.textContent).not.toContain('actions.unsavedChanges')
+  })
+
+  it('saves only seeding from the Storage sidebar and leaves unrelated settings pending', async () => {
+    const { act } = await import('react')
+    const { usePreferencesStore } = await import('../preferences-store')
+    const { StorageSidebar } = await import('@/features/storage/components/storage/StorageSidebar')
+    const prefs = usePreferencesStore.getState()
+    prefs.setDraft('autoConnect', true)
+    prefs.setDraft('downloadSpeedLimit', 1024)
+    prefs.setDraft('seedingEnabled', true)
+    const container = await renderSection(StorageSidebar, {
+      filter: 'all',
+      counts: { all: 0, downloading: 0, complete: 0 },
+      onFilterChange: vi.fn(),
+      onAddBag: vi.fn(),
+      bag: null,
+      bagDetails: null,
+      loadingDetails: false,
+      detailTab: 'info',
+      onTabChange: vi.fn(),
+      onOpenFolder: vi.fn(),
+      onBrowseFiles: vi.fn(),
+      onShowFile: vi.fn(),
+      onCopyId: vi.fn(),
+      onRemove: vi.fn(),
+      onBack: vi.fn(),
+    })
+    const toggle = container.querySelector<HTMLButtonElement>('[aria-label="storage.actions.seeding"]')!
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+
+    mocks.setSettings.mockResolvedValueOnce({ success: true })
+    await act(async () => toggle.click())
+    expect(mocks.setSettings).toHaveBeenCalledExactlyOnceWith('storage', { seedingEnabled: true })
+    await emitSettings({
+      category: 'storage',
+      values: { seedingEnabled: true },
+      settings: AppSettingsSchema.parse({ storage: { seedingEnabled: true } }),
+    })
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
+    expect(usePreferencesStore.getState()).toMatchObject({
+      saved: { autoConnect: false, downloadSpeedLimit: 0, seedingEnabled: true },
+      draft: { autoConnect: true, downloadSpeedLimit: 1024, seedingEnabled: true },
+      hasChanges: true,
+    })
+  })
+
   it('converges the wallet draft and UI on a canonical wallet update', async () => {
     const initial = AppSettingsSchema.parse({
       wallet: {
@@ -349,7 +580,11 @@ describe('canonical settings sections', () => {
     const React = await import('react')
     const sectionRef = React.createRef<BridgeSectionHandle | null>()
     const { BridgeSection } = await import('../components/sections/BridgeSection')
-    const container = await renderSection(BridgeSection as React.ComponentType<Record<string, unknown>>, { sectionRef })
+    const container = await renderSection(BridgeSection, {
+      sectionRef,
+      restartRequired: false,
+      onRestartRequiredChange: vi.fn(),
+    })
     const jetton = container.querySelector(
       '[role="switch"][aria-label="bridge.namespaces.labels.jetton"]'
     ) as HTMLButtonElement
@@ -388,7 +623,11 @@ describe('canonical settings sections', () => {
     const React = await import('react')
     const sectionRef = React.createRef<BridgeSectionHandle | null>()
     const { BridgeSection } = await import('../components/sections/BridgeSection')
-    const container = await renderSection(BridgeSection as React.ComponentType<Record<string, unknown>>, { sectionRef })
+    const container = await renderSection(BridgeSection, {
+      sectionRef,
+      restartRequired: false,
+      onRestartRequiredChange: vi.fn(),
+    })
     const reset = AppSettingsSchema.parse({})
 
     expect(container.textContent).toContain('persisted.example')
@@ -406,7 +645,11 @@ describe('canonical settings sections', () => {
     const React = await import('react')
     const sectionRef = React.createRef<BridgeSectionHandle | null>()
     const { BridgeSection } = await import('../components/sections/BridgeSection')
-    const container = await renderSection(BridgeSection as React.ComponentType<Record<string, unknown>>, { sectionRef })
+    const container = await renderSection(BridgeSection, {
+      sectionRef,
+      restartRequired: false,
+      onRestartRequiredChange: vi.fn(),
+    })
 
     await React.act(async () => option(container, 'bridge.policyDeny').click())
     const permission = {
@@ -432,7 +675,11 @@ describe('canonical settings sections', () => {
     const React = await import('react')
     const sectionRef = React.createRef<BridgeSectionHandle | null>()
     const { BridgeSection } = await import('../components/sections/BridgeSection')
-    const container = await renderSection(BridgeSection as React.ComponentType<Record<string, unknown>>, { sectionRef })
+    const container = await renderSection(BridgeSection, {
+      sectionRef,
+      restartRequired: false,
+      onRestartRequiredChange: vi.fn(),
+    })
     const canonical = AppSettingsSchema.parse({
       bridge: {
         defaultPolicy: 'deny',
@@ -480,7 +727,11 @@ describe('canonical settings sections', () => {
     const React = await import('react')
     const sectionRef = React.createRef<BridgeSectionHandle | null>()
     const { BridgeSection } = await import('../components/sections/BridgeSection')
-    const container = await renderSection(BridgeSection as React.ComponentType<Record<string, unknown>>, { sectionRef })
+    const container = await renderSection(BridgeSection, {
+      sectionRef,
+      restartRequired: false,
+      onRestartRequiredChange: vi.fn(),
+    })
     const reset = AppSettingsSchema.parse({})
 
     await emitSettings({ reset: true, settings: reset })

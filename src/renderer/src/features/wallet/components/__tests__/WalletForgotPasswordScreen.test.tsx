@@ -36,8 +36,9 @@ describe('WalletForgotPasswordScreen', () => {
 
   it('offers recovery with the existing 24 words', async () => {
     const onRecover = vi.fn()
+    const onBack = vi.fn()
     await act(async () => {
-      root.render(<WalletForgotPasswordScreen onRecover={onRecover} onForget={vi.fn()} onBack={vi.fn()} />)
+      root.render(<WalletForgotPasswordScreen onRecover={onRecover} onBack={onBack} />)
     })
 
     const recover = Array.from(container.querySelectorAll('button')).find((button) =>
@@ -46,36 +47,13 @@ describe('WalletForgotPasswordScreen', () => {
     expect(recover).toBeDefined()
     await act(async () => recover?.click())
     expect(onRecover).toHaveBeenCalledOnce()
+    expect(onBack).not.toHaveBeenCalled()
   })
 
-  it('requires REMOVE before forgetting the local wallet', async () => {
-    const onForget = vi.fn(() => Promise.resolve())
-    await act(async () => {
-      root.render(<WalletForgotPasswordScreen onRecover={vi.fn()} onForget={onForget} onBack={vi.fn()} />)
-    })
-
-    const startRemoval = Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent === 'Remove from this device'
-    )
-    await act(async () => startRemoval?.click())
-
-    const confirm = container.querySelector<HTMLInputElement>('#wallet-remove-confirmation')
-    const remove = Array.from(container.querySelectorAll('button')).find((button) =>
-      button.textContent?.includes('Remove wallet')
-    )
-    expect(confirm).not.toBeNull()
-    expect(remove?.disabled).toBe(true)
-
-    await act(async () => {
-      if (!confirm) throw new Error('Expected removal confirmation input')
-      const nativeSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
-      if (!nativeSetter) throw new Error('Missing native input value setter')
-      nativeSetter.call(confirm, 'REMOVE')
-      confirm.dispatchEvent(new Event('input', { bubbles: true }))
-    })
-    expect(remove?.disabled).toBe(false)
-
-    await act(async () => remove?.click())
-    expect(onForget).toHaveBeenCalledOnce()
+  it('offers seed recovery without creating a hidden local copy', async () => {
+    await act(async () => root.render(<WalletForgotPasswordScreen onRecover={vi.fn()} onBack={vi.fn()} />))
+    expect(container.textContent).toContain('Use your 24 recovery words to set a new Wallet password.')
+    expect(container.querySelectorAll('button')).toHaveLength(2)
+    expect(container.textContent).not.toContain('Remove from this device')
   })
 })

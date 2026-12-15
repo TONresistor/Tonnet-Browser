@@ -1,6 +1,6 @@
 import { errorMessage } from './errors'
 import type { VaultPersistence, SecureStorage } from './ports'
-import { keyPairFromSeed, mnemonicNew } from '@ton/crypto'
+import { keyPairFromSeed } from '@ton/crypto'
 import { AUTO_LOCK_DEFAULT_MS } from './constants'
 
 import { createLogger, type WalletLogger } from './logger'
@@ -8,7 +8,13 @@ const isEnoent = (error: unknown): boolean =>
   typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT'
 
 import { decryptWalletSecret, encryptWalletSecret, type PasswordEnvelope, type WalletSecret } from './password-vault'
-import { deriveWalletKeyPair, validateTonMnemonic, type MnemonicScheme, type WalletVersion } from './wallet-versions'
+import {
+  deriveWalletKeyPair,
+  generateWalletMnemonic,
+  validateTonMnemonic,
+  type MnemonicScheme,
+  type WalletVersion,
+} from './wallet-versions'
 import { createDeviceEnvelope, encodeStorageData, parseStorageData, type StorageData } from './wallet-storage-format'
 
 const ENCRYPTED_MARKER = Buffer.from('SENC')
@@ -87,7 +93,7 @@ export class WalletKeyStorage {
     if (this.isBasicTextBackend() && !password) {
       throw new Error('An application password is required because secure system storage is unavailable')
     }
-    const mnemonic = await mnemonicNew(24)
+    const mnemonic = await generateWalletMnemonic()
     const keypair = await deriveWalletKeyPair(mnemonic)
     const secret: WalletSecret = { type: 'mnemonic', mnemonic }
     const expectedPublicKey = Buffer.from(keypair.publicKey)
@@ -340,7 +346,7 @@ export class WalletKeyStorage {
   async changePassword(currentPassword: string, nextPassword: string): Promise<void> {
     const stored = await this.readData()
     if (!stored || stored.type !== 'password') throw new Error('Password-protected wallet required')
-    const secret = await decryptWalletSecret(stored, currentPassword)
+    const secret = await this.decryptEnvelope(stored, currentPassword)
     const envelope = await encryptWalletSecret(
       secret,
       nextPassword,
@@ -461,6 +467,7 @@ export class WalletKeyStorage {
     return this.cachedPublicKey
   }
   destroy(): void {
+    this.lockGeneration++
     if (this.openPageTimer) clearTimeout(this.openPageTimer)
     this.openPageTimer = null
     if (this.lockTimer) {
@@ -478,11 +485,11 @@ export class WalletKeyStorage {
   }
   async deleteFile(): Promise<void> {
     await this.persistence.delete([
-      this.filePath,
       this.bakPath,
       this.passwordBakPath,
       this.importBakPath,
       `${this.filePath}.tmp`,
+      this.filePath,
     ])
   }
   async getStorageFingerprint(): Promise<string | null> {

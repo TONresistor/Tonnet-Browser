@@ -11,7 +11,7 @@
 import https from 'node:https'
 import { app, shell } from 'electron'
 import { createLogger } from '../shared/logger'
-import { secureContractHandle } from './ipc/contract-handler'
+import { ipcFailure, secureContractHandle } from './ipc/contract-handler'
 import {
   updaterCheckContract,
   updaterOpenDownloadPageContract,
@@ -36,21 +36,34 @@ export function initUpdater(): void {
     if (!app.isPackaged) {
       return { updateAvailable: false, reason: 'dev-mode' }
     }
-    const manifest = await fetchManifest()
-    const isNewer = compareSemver(manifest.version, app.getVersion()) > 0
-    return {
-      updateAvailable: isNewer,
-      version: manifest.version,
-      releaseDate: manifest.releaseDate,
+    try {
+      const { version, releaseDate } = await fetchManifest()
+      return { updateAvailable: compareSemver(version, app.getVersion()) > 0, version, releaseDate }
+    } catch (error) {
+      ipcFailure('UPDATE_CHECK_FAILED', 'Unable to check for updates', false, error)
     }
   })
 
   secureContractHandle(updaterOpenDownloadPageContract, async () => {
-    await shell.openExternal(DOWNLOAD_PAGE_URL)
-    return { success: true as const }
+    try {
+      await shell.openExternal(DOWNLOAD_PAGE_URL)
+      return { success: true as const }
+    } catch (error) {
+      ipcFailure('OPEN_DOWNLOAD_PAGE_FAILED', 'Unable to open download page', false, error)
+    }
   })
 
   log.info('Update checker initialized')
+}
+
+function parseManifest(body: string): UpdateManifest {
+  const data: unknown = JSON.parse(body)
+  if (!data || typeof data !== 'object' || !('version' in data) || typeof data.version !== 'string') {
+    throw new Error('Update manifest missing version field')
+  }
+  const releaseDate = 'releaseDate' in data ? data.releaseDate : undefined
+  if (releaseDate !== undefined && typeof releaseDate !== 'string') throw new Error('Invalid update release date')
+  return { version: data.version, releaseDate }
 }
 
 function fetchManifest(): Promise<UpdateManifest> {
@@ -76,17 +89,7 @@ function fetchManifest(): Promise<UpdateManifest> {
       })
       res.on('end', () => {
         try {
-          const body = Buffer.concat(chunks).toString('utf8')
-          const parsed = JSON.parse(body) as unknown
-          if (
-            typeof parsed !== 'object' ||
-            parsed === null ||
-            typeof (parsed as { version?: unknown }).version !== 'string'
-          ) {
-            reject(new Error('Update manifest missing version field'))
-            return
-          }
-          resolve(parsed as UpdateManifest)
+          resolve(parseManifest(Buffer.concat(chunks).toString('utf8')))
         } catch (err) {
           reject(err instanceof Error ? err : new Error(String(err)))
         }

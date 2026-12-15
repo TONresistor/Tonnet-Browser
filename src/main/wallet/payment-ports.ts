@@ -8,6 +8,7 @@ import type {
 import type { WalletIdentitySnapshot } from './wallet-identity'
 
 export interface PaymentWalletPort {
+  getPaymentHistory?(): PaymentHistoryPort
   getOperation?(id: string): import('../../wallet-engine').WalletOperation | undefined
   getState(): WalletState
   getSessionRevision(): number

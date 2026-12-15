@@ -2,7 +2,13 @@ import { EventEmitter } from 'events'
 import { Address, type Cell } from '@ton/core'
 import { randomUUID } from 'node:crypto'
 import { sign } from '@ton/crypto'
-import type { TonConnectOutMessage, TonProofReplyPayload, SignDataPayloadInput, SignDataResult } from './signing-types'
+import type {
+  TonConnectAccount,
+  TonConnectOutMessage,
+  TonProofReplyPayload,
+  SignDataPayloadInput,
+  SignDataResult,
+} from './signing-types'
 import { WalletKeyStorage, WalletDecryptionError, WalletSystemStorageError } from './key-storage'
 import type { SecureStorage, VaultPersistence, JournalStore } from './ports'
 import { OperationJournal, intentFingerprint, type WalletOperation } from './journal'
@@ -72,6 +78,17 @@ export type WalletSnapshot = Readonly<
   }
 >
 
+function tonConnectIntent(messages: TonConnectOutMessage[], operationId: string, validUntil?: number): TransferIntent {
+  return {
+    operationId,
+    validUntil,
+    messages: messages.map((message) => ({
+      ...message,
+      bounce: Address.parseFriendly(message.address).isBounceable,
+    })),
+  }
+}
+
 function freezeSnapshot<T>(value: T): T {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
     for (const child of Object.values(value)) freezeSnapshot(child)
@@ -84,7 +101,10 @@ export class WalletEngine extends EventEmitter {
   private readonly log: WalletLogger
   private keyStorage: WalletKeyStorage
   private readonly disposeBridgeChanged: () => void
-  private readonly disposeHistoryChanged: () => void
+  private disposeHistoryChanged: () => void
+  private history: WalletHistoryManager
+  private autoLockMinutes: number
+  private pageOpen = false
   private publishedSnapshot!: WalletSnapshot
   private snapshotFingerprint = ''
   private readonly snapshotWaiters = new Set<{
@@ -99,7 +119,7 @@ export class WalletEngine extends EventEmitter {
   private walletVersion: WalletVersion = 'v5R1'
   private keypair: { publicKey: Buffer; secretKey: Buffer } | null = null
   private publicKey: Buffer | null = null
-  private initialized: boolean = false
+  protected initialized = false
   private initializationTask: Promise<void> | null = null
   private decryptFailed: boolean = false
   private systemStorageBlocked: boolean = false
@@ -127,7 +147,9 @@ export class WalletEngine extends EventEmitter {
     super()
     this.log = options.logger ?? createLogger('wallet')
     this.bridgeProvider = options.bridge
-    this.keyStorage = new WalletKeyStorage(options.secureStorage, options.vault, this.log)
+    this.autoLockMinutes = options.autoLockMinutes ?? 5
+    this.history = options.history
+    this.keyStorage = this.createKeyStorage(options.vault)
     this.journal = new OperationJournal(options.journal)
     this.transfers = new WalletTransfers(
       {
@@ -155,14 +177,6 @@ export class WalletEngine extends EventEmitter {
       },
       this.journal
     )
-    this.keyStorage.setOnLock(() => {
-      this.invalidateSession()
-      this.backupVerifier.clear()
-      this.journal.lock()
-      this.stopRecovery()
-      this.keypair = null
-      this.publishState()
-    })
     this.queryService = new WalletQueryService(() => this.getBridge(), this.log)
     this.signingService = new WalletSigningService({
       getAddress: () => this.walletContract?.address ?? null,
@@ -184,7 +198,7 @@ export class WalletEngine extends EventEmitter {
       operations: [],
       transactions: [],
     })
-    this.disposeHistoryChanged = options.history.onChanged(() => this.publishSnapshot())
+    this.disposeHistoryChanged = this.history.onChanged(() => this.publishSnapshot())
     this.disposeBridgeChanged = this.bridgeProvider.onBridgeChanged((bridge) => {
       this.queryService.clearRecipientCache()
       this.balanceGeneration++
@@ -193,6 +207,68 @@ export class WalletEngine extends EventEmitter {
       this.subscribeAccount()
       void this.refreshBridgeState()
     })
+  }
+  private createKeyStorage(vault: VaultPersistence): WalletKeyStorage {
+    const storage = new WalletKeyStorage(this.options.secureStorage, vault, this.log)
+    storage.setAutoLockMinutes(this.autoLockMinutes)
+    storage.setOnLock(() => {
+      if (this.keyStorage !== storage) return
+      this.onWalletLocked()
+      this.invalidateSession()
+      this.backupVerifier.clear()
+      this.journal.lock()
+      this.stopRecovery()
+      this.keypair = null
+      this.publishState()
+    })
+    return storage
+  }
+
+  protected switchAccountStorage(
+    vault: VaultPersistence,
+    history: WalletHistoryManager,
+    commit: () => Promise<void>,
+    getCredential?: () => string | undefined
+  ): Promise<void> {
+    return this.runExclusive(() =>
+      this.withAccountTransition(async () => {
+        await commit()
+        this.resetWalletAfterRemoval(false)
+        this.disposeHistoryChanged()
+        this.history = history
+        this.historyVisible = true
+        this.historyGeneration++
+        this.disposeHistoryChanged = history.onChanged(() => this.publishSnapshot())
+        this.keyStorage = this.createKeyStorage(vault)
+        this.keyStorage.setPageOpen(this.pageOpen)
+        this.initialized = false
+        await this.initializeStorage()
+        if (this.walletContract) {
+          const credential = getCredential?.()
+          if (credential) await this.unlockUnlocked(credential).catch(() => this.lock())
+          await history.getAll().catch(() => undefined)
+          this.subscribeAccount()
+          void this.getBalance().catch(() => undefined)
+        }
+      })
+    )
+  }
+
+  private async withAccountTransition<T>(transition: () => Promise<T>): Promise<T> {
+    this.replacingWallet = true
+    this.invalidateSession()
+    this.stopRecovery()
+    try {
+      await this.journal.flush().catch(() => undefined)
+      return await transition()
+    } catch (error) {
+      this.replacingWallet = false
+      if (!this.closed && this.keypair && this.journal.isOpen()) this.startRecovery(this.sessionRevision)
+      throw error
+    } finally {
+      this.replacingWallet = false
+      this.publishState()
+    }
   }
   init(): Promise<void> {
     if (this.closed) return Promise.reject(new WalletEngineError('SHUTDOWN', 'Wallet engine is shut down'))
@@ -228,10 +304,8 @@ export class WalletEngine extends EventEmitter {
       walletExists = await this.keyStorage.exists()
     } catch (error) {
       this.assertSessionRevision(session)
-      this.systemStorageBlocked = true
-      this.initialized = true
       this.log.error('Wallet storage is unavailable:', error)
-      this.publishState()
+      this.blockSystemStorage()
       return
     }
     this.assertSessionRevision(session)
@@ -255,7 +329,6 @@ export class WalletEngine extends EventEmitter {
           this.backupVerified = metadata?.backupVerified ?? false
         }
         this.identity.advance()
-        this.keyStorage.setAutoLockMinutes(this.options.autoLockMinutes ?? 5)
         this.weakEncryption = !this.passwordProtected && this.keyStorage.isBasicTextBackend()
         this.needsPasswordSetup = !this.passwordProtected
         if (this.needsPasswordSetup) {
@@ -280,6 +353,12 @@ export class WalletEngine extends EventEmitter {
       this.log.info('No wallet found, waiting for creation')
     }
     this.initialized = true
+  }
+
+  protected blockSystemStorage(): void {
+    this.systemStorageBlocked = true
+    this.initialized = true
+    this.publishState()
   }
   async create(options: { password?: string }): Promise<WalletState & { mnemonic: string[] }> {
     const { password } = options
@@ -326,7 +405,8 @@ export class WalletEngine extends EventEmitter {
   async importWallet(
     mnemonic: string[],
     password?: string,
-    walletVersion: WalletVersion = 'v5R1'
+    walletVersion: WalletVersion = 'v5R1',
+    preserveHistory = false
   ): Promise<WalletState> {
     try {
       if (!this.initialized) {
@@ -380,7 +460,7 @@ export class WalletEngine extends EventEmitter {
           this.journal = candidate
           this.transfers.setJournal(candidate)
           const session = this.sessionRevision
-          await this.resetVisibleHistory()
+          if (!preserveHistory) await this.resetVisibleHistory()
           this.replacingWallet = false
           this.startRecovery(session)
           this.subscribeAccount()
@@ -404,8 +484,14 @@ export class WalletEngine extends EventEmitter {
     }
   }
 
+  protected resolveVaultPassword(password?: string): Promise<string | undefined> {
+    return Promise.resolve(password)
+  }
+
   async authenticatePassword(password: string): Promise<void> {
-    return this.runExclusive(() => this.keyStorage.authenticatePassword(password))
+    return this.runExclusive(async () => {
+      await this.keyStorage.authenticatePassword((await this.resolveVaultPassword(password))!)
+    })
   }
 
   async getForgetSnapshot(): Promise<{ fingerprint: string } | null> {
@@ -414,43 +500,72 @@ export class WalletEngine extends EventEmitter {
   }
 
   async forgetWallet(expectedFingerprint: string): Promise<WalletState> {
-    return this.runExclusive(async () => {
-      const { recoveryId } = await this.keyStorage.quarantine(expectedFingerprint)
-      const state = this.resetWalletAfterRemoval()
-      await this.resetVisibleHistory()
-      this.log.info(`Wallet removed from this device; encrypted recovery preserved as ${recoveryId}`)
-      return state
-    })
+    return this.runExclusive(() =>
+      this.withAccountTransition(async () => {
+        const { recoveryId } = await this.keyStorage.quarantine(expectedFingerprint)
+        const state = this.resetWalletAfterRemoval()
+        await this.resetVisibleHistory()
+        this.log.info(`Wallet removed from this device; encrypted recovery preserved as ${recoveryId}`)
+        return state
+      })
+    )
   }
 
   async deleteWallet(password: string, expectedIdentity: WalletIdentitySnapshot): Promise<WalletState> {
+    return this.deleteWalletWithCredential(expectedIdentity, () => this.resolveVaultPassword(password))
+  }
+
+  protected deleteWalletWithCredential(
+    expectedIdentity: WalletIdentitySnapshot,
+    credential: () => Promise<string | undefined>
+  ): Promise<WalletState> {
     return this.runExclusive(async () => {
       this.assertWalletIdentity(expectedIdentity)
-      await this.keyStorage.authenticatePassword(password)
-      await this.keyStorage.deleteFile()
-      const state = this.resetWalletAfterRemoval()
-      await this.resetVisibleHistory()
-      this.log.info('Wallet deleted')
-      return state
+      await this.keyStorage.authenticatePassword((await credential())!)
+      return this.withAccountTransition(async () => {
+        await this.keyStorage.deleteFile()
+        const state = this.resetWalletAfterRemoval()
+        await this.resetVisibleHistory()
+        this.log.info('Wallet deleted')
+        return state
+      })
     })
   }
   async exportMnemonic(password?: string): Promise<{ mnemonic: string[] }> {
     if (this.closed) throw new Error('Wallet engine is shut down')
-    const result = await this.keyStorage.getMnemonic(password)
+    const session = this.sessionRevision
+    const vault = this.keyStorage
+    const result = await vault.getMnemonic(await this.resolveVaultPassword(password))
+    if (session !== this.sessionRevision || this.replacingWallet) {
+      result?.mnemonic.fill('')
+      throw new Error('Wallet session changed')
+    }
     if (!result) {
       throw new Error('This wallet was created with a raw seed and has no mnemonic phrase')
     }
     return result
   }
   async unlock(password: string, signal?: AbortSignal): Promise<WalletState> {
+    return this.unlockWithCredential(() => this.resolveVaultPassword(password), signal)
+  }
+
+  protected unlockWithCredential(
+    resolveCredential: () => Promise<string | undefined>,
+    signal?: AbortSignal
+  ): Promise<WalletState> {
     const session = this.sessionRevision
-    return this.runExclusive(() => {
+    return this.runExclusive(async () => {
+      const credential = await resolveCredential()
       signal?.throwIfAborted()
       if (session !== this.sessionRevision) throw new Error('Wallet session changed')
-      return this.unlockUnlocked(password, signal)
+      return this.unlockUnlocked(credential!, signal)
     })
   }
+
+  protected onWalletLocked(): void {}
+
   lock(): WalletState {
+    this.onWalletLocked()
     this.invalidateSession()
     this.journal.lock()
     this.backupVerifier.clear()
@@ -461,7 +576,9 @@ export class WalletEngine extends EventEmitter {
     return this.getState()
   }
   async setupPassword(password: string): Promise<WalletState> {
+    const identity = this.getIdentitySnapshot()
     return this.runExclusive(async () => {
+      if (identity) this.assertWalletIdentity(identity)
       await this.keyStorage.protectWithPassword(password)
       const metadata = await this.keyStorage.inspect()
       this.needsPasswordSetup = false
@@ -492,14 +609,17 @@ export class WalletEngine extends EventEmitter {
       !this.backupVerifier.verify(challengeId, JSON.stringify([identity, this.sessionRevision]), answers)
     )
       throw new Error('Recovery words do not match')
-    return this.markBackupVerified(password, identity.publicKey)
+    return this.markBackupVerified(password, identity, this.sessionRevision)
   }
-  private async markBackupVerified(password: string | undefined, expectedPublicKey: string): Promise<WalletState> {
+  private async markBackupVerified(
+    password: string | undefined,
+    identity: WalletIdentitySnapshot,
+    session: number
+  ): Promise<WalletState> {
     return this.runExclusive(async () => {
-      if (!this.publicKey || this.publicKey.toString('hex') !== expectedPublicKey) {
-        throw new Error('Wallet identity changed during backup verification')
-      }
-      await this.keyStorage.markBackupVerified(password)
+      this.assertWalletIdentity(identity)
+      this.assertSessionRevision(session)
+      await this.keyStorage.markBackupVerified(await this.resolveVaultPassword(password))
       this.backupVerified = true
       const state = this.getState()
       this.publishState()
@@ -507,7 +627,9 @@ export class WalletEngine extends EventEmitter {
     })
   }
   async changePassword(currentPassword: string, nextPassword: string): Promise<WalletState> {
+    const identity = this.getIdentitySnapshot()
     return this.runExclusive(async () => {
+      if (identity) this.assertWalletIdentity(identity)
       await this.keyStorage.changePassword(currentPassword, nextPassword)
       this.lock()
       return this.unlockUnlocked(nextPassword)
@@ -528,7 +650,7 @@ export class WalletEngine extends EventEmitter {
       walletVersion: this.walletVersion,
     })
   }
-  private resetWalletAfterRemoval(): WalletState {
+  private resetWalletAfterRemoval(publish = true): WalletState {
     this.invalidateSession()
     this.journal.lock()
     this.backupVerifier.clear()
@@ -548,7 +670,7 @@ export class WalletEngine extends EventEmitter {
     this.passwordProtected = false
     this.identity.advance()
     const state = this.getState()
-    this.publishState()
+    if (publish) this.publishState()
     return state
   }
   async getBalance(expectedIdentity?: WalletIdentitySnapshot): Promise<string> {
@@ -583,8 +705,28 @@ export class WalletEngine extends EventEmitter {
     return (await this.options.enrichHistory?.(address, history, includeUnmatched).catch(() => history)) ?? history
   }
 
-  getTonConnectAccount(): { addressRaw: string; publicKey: string; walletStateInit: string } | null {
+  getTonConnectAccount(): TonConnectAccount | null {
+    if (this.replacingWallet) return null
     return this.accountService.getTonConnectAccount()
+  }
+
+  private assertTonConnectSession(address: string | undefined, session: number | undefined): void {
+    if (session !== undefined && session !== this.sessionRevision) throw new Error('Wallet session changed')
+    this.accountService.assertTonConnectAccount(address)
+  }
+
+  private withTonConnectSession<T>(
+    address: string | undefined,
+    session: number = this.sessionRevision,
+    sign: () => Promise<T>,
+    signal?: AbortSignal
+  ): Promise<T> {
+    if (session !== this.sessionRevision) throw new Error('Wallet session changed')
+    return this.runExclusive(() => {
+      signal?.throwIfAborted()
+      this.assertTonConnectSession(address, session)
+      return sign()
+    })
   }
 
   async resolveTonConnectItems(
@@ -596,8 +738,7 @@ export class WalletEngine extends EventEmitter {
     const assertCurrent = () => {
       signal?.throwIfAborted()
       this.assertSigningReady()
-      if (expectedSession !== this.sessionRevision) throw new Error('Wallet session changed')
-      this.accountService.assertTonConnectAccount(expectedAddress)
+      this.assertTonConnectSession(expectedAddress, expectedSession)
     }
     assertCurrent()
     const bridge = this.getBridge()
@@ -614,18 +755,9 @@ export class WalletEngine extends EventEmitter {
     authorize: TransferAuthorization,
     signal?: AbortSignal
   ): Promise<string> {
-    if (expectedSession !== undefined && expectedSession !== this.sessionRevision)
-      throw new Error('Wallet session changed')
-    this.accountService.assertTonConnectAccount(expectedAddress)
+    this.assertTonConnectSession(expectedAddress, expectedSession)
     const operation = await this.transfers.signMessage(
-      {
-        operationId,
-        validUntil,
-        messages: messages.map((message) => ({
-          ...message,
-          bounce: Address.parseFriendly(message.address).isBounceable,
-        })),
-      },
+      tonConnectIntent(messages, operationId, validUntil),
       authorize,
       signal
     )
@@ -642,18 +774,9 @@ export class WalletEngine extends EventEmitter {
     authorize?: TransferAuthorization,
     signal?: AbortSignal
   ): Promise<string> {
-    if (expectedSession !== undefined && expectedSession !== this.sessionRevision)
-      throw new Error('Wallet session changed')
-    this.accountService.assertTonConnectAccount(expectedAddress)
+    this.assertTonConnectSession(expectedAddress, expectedSession)
     const op = await this.transfers.sendTransfer(
-      {
-        operationId,
-        validUntil,
-        messages: messages.map((message) => ({
-          ...message,
-          bounce: Address.parseFriendly(message.address).isBounceable,
-        })),
-      },
+      tonConnectIntent(messages, operationId, validUntil),
       authorize,
       true,
       signal
@@ -668,14 +791,9 @@ export class WalletEngine extends EventEmitter {
     expectedAddress?: string,
     expectedSession?: number
   ): Promise<TonProofReplyPayload> {
-    if (expectedSession !== undefined && expectedSession !== this.sessionRevision)
-      throw new Error('Wallet session changed')
-    const session = expectedSession ?? this.sessionRevision
-    return this.runExclusive(() => {
-      if (session !== this.sessionRevision) throw new Error('Wallet session changed')
-      this.accountService.assertTonConnectAccount(expectedAddress)
-      return this.signingService.signTonProof(domain, payload)
-    })
+    return this.withTonConnectSession(expectedAddress, expectedSession, () =>
+      this.signingService.signTonProof(domain, payload)
+    )
   }
 
   async signData(
@@ -685,15 +803,12 @@ export class WalletEngine extends EventEmitter {
     expectedSession?: number,
     signal?: AbortSignal
   ): Promise<SignDataResult> {
-    if (expectedSession !== undefined && expectedSession !== this.sessionRevision)
-      throw new Error('Wallet session changed')
-    const session = expectedSession ?? this.sessionRevision
-    return this.runExclusive(() => {
-      signal?.throwIfAborted()
-      if (session !== this.sessionRevision) throw new Error('Wallet session changed')
-      this.accountService.assertTonConnectAccount(expectedAddress)
-      return this.signingService.signData(domain, payload, signal)
-    })
+    return this.withTonConnectSession(
+      expectedAddress,
+      expectedSession,
+      () => this.signingService.signData(domain, payload, signal),
+      signal
+    )
   }
 
   private async signWithKeyUnlocked<T>(fn: (secretKey: Buffer) => T): Promise<T> {
@@ -786,14 +901,17 @@ export class WalletEngine extends EventEmitter {
   }
 
   setPageOpen(open: boolean): void {
+    this.pageOpen = open
     this.keyStorage.setPageOpen(open)
   }
 
   setAutoLockMinutes(minutes: number): void {
+    this.autoLockMinutes = minutes
     this.keyStorage.setAutoLockMinutes(minutes)
   }
 
   destroy(): void {
+    this.onWalletLocked()
     this.closed = true
     this.queryService.clearRecipientCache()
     this.rejectSnapshotWaiters()
@@ -819,6 +937,7 @@ export class WalletEngine extends EventEmitter {
     const bridge = this.getBridge()
     if (!bridge || !this.walletContract) return
     const address = this.walletContract.address.toString()
+    const accountHistory = this.history
     const identity = this.getIdentitySnapshot()
     const isCurrent = () => !this.closed && JSON.stringify(identity) === JSON.stringify(this.getIdentitySnapshot())
     this.runtime.startSubscription(bridge, address, {
@@ -834,7 +953,7 @@ export class WalletEngine extends EventEmitter {
       convertTransaction: (transaction) => this.queryService.convertRawTransaction(transaction, address),
       transactionReceived: (transaction) => {
         void this.enrichHistory(address, [transaction], false)
-          .then((history) => this.options.history.reconcile(history, isCurrent))
+          .then((history) => accountHistory.reconcile(history, isCurrent))
           .then((history) => {
             if (isCurrent())
               this.emit(
@@ -895,16 +1014,16 @@ export class WalletEngine extends EventEmitter {
     this.publishSnapshot()
     this.emit('state-changed', this.getState())
   }
-  private publishSnapshot(): void {
+  protected publishSnapshot(force = false): void {
     if (this.closed || !this.publishedSnapshot) return
     const value = {
       ...this.getState(),
       sessionRevision: this.sessionRevision,
       operations: this.journal.list(),
-      transactions: this.walletContract && this.historyVisible ? this.options.history.snapshot() : [],
+      transactions: this.walletContract && this.historyVisible ? this.history.snapshot() : [],
     }
     const fingerprint = JSON.stringify(value)
-    if (fingerprint === this.snapshotFingerprint) return
+    if (!force && fingerprint === this.snapshotFingerprint) return
     const revision = this.publishedSnapshot.revision + 1
     if (!Number.isSafeInteger(revision))
       throw new WalletEngineError('REVISION_EXHAUSTED', 'Wallet snapshot revision exhausted')
@@ -943,7 +1062,7 @@ export class WalletEngine extends EventEmitter {
       const identity = this.getIdentitySnapshot()
       const isCurrent = () => !this.closed && JSON.stringify(identity) === JSON.stringify(this.getIdentitySnapshot())
       const tx = this.operationTransaction(operation)
-      void this.options.history
+      void this.history
         .reconcile([tx], isCurrent)
         .then(
           (history) =>
@@ -1045,7 +1164,8 @@ export class WalletEngine extends EventEmitter {
       .map((operation) => this.operationTransaction(operation))
       .find((transaction) => transaction.status !== 'failed')
     if (existing) return existing
-    const mnemonic = await this.keyStorage.getMnemonic(password)
+    const vault = this.keyStorage
+    const mnemonic = await vault.getMnemonic(await this.resolveVaultPassword(password))
     if (!mnemonic) throw new WalletEngineError('MNEMONIC_UNAVAILABLE', 'This wallet has no TON recovery phrase')
     let derived: Awaited<ReturnType<typeof deriveReserveKeyBinding>>
     try {
@@ -1083,7 +1203,7 @@ export class WalletEngine extends EventEmitter {
   async retryOperation(id: string, authorize: TransferAuthorization): Promise<WalletTransaction> {
     const operation = await this.transfers.retryOperation(id, authorize)
     const transaction = this.operationTransaction(operation)
-    await this.options.history.reconcile([transaction])
+    await this.history.reconcile([transaction])
     return transaction
   }
   async sendJetton(
@@ -1327,34 +1447,39 @@ export class WalletEngine extends EventEmitter {
     }
   }
   async waitForOperation(id: string, timeoutMs = 120_000): Promise<WalletOperation | undefined> {
+    const identity = this.getIdentitySnapshot()
+    const journal = this.journal
+    const isCurrent = () => this.getIdentitySnapshot()?.revision === identity?.revision
     await this.resolvePending()
-    const current = this.journal.get(id)
+    if (!isCurrent()) return
+    const current = journal.get(id)
     if (!current || current.closed) return current
     return new Promise((resolve) => {
       const finish = () => {
         clearTimeout(timer)
         this.off('operation-changed', onChange)
         this.off('state-changed', onState)
-        resolve(this.journal.get(id))
+        resolve(isCurrent() ? journal.get(id) : undefined)
       }
       const onChange = (operation: WalletOperation) => {
         if (operation.id === id && operation.closed) finish()
       }
       const onState = () => {
-        if (!this.journal.isOpen() || this.closed) finish()
+        if (!isCurrent() || !journal.isOpen() || this.closed) finish()
       }
       const timer = setTimeout(finish, timeoutMs)
       timer.unref?.()
       this.on('operation-changed', onChange)
       this.on('state-changed', onState)
-      const latest = this.journal.get(id)
-      if (latest?.closed || !this.journal.isOpen()) finish()
+      const latest = journal.get(id)
+      if (!isCurrent() || latest?.closed || !journal.isOpen()) finish()
     })
   }
   getOperation(id: string) {
     return this.journal.get(id)
   }
   async getHistory(limit = WALLET_HISTORY_DEFAULT_LIMIT): Promise<WalletTransaction[]> {
+    const accountHistory = this.history
     const identity = this.getIdentitySnapshot()
     const generation = ++this.historyGeneration
     const isCurrent = () =>
@@ -1363,7 +1488,7 @@ export class WalletEngine extends EventEmitter {
       JSON.stringify(this.getIdentitySnapshot()) === JSON.stringify(identity)
     const reconcile = async (history: WalletTransaction[]) => {
       const settled = new Map(
-        this.options.history
+        accountHistory
           .snapshot()
           .filter((tx) => tx.type === 'send' && tx.jetton?.settlement)
           .map((tx) => [tx.hash, tx.jetton!.settlement!])
@@ -1379,11 +1504,11 @@ export class WalletEngine extends EventEmitter {
       const jettons = operations.filter((tx) => tx.jetton && tx.hash && !tx.jetton.settlement && tx.status !== 'failed')
       const indexed = await this.enrichHistory(identity?.addressRaw ?? '', jettons, false)
       const byId = new Map(indexed.map((tx) => [tx.id, tx]))
-      return this.options.history.reconcile([...history, ...operations.map((tx) => byId.get(tx.id) ?? tx)], isCurrent)
+      return accountHistory.reconcile([...history, ...operations.map((tx) => byId.get(tx.id) ?? tx)], isCurrent)
     }
     try {
       if (!this.historyVisible) {
-        await this.options.history.clear()
+        await accountHistory.clear()
         if (!isCurrent()) throw new WalletEngineError('SUPERSEDED', 'Wallet history request was superseded')
         this.historyVisible = true
       }
@@ -1404,7 +1529,7 @@ export class WalletEngine extends EventEmitter {
           /* preserve the validated local cache */
         }
       }
-      const cached = await this.options.history.getAll()
+      const cached = await accountHistory.getAll()
       if (!isCurrent()) throw new WalletEngineError('SUPERSEDED', 'Wallet history request was superseded')
       if (cached.length) return cached
       throw error
@@ -1412,13 +1537,13 @@ export class WalletEngine extends EventEmitter {
   }
   async clearHistory(): Promise<void> {
     this.historyGeneration++
-    await this.options.history.clear()
+    await this.history.clear()
   }
   private async resetVisibleHistory(): Promise<void> {
     this.historyVisible = false
     this.historyGeneration++
     try {
-      await this.options.history.clear()
+      await this.history.clear()
       this.historyVisible = true
     } catch {
       this.log.warn('Wallet history is unavailable for the current account')

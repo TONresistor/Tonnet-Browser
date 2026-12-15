@@ -29,7 +29,8 @@ export async function deleteWalletStorage(candidates: string[]): Promise<void> {
 export async function quarantineWalletStorage(
   filePath: string,
   candidates: string[],
-  expectedFingerprint: string
+  expectedFingerprint: string,
+  recoveryCopies: string[] = []
 ): Promise<{ recoveryId: string }> {
   const currentFingerprint = await getWalletStorageFingerprint(filePath)
   if (!currentFingerprint) throw new Error('No wallet data found')
@@ -42,6 +43,11 @@ export async function quarantineWalletStorage(
   if (process.platform !== 'win32') await fs.chmod(recoveryDir, 0o700)
 
   try {
+    for (const source of recoveryCopies) {
+      const destination = join(recoveryDir, basename(source))
+      await fs.copyFile(source, destination)
+      if (process.platform !== 'win32') await fs.chmod(destination, 0o600)
+    }
     for (const source of candidates) {
       try {
         await fs.access(source)

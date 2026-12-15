@@ -45,6 +45,7 @@ export interface BackoffPolicy {
 
 /** Owns one native child process and its deterministic teardown. */
 export class NativeProcessSupervisor {
+  private lifecycleTail: Promise<void> = Promise.resolve()
   private child: ChildProcess | null = null
   private stopFlight: Promise<void> | null = null
   private restartFlight: Promise<ChildProcess> | null = null
@@ -64,6 +65,16 @@ export class NativeProcessSupervisor {
 
   get state(): NativeProcessState {
     return this.lifecycleState
+  }
+
+  // Serialize manager operations while keeping cancellation available to the caller.
+  enqueueLifecycle<TResult>(operation: () => Promise<TResult>): Promise<TResult> {
+    const result = this.lifecycleTail.then(operation)
+    this.lifecycleTail = result.then(
+      () => undefined,
+      () => undefined
+    )
+    return result
   }
 
   start(spec: NativeProcessSpec): ChildProcess {

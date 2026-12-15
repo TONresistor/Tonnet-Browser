@@ -9,10 +9,9 @@ import { UI_COPY_FEEDBACK_MS } from '@shared/constants'
 import { Search, Trash2, Clock, ExternalLink, History, TriangleAlert, Copy, Check } from 'lucide-react'
 import { useConfirmAction } from '@/hooks/useConfirmAction'
 
-const log = createLogger('history')
 import { useTranslation } from 'react-i18next'
 import { useAddBrowserTab } from '@/features/browser/navigation'
-import { historyClient } from '@/features/history/client'
+import { historyClient } from '../client'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { cn } from '@/lib/utils'
 import { InsetGroup } from '@/components/ui/ios/InsetGroup'
@@ -20,6 +19,22 @@ import { Segmented } from '@/components/ui/ios/Segmented'
 import Lottie from 'lottie-react'
 import explorerAnimation from '@/assets/explorer.json'
 import type { HistoryEntry } from '@shared/types'
+
+const log = createLogger('history')
+
+function groupVisitsByLocalDay(entries: HistoryEntry[], language: string) {
+  const groups: Record<string, { label: string; entries: HistoryEntry[] }> = {}
+  for (const entry of entries) {
+    const date = new Date(entry.visitedAt)
+    const key = date.toDateString()
+    groups[key] ??= {
+      label: date.toLocaleDateString(language, { year: 'numeric', month: 'long', day: 'numeric' }),
+      entries: [],
+    }
+    groups[key].entries.push(entry)
+  }
+  return groups
+}
 
 type TimeFilter = 'today' | 'week' | 'month' | 'all'
 
@@ -37,7 +52,7 @@ export function HistoryPage() {
   const clearRangeConfirm = useConfirmAction()
   const addTab = useAddBrowserTab()
 
-  const loadSeq = useRef(0)
+  const activeLoad = useRef<symbol | null>(null)
   const setEntries = useCallback(
     (next: HistoryEntry[]) => {
       if (!query && timeFilter === 'all') entriesCache = next
@@ -46,7 +61,8 @@ export function HistoryPage() {
     [query, timeFilter]
   )
   const loadHistory = useCallback(async () => {
-    const seq = ++loadSeq.current
+    const request = Symbol()
+    activeLoad.current = request
     if (entriesCache.length === 0) setIsLoading(true)
     try {
       let results: HistoryEntry[] = []
@@ -70,12 +86,12 @@ export function HistoryPage() {
       }
 
       // Ignore a slow response that a newer load has already superseded.
-      if (seq === loadSeq.current) setEntries(results)
+      if (activeLoad.current === request) setEntries(results)
     } catch (error) {
       log.error('Failed to load history:', error)
-      if (seq === loadSeq.current) setEntries([])
+      if (activeLoad.current === request) setEntries([])
     }
-    if (seq === loadSeq.current) setIsLoading(false)
+    if (activeLoad.current === request) setIsLoading(false)
   }, [query, setEntries, timeFilter])
 
   useEffect(() => {
@@ -87,7 +103,10 @@ export function HistoryPage() {
       query ? 300 : 0
     ) // Only debounce for search, not for filter changes
 
-    return () => clearTimeout(timeoutId)
+    return () => {
+      clearTimeout(timeoutId)
+      activeLoad.current = null
+    }
   }, [query, timeFilter, loadHistory])
 
   const handleDelete = async (id: string) => {
@@ -156,20 +175,7 @@ export function HistoryPage() {
     return date.toLocaleDateString(i18n.language, { year: 'numeric', month: 'short', day: 'numeric' })
   }
 
-  // Group entries by date (memoized to avoid recalculation on every render)
-  const groupedEntries = useMemo(() => {
-    return entries.reduce(
-      (groups, entry) => {
-        const date = new Date(entry.visitedAt)
-        const dateKey = date.toISOString().slice(0, 10)
-        const displayLabel = date.toLocaleDateString(i18n.language, { year: 'numeric', month: 'long', day: 'numeric' })
-        if (!groups[dateKey]) groups[dateKey] = { label: displayLabel, entries: [] }
-        groups[dateKey].entries.push(entry)
-        return groups
-      },
-      {} as Record<string, { label: string; entries: HistoryEntry[] }>
-    )
-  }, [entries, i18n.language])
+  const groupedEntries = useMemo(() => groupVisitsByLocalDay(entries, i18n.language), [entries, i18n.language])
 
   const timeOptions: { value: TimeFilter; label: string }[] = [
     { value: 'all', label: t('history.filters.all') },

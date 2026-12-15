@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   unlock: vi.fn(),
   send: vi.fn(),
   getBalance: vi.fn(),
+  create: vi.fn(),
+  cancelCreation: vi.fn().mockResolvedValue(undefined),
 }))
 
 vi.mock('@/i18n', () => ({ default: { t: (key: string) => key } }))
@@ -26,7 +28,7 @@ vi.mock('../client', () => ({
   },
 }))
 
-import { useWalletStore } from '../store'
+import { discardCreatedWalletBackup, stageCreatedWalletBackup, takeCreatedWalletBackup, useWalletStore } from '../store'
 
 function snapshot(values: Partial<WalletSnapshot> = {}): WalletSnapshot {
   return {
@@ -63,9 +65,31 @@ beforeEach(() => {
   })
 })
 afterEach(() => {
+  discardCreatedWalletBackup()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   sessionStorage.clear()
+})
+
+it('hands the new wallet phrase to the backup screen once and clears it if the wallet locks first', async () => {
+  const addressRaw = 'original-wallet'
+  const creationId = 'pending-creation'
+  const mnemonic = Array.from({ length: 24 }, (_, index) => `fixture-word-${index}`)
+  const current = snapshot({ revision: 2, sessionRevision: 3, addressRaw, isCreated: true, backupVerified: true })
+  mocks.getSnapshot.mockResolvedValue(current)
+  mocks.create.mockResolvedValue({ creationId, sessionRevision: 3, mnemonic })
+
+  const created = await useWalletStore.getState().create({ password: 'fixture-password', additional: true })
+  expect(useWalletStore.getState().addressRaw).toBe(addressRaw)
+  stageCreatedWalletBackup(created, 'fixture-password')
+  expect(takeCreatedWalletBackup()).toMatchObject({ creationId, mnemonic, password: 'fixture-password' })
+  expect(takeCreatedWalletBackup()).toBeNull()
+
+  stageCreatedWalletBackup(created, 'fixture-password')
+  mocks.listener!(snapshot({ ...current, revision: 3, sessionRevision: 4, isLocked: true }))
+  expect(takeCreatedWalletBackup()).toBeNull()
+  expect(mnemonic.every((word) => word === '')).toBe(true)
+  expect(mocks.cancelCreation).toHaveBeenCalledWith(creationId)
 })
 
 function transaction(values: Partial<WalletTransaction> = {}): WalletTransaction {

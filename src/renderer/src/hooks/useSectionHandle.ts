@@ -5,7 +5,6 @@ import { useEffect, type RefObject, type MutableRefObject } from 'react'
  * the global Save/Discard bar can drive it.
  */
 export interface SectionHandle {
-  save: () => Promise<void>
   discard: () => void
   hasChanges: boolean
 }
@@ -24,7 +23,7 @@ export function useSectionHandle<H extends SectionHandle>(
   handle: H,
   onDirtyChange?: (dirty: boolean) => void
 ): void {
-  const { save, discard, hasChanges } = handle
+  const { hasChanges } = handle
 
   useEffect(() => {
     onDirtyChange?.(hasChanges)
@@ -35,12 +34,12 @@ export function useSectionHandle<H extends SectionHandle>(
 
   useEffect(() => {
     if (sectionRef) {
-      ;(sectionRef as MutableRefObject<SectionHandle | null>).current = { save, discard, hasChanges }
+      ;(sectionRef as MutableRefObject<H | null>).current = handle
     }
     // Drop the published handle on unmount so a re-mounted section never
     // inherits a stale save/discard closure.
     return () => {
-      if (sectionRef) (sectionRef as MutableRefObject<SectionHandle | null>).current = null
+      if (sectionRef) (sectionRef as MutableRefObject<H | null>).current = null
     }
-  }, [sectionRef, save, discard, hasChanges])
+  }, [sectionRef, handle])
 }

@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto'
 import { getSetting } from '../settings'
 import { HistoryStorageError, SafeStorageWrapper } from './safe-storage-wrapper'
 import { createLogger } from '../../shared/logger'
-import { HistoryEntry, HistoryStats, PrivacySettings } from '../../shared/types'
+import type { HistoryEntry, HistoryStats, PrivacySettings } from '../../shared/types'
 import { HistoryEntrySchema, type HistoryPersistenceError } from '../../shared/ipc-contract/history'
 import { z } from 'zod'
 const log = createLogger('history')
@@ -231,9 +231,12 @@ export class HistoryManager extends EventEmitter {
     const existing = this.entries.get(id)
 
     if (existing) {
-      // Update existing entry
-      existing.title = (title || existing.title).slice(0, 4_096)
+      // A title update from another tab can share the same path but refer to an older visit.
+      const sameUrl = existing.url === url
+      if (!countVisit && !sameUrl) return
+      existing.title = (title || (sameUrl ? existing.title : url)).slice(0, 4_096)
       if (countVisit) {
+        existing.url = url
         const now = Date.now()
         const isDuplicate = id === this.lastVisitKey && now - this.lastVisitTime < HistoryManager.VISIT_DEDUP_MS
         if (!isDuplicate) {
@@ -306,26 +309,22 @@ export class HistoryManager extends EventEmitter {
     log.info(`Enforced limit: removed ${toRemove.length} old entries`)
   }
 
-  /**
-   * Search history
-   */
-  async search(query: string, limit: number = 50): Promise<HistoryEntry[]> {
-    await this.readyPromise
-    const lowerQuery = query.toLowerCase()
-    return Array.from(this.entries.values())
-      .filter((entry) => entry.url.toLowerCase().includes(lowerQuery) || entry.title.toLowerCase().includes(lowerQuery))
-      .sort((a, b) => b.visitedAt - a.visitedAt)
-      .slice(0, limit)
+  private newestFirst(matches?: (entry: HistoryEntry) => boolean): HistoryEntry[] {
+    const entries = Array.from(this.entries.values())
+    return (matches ? entries.filter(matches) : entries).sort((a, b) => b.visitedAt - a.visitedAt)
   }
 
-  /**
-   * Get recent entries
-   */
-  async getRecent(limit: number = 100): Promise<HistoryEntry[]> {
+  async search(query: string, limit = 50): Promise<HistoryEntry[]> {
     await this.readyPromise
-    return Array.from(this.entries.values())
-      .sort((a, b) => b.visitedAt - a.visitedAt)
-      .slice(0, limit)
+    const lowerQuery = query.toLowerCase()
+    return this.newestFirst(
+      (entry) => entry.url.toLowerCase().includes(lowerQuery) || entry.title.toLowerCase().includes(lowerQuery)
+    ).slice(0, limit)
+  }
+
+  async getRecent(limit = 100): Promise<HistoryEntry[]> {
+    await this.readyPromise
+    return this.newestFirst().slice(0, limit)
   }
 
   /**
@@ -342,9 +341,7 @@ export class HistoryManager extends EventEmitter {
    * Get entries by date range
    */
   getByDateRange(startDate: number, endDate: number): HistoryEntry[] {
-    return Array.from(this.entries.values())
-      .filter((entry) => entry.visitedAt >= startDate && entry.visitedAt <= endDate)
-      .sort((a, b) => b.visitedAt - a.visitedAt)
+    return this.newestFirst((entry) => entry.visitedAt >= startDate && entry.visitedAt <= endDate)
   }
 
   /**

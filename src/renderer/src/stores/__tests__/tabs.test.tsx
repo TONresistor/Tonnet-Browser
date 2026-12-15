@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { useTabsStore, getInternalPageTitle } from '../tabs'
+import { historyAfterPageNavigation, historyAfterViewReset } from '@/features/browser/tab-history'
 
 // Mock electron-log before any imports that use it
 vi.mock('electron-log/renderer', () => ({
@@ -504,6 +505,150 @@ describe('tabs store', () => {
   })
 
   describe('goBack / goForward', () => {
+    const first = 'http://first.ton/one'
+    const second = 'http://first.ton/two'
+    const other = 'http://other.ton/'
+    const store = useTabsStore.getState
+    const tab = () => store().tabs[0]
+    const reset = (url: string) => store().updateTab(tab().id, historyAfterViewReset(tab(), url))
+    function commit(url: string, nativeIndex = 0, canGoForward = false, newVisit = false) {
+      store().updateTab(
+        tab().id,
+        historyAfterPageNavigation(tab(), {
+          tabId: tab().id,
+          url,
+          nativeIndex,
+          newVisit,
+          canGoBack: nativeIndex > 0,
+          canGoForward,
+        })
+      )
+    }
+
+    it('returns to the last committed page when Back cancels a pending same-site visit', async () => {
+      await store().addTab(first)
+      commit(first)
+      commit(second, 1)
+      await store().navigateActiveTab('http://first.ton/slow')
+      await store().goBack()
+      expect(mockElectron.goBack).not.toHaveBeenCalled()
+      expect(mockElectron.navigate).toHaveBeenLastCalledWith(second, tab().id)
+      commit(second, 1)
+      expect(tab()).toMatchObject({ url: second, history: [first, second], historyIndex: 1, canGoForward: false })
+      await store().goBack()
+      expect(mockElectron.goBack).toHaveBeenCalledOnce()
+      commit(first, 0, true)
+      expect(tab()).toMatchObject({ url: first, historyIndex: 0, canGoForward: true })
+    })
+
+    it.each([true, false])(
+      'distinguishes a new click from Forward to the same URL (new visit: %s)',
+      async (newVisit) => {
+        const third = 'http://first.ton/three'
+        await store().addTab(first)
+        commit(first)
+        commit(second, 1)
+        commit(third, 2)
+        commit(second, 1, true)
+        commit(first, 0, true)
+        commit(second, 1, !newVisit, newVisit)
+        expect(tab().history).toEqual(newVisit ? [first, second] : [first, second, third])
+        expect(tab().canGoForward).toBe(!newVisit)
+      }
+    )
+
+    it('skips intermediate redirects when going back and forward', async () => {
+      await store().addTab(first)
+      commit(first)
+      await store().navigateActiveTab(other)
+      reset(other)
+      const final = 'http://final.ton/'
+      reset(final)
+      commit(final)
+      expect(tab().history).toEqual([first, final])
+      await store().goBack()
+      expect(tab().url).toBe(first)
+      reset(first)
+      commit(first)
+      await store().goForward()
+      expect(tab().url).toBe(final)
+    })
+
+    it('replays all visits after a domain change without walking the replay backwards', async () => {
+      await store().addTab()
+      await store().navigateActiveTab(first)
+      commit(first)
+      commit(second, 1)
+      reset(other)
+      commit(other)
+      expect(tab().history).toEqual(['ton://start', first, second, other])
+      await store().goBack()
+      expect(tab().url).toBe(second)
+      reset(second)
+      commit(second)
+      await store().goBack()
+      expect(tab().url).toBe(first)
+      commit(first, 1)
+      await store().goBack()
+      expect(tab().url).toBe('ton://start')
+      expect(mockElectron.goBack).not.toHaveBeenCalled()
+      await store().goForward()
+      commit(first, 1)
+      await store().goForward()
+      expect(tab().url).toBe(second)
+      commit(second, 2)
+      await store().goForward()
+      expect(tab().url).toBe(other)
+    })
+
+    it('returns to the first page of a domain after native Back followed by cross-domain Back', async () => {
+      await store().addTab(other)
+      commit(other)
+      await store().navigateActiveTab(first)
+      reset(first)
+      commit(first)
+      await store().navigateActiveTab(second)
+      commit(second, 1)
+      await store().goBack()
+      expect(mockElectron.goBack).toHaveBeenCalledOnce()
+      commit(first, 0, true)
+      await store().goBack()
+      expect(tab().url).toBe(other)
+      reset(other)
+      commit(other)
+      await store().goForward()
+      expect(tab().url).toBe(first)
+      reset(first)
+      commit(first)
+      await store().goForward()
+      expect(tab().url).toBe(second)
+    })
+
+    it('traverses A → B → A by visit, preserving both directions across view resets', async () => {
+      const a = 'http://first.ton/'
+      const b = 'http://second.ton/'
+      await store().addTab(a)
+      const id = store().activeTabId!
+      mockElectron.navigate.mockImplementation(async (url: string) => {
+        store().updateTab(id, historyAfterViewReset(store().tabs[0], url))
+        return { success: true }
+      })
+
+      await store().navigateActiveTab(b)
+      await store().navigateActiveTab(a)
+      expect(store().tabs[0]).toMatchObject({ history: [a, b, a], historyIndex: 2, canGoBack: true })
+      await store().goBack()
+      expect(store().tabs[0]).toMatchObject({ url: b, historyIndex: 1, canGoBack: true, canGoForward: true })
+      await store().goBack()
+      expect(store().tabs[0]).toMatchObject({ url: a, historyIndex: 0, canGoBack: false, canGoForward: true })
+      store().updateTab(id, { nativeCanGoForward: true })
+      await store().goForward()
+      expect(store().tabs[0]).toMatchObject({ url: b, historyIndex: 1, canGoForward: true })
+      await store().goForward()
+      expect(store().tabs[0]).toMatchObject({ url: a, historyIndex: 2, canGoForward: false })
+      expect(mockElectron.goForward).not.toHaveBeenCalled()
+    })
+
     it('keeps the actual page-link destination as the anchor for an internal round trip', async () => {
       await useTabsStore.getState().addTab('http://site.ton/a')
       const id = useTabsStore.getState().activeTabId!
