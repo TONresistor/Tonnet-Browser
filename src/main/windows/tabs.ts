@@ -4,7 +4,7 @@
  */
 
 import { WebContentsView, BrowserWindow } from 'electron'
-import { createBrowserView, extractFavicon } from './browser-view'
+import { extractFavicon } from './browser-view'
 import { extractDomain, TabSessionManager } from './tabs-session'
 import {
   createTabStorageState,
@@ -39,6 +39,7 @@ import {
 import { ViewRegistry } from './view-registry'
 import { attachActiveView } from './tabs-attach'
 import {
+  RecentSiteView,
   activateTabView,
   closeTabView,
   loadViewUrl,
@@ -57,6 +58,7 @@ export class TabManager {
   readonly sessions = new TabSessionManager()
   readonly storage = createTabStorageState()
   readonly views = new ViewRegistry<WebContentsView>()
+  readonly recentSiteView = new RecentSiteView()
   private mainWindow: BrowserWindow | null = null
   private proxyPort: number = DEFAULT_SETTINGS.proxyPort
   private resizeHandler: (() => void) | null = null
@@ -181,6 +183,7 @@ export class TabManager {
   updateProxyPort(port: number): Promise<void> {
     if (this.proxyPortUpdate?.port === port) return this.proxyPortUpdate.flight
     if (!this.proxyPortUpdate && this.synchronizedProxyPort === port) return this.proxyPortBarrier
+    this.recentSiteView.clear()
     this.proxyPort = port
     this.synchronizedProxyPort = null
     const update = this.proxyPortBarrier
@@ -224,6 +227,7 @@ export class TabManager {
   }
 
   applyDefaultZoom(defaultZoom: number): void {
+    this.recentSiteView.clear()
     this.pageZoom.applyDefault(defaultZoom, this.views.values())
   }
 
@@ -232,6 +236,7 @@ export class TabManager {
   }
 
   async onPrivacySettingsChanged(previous: PrivacySettings, current: PrivacySettings): Promise<void> {
+    this.recentSiteView.clear()
     if (previous.firstPartyIsolation !== current.firstPartyIsolation) {
       await rebuildViewsForIsolation(this, current.firstPartyIsolation ?? true)
     }
@@ -394,6 +399,7 @@ export class TabManager {
   detachWindow(win?: BrowserWindow): void {
     if (!this.mainWindow || (win && this.mainWindow !== win)) return
     this.windowGeneration += 1
+    this.recentSiteView.clear()
     cleanupTabViewsFor(this)
     this.storageListenerDisposable?.dispose()
     this.storageListenerDisposable = null
@@ -452,16 +458,15 @@ async function createTabFor(manager: TabManager, tabId: string, initialUrl?: str
     const session = await manager.getSessionForDomain(domain)
     if (!manager.ownsWindowGeneration(generation) || !manager.hasTab(tabId) || manager.views.has(tabId)) return false
 
-    createdView = createBrowserView(session, manager.defaultZoom)
+    createdView = manager.recentSiteView.acquire(session, domain, manager.defaultZoom)
     setupViewEvents(manager, createdView, tabId)
     manager.sessions.setTabDomain(tabId, domain)
 
+    loadViewUrl(manager, createdView, tabId, navigationUrl)
     if (manager.getActiveTabId() === tabId) {
       manager.showActiveView()
       manager.emitActiveZoom()
     }
-
-    loadViewUrl(manager, createdView, tabId, navigationUrl)
     return true
   } catch (error) {
     log.error(`Failed to create tab ${tabId}:`, error)
@@ -481,6 +486,7 @@ function closeTabFor(manager: TabManager, tabId: string): boolean {
   if (!manager.hasTab(tabId)) return false
 
   if (view) {
+    manager.recentSiteView.prepare(view, manager.sessions.getTabDomain(tabId), manager.defaultZoom)
     closeTabView(manager, view, 'closeTab')
     manager.views.remove(tabId)
   }
@@ -573,17 +579,17 @@ async function navigateInTabFor(manager: TabManager, tabId: string, url: string)
     )
       return false
     try {
-      view = createBrowserView(session, manager.defaultZoom)
+      view = manager.recentSiteView.acquire(session, domain, manager.defaultZoom)
       setupViewEvents(manager, view, tabId)
       manager.sessions.setTabDomain(tabId, domain)
       manager.sessions.updateDomainActivity(domain)
       manager.useNativeView(tabId)
+      loadViewUrl(manager, view, tabId, navigateUrl)
       if (manager.getActiveTabId() === tabId) {
         manager.views.activate(tabId)
         manager.emitActiveZoom()
         attachActiveView(manager, view, tabId, generation)
       }
-      loadViewUrl(manager, view, tabId, navigateUrl)
       return true
     } catch (error) {
       if (view && manager.views.get(tabId) === view) manager.views.remove(tabId)
@@ -613,17 +619,19 @@ async function navigateInTabFor(manager: TabManager, tabId: string, url: string)
 
     let newView: WebContentsView | undefined
     try {
-      newView = createBrowserView(newSession, manager.defaultZoom)
+      newView = manager.recentSiteView.acquire(newSession, domain, manager.defaultZoom)
       setupViewEvents(manager, newView, tabId)
     } catch (error) {
       if (newView && !newView.webContents.isDestroyed()) newView.webContents.close()
       log.error(`Failed to create view for ${domain}:`, error)
       return false
     }
+    manager.recentSiteView.prepare(view, currentDomain, manager.defaultZoom, newView)
     closeTabView(manager, view, 'domain change')
     manager.sessions.setTabDomain(tabId, domain)
     manager.sessions.updateDomainActivity(domain)
     manager.useNativeView(tabId)
+    loadViewUrl(manager, newView, tabId, navigateUrl)
     emitContractToRenderer(tabHistoryResetContract, tabId, navigateUrl)
 
     if (manager.getActiveTabId() === tabId) {
@@ -631,8 +639,6 @@ async function navigateInTabFor(manager: TabManager, tabId: string, url: string)
       manager.emitActiveZoom()
       attachActiveView(manager, newView, tabId, generation)
     }
-
-    loadViewUrl(manager, newView, tabId, navigateUrl)
   } else {
     manager.sessions.setTabDomain(tabId, domain)
     manager.sessions.updateDomainActivity(domain)

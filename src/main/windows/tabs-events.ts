@@ -131,38 +131,36 @@ export function setupViewEventListeners(view: WebContentsView, tabId: string, de
     })
   )
 
-  // Extract favicon and detect empty storage bag pages
   store.add(
     onWebContents(view.webContents, 'did-finish-load', async () => {
       const isCurrent = deps.captureNavigation(tabId, view)
-      try {
-        const favicon = await extractFavicon(view)
-        if (!isCurrent()) return
-        if (favicon) {
-          emitContractToRenderer(pageFaviconContract, favicon, tabId)
-        }
-      } catch (error) {
-        log.debug(`Failed to extract favicon for tab ${tabId}:`, error)
-      }
-
-      try {
-        if (!isCurrent()) return
-        const pageUrl = view.webContents.getURL()
-        const url = new URL(pageUrl)
-        if (url.hostname.endsWith('.ton') && !pageUrl.startsWith('data:')) {
-          const { textLen, htmlLen } = await view.webContents.executeJavaScript(
-            '({ textLen: document.body ? document.body.innerText.trim().length : 0, htmlLen: document.body ? document.body.innerHTML.trim().length : 0 })'
+      if (!isCurrent()) return
+      const pageUrl = view.webContents.getURL()
+      if (isInternalPresentationUrl(pageUrl)) return
+      const domain = URL.parse(pageUrl)?.hostname
+      // Empty pages can only fall back to Storage if the proxy found a bag.
+      // Check those first, without waiting for a second network request for the icon.
+      if (domain?.endsWith('.ton') && storage.storageBagCache?.has(domain)) {
+        try {
+          const empty = await view.webContents.executeJavaScript(
+            '!document.body || (document.body.innerHTML.trim().length < 50 && document.body.innerText.trim().length < 10)'
           )
           if (!isCurrent()) return
-          if (htmlLen < 50 && textLen < 10) {
-            log.info(`Empty page detected for ${url.hostname}, trying storage browser`)
-            loadStorageBrowser(storage, view, url.hostname, isCurrent).catch(() => {
-              log.debug('Not a storage bag or no files available')
-            })
+          if (empty) {
+            await loadStorageBrowser(storage, view, domain, isCurrent)
+            return
           }
+        } catch (error) {
+          log.debug('Storage page detection or fallback failed:', error)
         }
-      } catch (err) {
-        log.debug('Empty page detection failed:', err)
+      }
+
+      if (!isCurrent()) return
+      try {
+        const favicon = await extractFavicon(view)
+        if (favicon && isCurrent()) emitContractToRenderer(pageFaviconContract, favicon, tabId)
+      } catch (error) {
+        log.debug(`Failed to extract favicon for tab ${tabId}:`, error)
       }
     })
   )

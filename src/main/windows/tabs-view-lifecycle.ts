@@ -15,6 +15,95 @@ import type { ViewRegistry } from './view-registry'
 
 const log = createLogger('tabs')
 
+const REOPEN_TTL_MS = 30_000
+
+interface ReopenSlot {
+  domain: string
+  session: Electron.Session
+  view?: WebContentsView
+  ready: boolean
+  expiry: NodeJS.Timeout
+  cancel?: () => void
+}
+
+/** One fresh, blank renderer for the last TON Site. Never reuse a site's live document. */
+export class RecentSiteView {
+  private slot: ReopenSlot | null = null
+
+  prepare(previous: WebContentsView, domain: string | undefined, zoom: number, next?: WebContentsView): void {
+    const wc = previous.webContents
+    if (!domain?.endsWith('.ton') || wc.isDestroyed() || URL.parse(wc.getURL())?.hostname !== domain) return
+    this.clear()
+    const slot: ReopenSlot = {
+      domain,
+      session: wc.session,
+      ready: false,
+      expiry: setTimeout(() => this.clear(), REOPEN_TTL_MS),
+    }
+    this.slot = slot
+
+    // Do not compete with an in-progress navigation for a renderer process.
+    const start = () => {
+      if (this.slot !== slot) return
+      slot.cancel = undefined
+      void this.prepareBlank(slot, zoom)
+    }
+    if (next) {
+      next.webContents.once('did-stop-loading', start)
+      slot.cancel = () => next.webContents.removeListener('did-stop-loading', start)
+    } else {
+      const timer = setTimeout(start, 0)
+      slot.cancel = () => clearTimeout(timer)
+    }
+  }
+
+  private async prepareBlank(slot: ReopenSlot, zoom: number): Promise<void> {
+    try {
+      slot.view = createBrowserView(slot.session, zoom)
+      await slot.view.webContents.loadURL('about:blank')
+      slot.ready = true
+    } catch {
+      if (this.slot === slot) this.clear()
+    }
+  }
+
+  acquire(session: Electron.Session, domain: string, zoom: number): WebContentsView {
+    const slot = this.slot
+    if (!slot || slot.session !== session || slot.domain !== domain) return createBrowserView(session, zoom)
+    const view = slot.view
+    if (
+      !slot.ready ||
+      !view ||
+      view.webContents.isDestroyed() ||
+      view.webContents.isCrashed() ||
+      view.webContents.getURL() !== 'about:blank'
+    ) {
+      this.clear()
+      return createBrowserView(session, zoom)
+    }
+
+    this.slot = null
+    clearTimeout(slot.expiry)
+    // Remove our local entry before the tab listeners publish native back/forward state.
+    view.webContents.once('did-navigate', () => {
+      const history = view.webContents.navigationHistory
+      if (history.getActiveIndex() > 0 && history.getEntryAtIndex(0)?.url === 'about:blank') {
+        history.removeEntryAtIndex(0)
+      }
+    })
+    return view
+  }
+
+  clear(): void {
+    const slot = this.slot
+    if (!slot) return
+    this.slot = null
+    clearTimeout(slot.expiry)
+    slot.cancel?.()
+    if (slot.view && !slot.view.webContents.isDestroyed()) slot.view.webContents.close()
+  }
+}
+
 export interface TabViewLifecycleManager {
   readonly window: BrowserWindow | null
   readonly sidebarWidth: number
