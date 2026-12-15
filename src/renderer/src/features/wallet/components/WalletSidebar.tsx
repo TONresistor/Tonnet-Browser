@@ -261,7 +261,7 @@ function WalletSidebarContent({ onClose }: WalletSidebarProps) {
           <>
             <WalletBalancePanel {...content.balancePanel} key={scope} compact />
             <div className="min-h-0 flex-1 overflow-auto px-3 pb-3" key={`assets:${scope}`}>
-              <WalletReserveKeys passwordProtected={passwordProtected} transactions={transactions} />
+              <WalletReserveKeys compact passwordProtected={passwordProtected} transactions={transactions} />
               <WalletOverviewTabs {...content.overviewTabs} compact />
             </div>
 

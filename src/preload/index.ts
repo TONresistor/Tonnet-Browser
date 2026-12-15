@@ -21,6 +21,7 @@ import type {
   walletDeleteContract,
   walletExportKeyContract,
   walletExportMnemonicContract,
+  walletEstimateReserveKeyFeeContract,
   walletPublishReserveKeysContract,
   walletGetBalanceContract,
   walletGetHistoryContract,
@@ -437,6 +438,8 @@ const electronAPI = {
       ),
     exportMnemonic: (password?: string, id?: string) =>
       invokeChannel<typeof walletExportMnemonicContract>(IPC_CHANNELS.WALLET_EXPORT_MNEMONIC, password, id),
+    estimateReserveKeyFee: () =>
+      invokeChannel<typeof walletEstimateReserveKeyFeeContract>(IPC_CHANNELS.WALLET_ESTIMATE_RESERVE_KEY_FEE),
     publishReserveKeys: (password?: string) =>
       invokeChannel<typeof walletPublishReserveKeysContract>(IPC_CHANNELS.WALLET_PUBLISH_RESERVE_KEYS, password),
     deleteWallet: (password: string, id?: string) =>

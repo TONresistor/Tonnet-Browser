@@ -33,15 +33,13 @@ function messageComment(message: TonIndexerMessage | null | undefined): string |
 function mapTransaction(tx: TonIndexerTransaction, wallet: string): WalletTransaction | null {
   const outs = tx.out_msgs ?? []
   const inMsg = tx.in_msg
-  const registration = tx.description.aborted
-    ? undefined
-    : outs.find((message) =>
-        isReserveKeyMessage(wallet, {
-          source: message.source,
-          destination: message.destination,
-          body: message.message_content?.body,
-        })
-      )
+  const isRegistration = (message: TonIndexerMessage) =>
+    isReserveKeyMessage(wallet, {
+      source: message.source,
+      destination: message.destination,
+      body: message.message_content?.body,
+    })
+  const registration = tx.description.aborted ? undefined : outs.find(isRegistration)
   const outgoing = registration ?? outs[0]
 
   let type: 'send' | 'receive' = 'receive'
@@ -80,7 +78,7 @@ function mapTransaction(tx: TonIndexerTransaction, wallet: string): WalletTransa
     lt: tx.lt || undefined,
     fee: tx.total_fees,
     comment: encryptedComment ? undefined : comment || undefined,
-    ...(registration && { reserveKeyRegistration: true }),
+    ...((registration || (!outgoing && inMsg && isRegistration(inMsg))) && { reserveKeyRegistration: true }),
     ...(encryptedComment && { commentEncrypted: true, encryptedComment }),
   }
 }

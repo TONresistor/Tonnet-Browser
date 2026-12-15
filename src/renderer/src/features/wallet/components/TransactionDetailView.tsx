@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { walletClient } from '../client'
 import { useWalletStore } from '../store'
-import { ArrowUp, ArrowDown, Globe } from 'lucide-react'
+import { ArrowUp, ArrowDown, Globe, ShieldCheck } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatJettonBalance, formatTonAmount } from '@/lib/ton-utils'
 import { InsetGroup } from '@/components/ui/ios/InsetGroup'
@@ -77,12 +77,13 @@ export function TransactionDetailView({
 
   const isReceive = transaction.type === 'receive'
   const isX402 = transaction.type === 'x402'
-  const Icon = isX402 ? Globe : isReceive ? ArrowDown : ArrowUp
+  const hashes = transaction.reserveKeyHashes
+  const Icon = hashes ? ShieldCheck : isX402 ? Globe : isReceive ? ArrowDown : ArrowUp
   const amountColor = isReceive ? 'text-success' : 'text-foreground'
   const amountPrefix = isReceive ? '+' : '-'
   const jetton = transaction.jetton
   const nft = transaction.nft
-  const title = nft ? t('nfts.received') : t(`history.types.${transaction.type}`)
+  const title = hashes ? t('reserveKeys.activity') : nft ? t('nfts.received') : t(`history.types.${transaction.type}`)
   const from = isReceive ? (nft?.sender ?? jetton?.sender ?? transaction.address) : selfAddress
   const to = isReceive ? selfAddress : transaction.address
 
@@ -105,7 +106,9 @@ export function TransactionDetailView({
           />
         </div>
         <p className="text-[13px] font-medium text-muted-foreground">{title}</p>
-        {nft ? (
+        {hashes && transaction.status === 'confirmed' ? (
+          <p className="text-center text-sm text-success">{t('reserveKeys.confirmed')}</p>
+        ) : nft ? (
           <div className="min-w-0 max-w-full text-center">
             <p className="break-words text-xl font-semibold text-foreground" dir="auto">
               {nft.name ?? t('tabs.nfts')}
@@ -163,6 +166,18 @@ export function TransactionDetailView({
               className="bg-transparent px-0"
             />
           </DetailRow>
+          {hashes &&
+            [
+              ['ML-DSA-44', hashes.mlHash],
+              ['SLH-DSA-SHA2-192s', hashes.slhHash],
+            ].map(([name, hash]) => (
+              <div key={name} className="space-y-1 border-b border-border-subtle px-4 py-3 text-[13px] last:border-0">
+                <p className="text-muted-foreground">{name} (SHA-512)</p>
+                <p dir="ltr" className="select-text break-all font-mono">
+                  {hash}
+                </p>
+              </div>
+            ))}
           {isX402 && transaction.x402Domain && (
             <DetailRow label={t('detail.site', { defaultValue: 'Site' })} compact={compact}>
               {transaction.x402Domain}

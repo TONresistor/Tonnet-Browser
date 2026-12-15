@@ -17,6 +17,7 @@ import { OperationJournal, intentFingerprint, isOperationPending, type WalletOpe
 import { WalletEngineError } from './errors'
 import { buildExternalWalletBoc, buildInternalWalletBoc } from './wallet-boc'
 import { WalletContractV5R1 } from '@ton/ton'
+import { hasReserveKeyOpcode, RESERVE_KEY_AMOUNT } from './reserve-keys'
 import { preflightTonTransfer } from './transfer-preflight'
 
 export interface TransferMessage {
@@ -296,6 +297,9 @@ export class WalletTransfers {
       throw new WalletEngineError('INVALID_ACCOUNT', 'Wallet signature authentication is disabled')
     if (!signedInternal && !snapshot.emulation_context)
       throw new Error('Verified wallet emulation context is unavailable')
+    const total = intent.messages.reduce((sum, msg) => sum + BigInt(msg.amount), 0n)
+    if (!signedInternal && total >= BigInt(snapshot.balance))
+      throw new WalletEngineError('INSUFFICIENT_BALANCE', 'Insufficient balance')
     const preview = signedInternal
       ? { estimatedFee: '0', signingSnapshot: snapshot }
       : await preflightTonTransfer({
@@ -323,7 +327,6 @@ export class WalletTransfers {
       throw new Error('Fresh wallet signing state is unavailable')
     const signingSnapshot = preview.signingSnapshot ? this.validateSnapshot(preview.signingSnapshot, token) : snapshot
     const fee = BigInt(preview.estimatedFee)
-    const total = intent.messages.reduce((sum, msg) => sum + BigInt(msg.amount), 0n)
     if (!signedInternal && total + fee > BigInt(snapshot.balance))
       throw new WalletEngineError('INSUFFICIENT_BALANCE', 'Insufficient balance')
     const review: TransferReview = {
@@ -335,6 +338,23 @@ export class WalletTransfers {
       validUntil,
     }
     return { review, snapshot, signingSnapshot }
+  }
+  publishReserveKeys(binding: Cell, authorize: TransferAuthorization) {
+    const wallet = this.host.contract().address
+    return this.execute(
+      {
+        operationId: randomUUID(),
+        context: 'reserve-keys',
+        messages: [
+          { address: wallet.toRawString(), amount: RESERVE_KEY_AMOUNT, payload: binding.toBoc().toString('base64') },
+        ],
+      },
+      'direct',
+      authorize,
+      false,
+      undefined,
+      binding
+    )
   }
   sendTransfer(
     intent: TransferIntent,
@@ -361,15 +381,22 @@ export class WalletTransfers {
     mode: TransferMode,
     authorize?: TransferAuthorization,
     waitForConfirmation = true,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    binding?: Cell
   ): Promise<WalletOperation> {
     this.host.assertReady()
     const { intent, hash } = prepareIntent(input, mode)
+    if (
+      !binding &&
+      (intent.context === 'reserve-keys' ||
+        intent.messages.some(({ payload }) => payload && hasReserveKeyOpcode(Cell.fromBase64(payload))))
+    )
+      throw new WalletEngineError('INVALID_TRANSFER', 'Reserve key publication must be prepared by this wallet')
     if (this.active) {
       if (this.active.id === intent.operationId && this.active.hash === hash) return this.active.promise
       return Promise.reject(new WalletEngineError('SEND_IN_PROGRESS', 'A wallet operation is already active', true))
     }
-    const promise = this.perform(intent, hash, mode, authorize, waitForConfirmation, signal).finally(() => {
+    const promise = this.perform(intent, hash, mode, authorize, waitForConfirmation, signal, binding).finally(() => {
       if (this.active?.promise === promise) this.active = null
     })
     this.active = { id: intent.operationId, hash, promise }
@@ -381,7 +408,8 @@ export class WalletTransfers {
     mode: TransferMode,
     authorize?: TransferAuthorization,
     waitForConfirmation = true,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    binding?: Cell
   ): Promise<WalletOperation> {
     const token = this.capture()
     signal?.throwIfAborted()
@@ -435,10 +463,19 @@ export class WalletTransfers {
     const signed = await this.host.withSecret((secretKey) => {
       signal?.throwIfAborted()
       this.check(token)
+      const messages = messagesFor(intent)
+      if (
+        binding &&
+        (messages.length !== 1 ||
+          messages[0].info.type !== 'internal' ||
+          !messages[0].info.dest.equals(this.host.contract().address) ||
+          !messages[0].body.equals(binding))
+      )
+        throw new WalletEngineError('INVALID_TRANSFER', 'Reserve key publication changed')
       const options = {
         walletContract: this.host.contract(),
         secretKey,
-        messages: messagesFor(intent),
+        messages,
         seqno: snapshot.seqno,
         maxTimeout: intent.timeoutSeconds ?? 300,
         validUntil: review.validUntil,
@@ -711,6 +748,18 @@ export class WalletTransfers {
                   actions.skippedActions || actions.messagesCreated !== operation.messages.length
                     ? 'partial'
                     : 'succeeded'
+            }
+            if (operation.context === 'reserve-keys' && execution === 'succeeded') {
+              const sent = tx.outMessages.get(0)
+              const payload = operation.messages[0]?.payload
+              if (
+                !payload ||
+                sent?.info.type !== 'internal' ||
+                sent.info.bounced ||
+                !sent.info.dest.equals(this.host.contract().address) ||
+                !sent.body.equals(Cell.fromBase64(payload))
+              )
+                execution = 'failed'
             }
             const included: WalletOperation = {
               ...operation,

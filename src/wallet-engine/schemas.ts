@@ -22,6 +22,9 @@ export const WalletTransactionSchema = z.object({
   operationId: z.string().optional(),
   operationState: z.string().optional(),
   reserveKeyRegistration: z.boolean().optional(),
+  reserveKeyHashes: z
+    .object({ mlHash: z.string().regex(/^[a-f0-9]{128}$/), slhHash: z.string().regex(/^[a-f0-9]{128}$/) })
+    .optional(),
   jetton: z
     .object({
       master: z.string().min(1),

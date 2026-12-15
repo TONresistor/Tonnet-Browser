@@ -27,6 +27,9 @@ export const WalletTransactionSchema = z.object({
   operationId: z.string().optional(),
   operationState: z.string().optional(),
   reserveKeyRegistration: z.boolean().optional(),
+  reserveKeyHashes: z
+    .object({ mlHash: z.string().regex(/^[a-f0-9]{128}$/), slhHash: z.string().regex(/^[a-f0-9]{128}$/) })
+    .optional(),
   jetton: z
     .object({
       master: z.string().min(1),
@@ -548,6 +551,14 @@ export const walletExportMnemonicContract = defineRequest({
   errors: ['USER_CANCELLED', 'INVALID_PASSWORD', 'MNEMONIC_UNAVAILABLE'],
   redaction: 'secret',
 })
+export const walletEstimateReserveKeyFeeContract = defineRequest({
+  ...mainBase,
+  channel: WALLET_CONTRACT_CHANNELS.estimateReserveKeyFee,
+  rateLimit: { kind: 'fixed-window', maxRequests: 5, windowMs: 5000, key: 'sender' },
+  input: z.tuple([]),
+  output: z.string().regex(/^[1-9]\d*$/),
+  errors: ['TRANSFER_PREFLIGHT_FAILED', 'INSUFFICIENT_BALANCE', 'BRIDGE_DISCONNECTED', 'WALLET_BACKUP_REQUIRED'],
+})
 export const walletPublishReserveKeysContract = defineRequest({
   ...mainBase,
   rateLimit: passwordRateLimit,
@@ -761,6 +772,7 @@ export const WALLET_REQUEST_CONTRACTS = [
   walletImportContract,
   walletDiscoverAccountsContract,
   walletExportMnemonicContract,
+  walletEstimateReserveKeyFeeContract,
   walletPublishReserveKeysContract,
   walletDeleteContract,
   walletUnlockContract,

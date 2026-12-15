@@ -1,5 +1,5 @@
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { ArrowUp, ArrowDown, Globe, Clock, XCircle, Coins, ImageIcon, ArrowLeft, X } from 'lucide-react'
+import { ArrowUp, ArrowDown, ShieldCheck, Globe, Clock, XCircle, Coins, ImageIcon, ArrowLeft, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { truncateAddress } from '@/lib/format'
 import { formatJettonBalance, formatTonAmount } from '@/lib/ton-utils'
@@ -58,7 +58,8 @@ export const TransactionList = memo(function TransactionList({
         const isSend = tx.type === 'send'
         const isX402 = tx.type === 'x402'
 
-        const TypeIcon = isX402 ? Globe : isSend ? ArrowUp : ArrowDown
+        const published = tx.reserveKeyHashes && tx.status === 'confirmed'
+        const TypeIcon = tx.reserveKeyHashes ? ShieldCheck : isX402 ? Globe : isSend ? ArrowUp : ArrowDown
         const StatusIcon = tx.status === 'failed' ? XCircle : tx.status === 'pending' ? Clock : null
         const statusColor = tx.status === 'failed' ? 'text-destructive' : 'text-warning'
 
@@ -90,11 +91,15 @@ export const TransactionList = memo(function TransactionList({
                 <span className="truncate text-[15px] font-medium text-foreground">
                   {nft
                     ? t('nfts.received')
-                    : tx.reserveKeyRegistration
-                      ? t('reserveKeys.activity')
-                      : t(`history.types.${tx.type}`)}
+                    : published
+                      ? t('reserveKeys.title')
+                      : tx.reserveKeyRegistration
+                        ? t('reserveKeys.activity')
+                        : t(`history.types.${tx.type}`)}
                 </span>
-                {nft ? (
+                {published ? (
+                  <span className="shrink-0 text-sm font-medium text-success">{t('reserveKeys.published')}</span>
+                ) : nft ? (
                   <span className="truncate text-right text-[15px] font-medium" dir="auto">
                     {nft.name ?? truncateAddress(nft.address, 8, 6)}
                   </span>

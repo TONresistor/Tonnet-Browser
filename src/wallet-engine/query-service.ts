@@ -163,7 +163,9 @@ export class WalletQueryService {
       lt: transaction.lt || undefined,
       fee: transaction.total_fees,
       comment: encryptedComment ? undefined : decodeCommentBody(message?.body),
-      ...(registration && { reserveKeyRegistration: true }),
+      ...((registration || (!isSend && wallet && inbound && isReserveKeyMessage(wallet, inbound))) && {
+        reserveKeyRegistration: true,
+      }),
       ...(encryptedComment && { commentEncrypted: true, encryptedComment }),
     }
   }

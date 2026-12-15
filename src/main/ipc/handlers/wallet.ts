@@ -32,6 +32,7 @@ import {
   walletDeleteContract,
   walletExportKeyContract,
   walletExportMnemonicContract,
+  walletEstimateReserveKeyFeeContract,
   walletPublishReserveKeysContract,
   walletGetBalanceContract,
   walletGetHistoryContract,
@@ -943,6 +944,19 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
     }
   })
 
+  secureContractHandle(walletEstimateReserveKeyFeeContract, async () => {
+    const { wallet, errors } = getReserveKeyMessages(getSetting('appearance').language)
+    if (!walletManager.getState().backupVerified) ipcFailure('WALLET_BACKUP_REQUIRED', errors.WALLET_BACKUP_REQUIRED)
+    if (!tonBridgeProviders.wallet.getBridge()) ipcFailure('BRIDGE_DISCONNECTED', errors.BRIDGE_DISCONNECTED)
+    try {
+      return await walletManager.estimateReserveKeyFee()
+    } catch (error) {
+      if (error instanceof WalletEngineError && error.code === 'INSUFFICIENT_BALANCE')
+        ipcFailure(error.code, errors.INSUFFICIENT_BALANCE)
+      ipcFailure('TRANSFER_PREFLIGHT_FAILED', wallet.feeError, true, error)
+    }
+  })
+
   secureContractHandle(walletPublishReserveKeysContract, async (password?: string) => {
     const { errors } = getReserveKeyMessages(getSetting('appearance').language)
     const state = walletManager.getState()
@@ -957,7 +971,7 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
         async ({ address, amount, estimatedFee, mlHash, slhHash }) => {
           const decision = await requestWalletTransferApproval(
             overlayManager,
-            { source: address, address, amount, estimatedFee, readOnly: true, reserveKeys: { mlHash, slhHash } },
+            { address, amount, estimatedFee, readOnly: true, reserveKeys: { mlHash, slhHash } },
             approvalId
           )
           return decision.action === 'approve'

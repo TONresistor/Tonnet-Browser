@@ -32,6 +32,7 @@ export const WALLET_CONTRACT_CHANNELS = {
   importWallet: 'wallet:import',
   discoverAccounts: 'wallet:discover-accounts',
   exportMnemonic: 'wallet:export-mnemonic',
+  estimateReserveKeyFee: 'wallet:estimate-reserve-key-fee',
   publishReserveKeys: 'wallet:publish-reserve-keys',
   deleteWallet: 'wallet:delete',
   unlock: 'wallet:unlock',

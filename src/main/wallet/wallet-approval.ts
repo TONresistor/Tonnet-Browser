@@ -96,36 +96,37 @@ export function requestWalletTransferApproval(
                     },
                   ]),
             ...(transfer.jetton ? [{ label: sendCopy.contract, value: transfer.jetton.master }] : []),
+            ...(transfer.reserveKeys
+              ? [
+                  { label: 'ML-DSA-44 (SHA-512)', value: transfer.reserveKeys.mlHash, stacked: true },
+                  { label: 'SLH-DSA-SHA2-192s (SHA-512)', value: transfer.reserveKeys.slhHash, stacked: true },
+                ]
+              : []),
             {
               label: swapCopy?.fee ?? reserveKeysCopy?.fee ?? sendCopy.fee,
               value: `~${formatGram(transfer.estimatedFee)} GRAM`,
             },
-            ...(transfer.swap
+            ...(transfer.swap || transfer.reserveKeys
               ? []
-              : transfer.reserveKeys
-                ? [
-                    { label: 'ML-DSA-44 (SHA-512)', value: transfer.reserveKeys.mlHash, stacked: true },
-                    { label: 'SLH-DSA-SHA2-192s (SHA-512)', value: transfer.reserveKeys.slhHash, stacked: true },
-                  ]
-                : [
-                    {
-                      label: sendCopy.memo,
-                      value: transfer.comment ?? '',
-                      action: transfer.readOnly
-                        ? undefined
-                        : {
-                            id: 'set-memo',
-                            label: sendCopy.edit,
-                            editable: true,
-                            field: 'memo',
-                            value: memoDraft ?? transfer.comment ?? '',
-                            placeholder: sendCopy.memoPlaceholder,
-                            maxBytes: WALLET_MAX_COMMENT_BYTES,
-                            error: memoError,
-                            autoEdit: memoDraft !== undefined,
-                          },
-                    },
-                  ]),
+              : [
+                  {
+                    label: sendCopy.memo,
+                    value: transfer.comment ?? '',
+                    action: transfer.readOnly
+                      ? undefined
+                      : {
+                          id: 'set-memo',
+                          label: sendCopy.edit,
+                          editable: true,
+                          field: 'memo',
+                          value: memoDraft ?? transfer.comment ?? '',
+                          placeholder: sendCopy.memoPlaceholder,
+                          maxBytes: WALLET_MAX_COMMENT_BYTES,
+                          error: memoError,
+                          autoEdit: memoDraft !== undefined,
+                        },
+                  },
+                ]),
             ...(transfer.comment
               ? [
                   {
