@@ -9,6 +9,7 @@ import type { WalletJetton, WalletNft } from '@shared/ipc-contract/wallet'
 import { Button } from '@/components/ui/button'
 import { InsetGroup } from '@/components/ui/ios/InsetGroup'
 import { AddressChip } from '@/components/ui/ios/AddressChip'
+import { WalletNftDns } from './WalletNftDns'
 import { walletClient } from '@/features/wallet/client'
 
 interface TransactionListProps {
@@ -166,11 +167,13 @@ export function useWalletNftDetail(scope: string) {
 
 export function WalletNftDetail({
   nft,
+  onTransferred,
   onBack,
   onClose,
   compact,
 }: {
   nft: WalletNft
+  onTransferred: () => void
   onBack: () => void
   onClose?: () => void
   compact?: boolean
@@ -270,6 +273,7 @@ export function WalletNftDetail({
               )}
             </div>
           </div>
+          {nft.dnsKind && <WalletNftDns key={nft.address} address={nft.address} onTransferred={onTransferred} />}
           {Boolean(nft.attributes?.length) && (
             <div>
               <h3 className="mb-1 text-xs font-semibold text-heading">{t('nfts.attributes')}</h3>

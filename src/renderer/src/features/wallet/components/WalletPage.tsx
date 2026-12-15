@@ -560,7 +560,16 @@ function WalletPageContent() {
           )}
         </div>
       </div>
-      {selectedNft && <WalletNftDetail nft={selectedNft} onBack={closeNft} />}
+      {selectedNft && (
+        <WalletNftDetail
+          nft={selectedNft}
+          onTransferred={() => {
+            closeNft()
+            content.refresh()
+          }}
+          onBack={closeNft}
+        />
+      )}
     </div>
   )
 }

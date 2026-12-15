@@ -512,3 +512,27 @@ const messages: Record<string, WalletTransferMessages> = {
 export function getWalletTransferMessages(language: string): WalletTransferMessages {
   return Object.hasOwn(messages, language) ? messages[language] : messages.en
 }
+
+export function getDnsApprovalMessages(language: string) {
+  return language === 'fr'
+    ? {
+        transfer: 'Transférer le nom',
+        renew: 'Renouveler le domaine',
+        set: 'Modifier le record DNS',
+        delete: 'Supprimer le record DNS',
+        record: 'Record',
+        value: 'Nouvelle valeur',
+        contract: 'Contrat NFT',
+        approve: 'Confirmer',
+      }
+    : {
+        transfer: 'Transfer ownership',
+        renew: 'Renew domain',
+        set: 'Update DNS record',
+        delete: 'Delete DNS record',
+        record: 'Record',
+        value: 'New value',
+        contract: 'NFT contract',
+        approve: 'Confirm',
+      }
+}

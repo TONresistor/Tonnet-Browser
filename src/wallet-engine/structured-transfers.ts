@@ -48,17 +48,17 @@ export const StructuredTransferItemSchema = z.discriminatedUnion('type', [
 ])
 export type StructuredTransferItem = z.infer<typeof StructuredTransferItemSchema>
 
-function stack(result: unknown): unknown[] {
+export function stack(result: unknown): unknown[] {
   if (!result || typeof result !== 'object') throw new Error('Missing asset contract result')
   const { exit_code, stack } = result as { exit_code?: unknown; stack?: unknown }
   if ((exit_code !== 0 && exit_code !== 1) || !Array.isArray(stack)) throw new Error('Asset get method failed')
   return stack
 }
-function stackAddress(value: unknown): Address {
+export function stackAddress(value: unknown): Address {
   if (typeof value !== 'string') throw new Error('Invalid asset address')
   return Cell.fromBase64(value).beginParse().loadAddress()
 }
-function stackInteger(value: unknown): bigint {
+export function stackInteger(value: unknown): bigint {
   if (typeof value !== 'string' || !/^-?\d+$/.test(value)) throw new Error('Invalid asset integer')
   return BigInt(value)
 }

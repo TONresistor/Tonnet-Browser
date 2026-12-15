@@ -309,7 +309,18 @@ function WalletSidebarContent({ onClose }: WalletSidebarProps) {
           </div>
         )}
       </div>
-      {selectedNft && <WalletNftDetail nft={selectedNft} onBack={closeNft} onClose={onClose} compact />}
+      {selectedNft && (
+        <WalletNftDetail
+          nft={selectedNft}
+          onTransferred={() => {
+            closeNft()
+            content.refresh()
+          }}
+          onBack={closeNft}
+          onClose={onClose}
+          compact
+        />
+      )}
     </div>
   )
 }

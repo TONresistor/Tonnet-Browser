@@ -23,6 +23,8 @@ export const WALLET_CONTRACT_CHANNELS = {
   resolveRecipient: 'wallet:resolve-recipient',
   getHistory: 'wallet:get-history',
   getJettons: 'wallet:get-jettons',
+  changeNftDns: 'wallet:change-nft-dns',
+  nftDns: 'wallet:nft-dns',
   getNfts: 'wallet:get-nfts',
   clearHistory: 'wallet:clear-history',
   exportKey: 'wallet:export-key',

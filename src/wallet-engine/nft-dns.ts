@@ -1,0 +1,310 @@
+import { createHash, randomBytes } from 'node:crypto'
+import { Address, beginCell, Cell, Dictionary } from '@ton/core'
+import type { WalletBridgePort } from './bridge-port'
+import { parseMainnetAddress } from './address-utils'
+import { WalletEngineError } from './errors'
+import { resolveStructuredTransfers, stack, stackAddress, stackInteger } from './structured-transfers'
+
+const collections = {
+  ton: 'EQC3dNlesgVD8YbAazcauIrXBPfiVhMMr5YYk2in0Mtsz0Bz',
+  telegram: 'EQCA14o1-VWhS2efqoh_9M1b_A9DtKTuoqfmkn83AbJzwnPi',
+}
+type Collection = keyof typeof collections
+type Reader = Pick<WalletBridgePort, 'runMethod'>
+export function dnsCollection(address?: string): Collection | undefined {
+  if (!address) return
+  try {
+    const parsed = parseMainnetAddress(address).toString()
+    if (collections.ton === parsed) return 'ton'
+    if (collections.telegram === parsed) return 'telegram'
+  } catch {
+    return undefined
+  }
+}
+
+const category = (name: string) => createHash('sha256').update(name).digest('hex')
+const keys = {
+  wallet: category('wallet'),
+  site: category('site'),
+  storageBag: category('storage'),
+  resolver: category('dns_next_resolver'),
+  messenger: category('msg_id'),
+}
+const tags = { wallet: 0x9fd3, adnl: 0xad01, storage: 0x7473, resolver: 0xba93, text: 0x1eda }
+type RecordKind = 'wallet' | 'adnl' | 'siteStorage' | 'storageBag' | 'resolver' | 'messenger' | 'text' | 'unknown'
+interface DnsRecord {
+  key: string
+  kind: RecordKind
+  value: string
+}
+
+function readText(slice: ReturnType<Cell['beginParse']>): string {
+  const count = slice.loadUint(8)
+  const bytes: Buffer[] = []
+  for (let i = 0; i < count; i++) {
+    if (i) slice = slice.loadRef().beginParse()
+    bytes.push(slice.loadBuffer(slice.loadUint(8)))
+  }
+  return new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(bytes))
+}
+
+function decodeRecord(key: string, cell: Cell): DnsRecord {
+  const unknownRecord = (): DnsRecord => ({ key, kind: 'unknown', value: cell.toBoc().toString('base64') })
+  try {
+    const slice = cell.beginParse()
+    const tag = slice.loadUint(16)
+    if (key === keys.wallet && tag === tags.wallet)
+      return { key, kind: 'wallet', value: slice.loadAddress().toString({ bounceable: false }) }
+    if (key === keys.resolver && tag === tags.resolver)
+      return { key, kind: 'resolver', value: slice.loadAddress().toString() }
+    if (key === keys.site && tag === tags.adnl)
+      return { key, kind: 'adnl', value: slice.loadBuffer(32).toString('hex') }
+    if ((key === keys.site || key === keys.storageBag) && tag === tags.storage)
+      return {
+        key,
+        kind: key === keys.site ? 'siteStorage' : 'storageBag',
+        value: slice.loadBuffer(32).toString('hex'),
+      }
+    if (tag === tags.text && (key === keys.messenger || !Object.values(keys).includes(key)))
+      return { key, kind: key === keys.messenger ? 'messenger' : 'text', value: readText(slice) }
+  } catch {
+    return unknownRecord()
+  }
+  return unknownRecord()
+}
+
+function asCell(value: unknown): Cell {
+  if (typeof value !== 'string') throw new Error('Missing DNS cell')
+  return Cell.fromBase64(value)
+}
+
+export async function readNftDns(bridge: Reader, address: string) {
+  const item = parseMainnetAddress(address)
+  const target = item.toString()
+  const run = async (method: string, params?: unknown[]) => stack(await bridge.runMethod(target, method, params))
+  const [initialized, index, collection, owner] = await run('get_nft_data')
+  if (stackInteger(initialized) !== -1n) throw new Error('Uninitialized NFT')
+  const kind = dnsCollection(stackAddress(collection).toString())
+  if (!kind) throw new Error('Unsupported DNS collection')
+  const canonical = stack(
+    await bridge.runMethod(collections[kind], 'get_nft_address_by_index', [stackInteger(index).toString()])
+  )
+  if (!stackAddress(canonical[0]).equals(item)) throw new Error('DNS collection mismatch')
+  const ton = kind === 'ton'
+  const rootSlice = { type: 'slice', boc: beginCell().storeUint(0, 8).endCell().toBoc().toString('base64') }
+  const [[bits, records], [label], sale, renewAt] = await Promise.all([
+    run('dnsresolve', [rootSlice, 0]),
+    run(ton ? 'get_domain' : 'get_telemint_token_name'),
+    run(ton ? 'get_auction_info' : 'get_telemint_auction_config').catch(() => null),
+    ton
+      ? run('get_last_fill_up_time')
+          .then(([value]) => {
+            const last = Number(stackInteger(value))
+            return last > 0 && last < 2 ** 40 ? last + 31622400 : null
+          })
+          .catch(() => null)
+      : null,
+  ])
+  if (stackInteger(bits) !== 8n) throw new Error('Incomplete DNS response')
+  const domain = asCell(label).beginParse().loadStringTail()
+  if (!/^[a-zA-Z0-9_-]{1,126}$/.test(domain)) throw new Error('Invalid DNS label')
+  const dictionary = records === null ? null : asCell(records)
+  const entries = dictionary
+    ? Dictionary.loadDirect(Dictionary.Keys.BigUint(256), Dictionary.Values.Cell(), dictionary)
+    : null
+  const values: DnsRecord[] = []
+  if (entries) for (const [key, cell] of entries) values.push(decodeRecord(key.toString(16).padStart(64, '0'), cell))
+  const auctionInactive =
+    sale !== null &&
+    sale.length === (ton ? 3 : 6) &&
+    sale[0] === null &&
+    sale.slice(1).every((v) => stackInteger(v) === 0n)
+  const ownerAddress = asCell(owner).beginParse().loadMaybeAddress()
+  return {
+    kind,
+    renewAt,
+    name: domain + (ton ? '.ton' : '.t.me'),
+    owner: ownerAddress?.toRawString() ?? null,
+    available: auctionInactive,
+    revision: dictionary?.hash().toString('hex') ?? 'empty',
+    records: values,
+  }
+}
+
+type Info = Awaited<ReturnType<typeof readNftDns>>
+type RecordAction =
+  | { op: 'set'; kind: Exclude<RecordKind, 'unknown'>; value: string; key?: string; category?: string }
+  | { op: 'delete'; key: string }
+
+type DnsAction = RecordAction | { op: 'transfer'; recipient: string } | { op: 'renew'; expectedDate: number }
+
+export interface DnsReview {
+  name: string
+  operation: DnsAction['op']
+  field?: string
+  value?: string
+}
+
+function invalid(): never {
+  throw new WalletEngineError('INVALID_DNS_RECORD', 'Invalid DNS record')
+}
+
+function textCell(value: string): Cell {
+  const bytes = Buffer.from(value, 'utf8')
+  if (bytes.length > 8192) invalid()
+  const count = 1 + Math.ceil(Math.max(0, bytes.length - 123) / 125)
+  let next: Cell | undefined
+  for (let i = count - 1; i >= 0; i--) {
+    const start = i === 0 ? 0 : 123 + (i - 1) * 125
+    const chunk = bytes.subarray(start, start + (i === 0 ? 123 : 125))
+    const builder = beginCell()
+    if (i === 0) builder.storeUint(tags.text, 16).storeUint(count, 8)
+    builder.storeUint(chunk.length, 8).storeBuffer(chunk)
+    if (next) builder.storeRef(next)
+    next = builder.endCell()
+  }
+  return next!
+}
+
+function encodeRecord(kind: Exclude<RecordKind, 'unknown'>, value: string): Cell {
+  if (kind === 'text') return textCell(value)
+  if (kind === 'messenger') {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(value) || Buffer.from(value, 'base64url').toString('base64url') !== value) invalid()
+    return textCell(value)
+  }
+  const format = kind === 'siteStorage' || kind === 'storageBag' ? 'storage' : kind
+  const builder = beginCell().storeUint(tags[format], 16)
+  if (format === 'adnl' || format === 'storage') {
+    if (!/^[0-9a-fA-F]{64}$/.test(value)) invalid()
+    builder.storeBuffer(Buffer.from(value, 'hex'))
+  } else {
+    let address: Address
+    try {
+      address = parseMainnetAddress(value)
+    } catch {
+      invalid()
+    }
+    builder.storeAddress(address)
+  }
+  if (kind === 'wallet' || kind === 'adnl') builder.storeUint(0, 8)
+  return builder.endCell()
+}
+
+function changeRecord(key: string, value?: Cell) {
+  const body = beginCell().storeUint(0x4eb1f0f9, 32).storeBuffer(randomBytes(8)).storeBuffer(Buffer.from(key, 'hex'))
+  if (value) body.storeRef(value)
+  return body.endCell().toBoc().toString('base64')
+}
+
+function reviewField(kind: RecordKind, name: string) {
+  if (kind === 'adnl') return 'site (ADNL)'
+  if (kind === 'siteStorage') return 'site (TON Storage)'
+  if (kind === 'storageBag') return 'storage'
+  return kind === 'text' ? name : kind
+}
+
+function recordChange(info: Info, action: RecordAction) {
+  if (action.op === 'delete') {
+    const record = info.records.find((r) => r.key === action.key)
+    if (!record || record.kind === 'unknown') invalid()
+    return { key: record.key, field: reviewField(record.kind, record.key) }
+  }
+  const { kind, value } = action
+  let key: string
+  if (kind === 'text') {
+    if (action.key) {
+      if (action.category || !info.records.some((r) => r.key === action.key && r.kind === 'text')) invalid()
+      key = action.key
+    } else {
+      if (!action.category || !/^[A-Za-z0-9_.-]{1,126}$/.test(action.category)) invalid()
+      key = category(action.category)
+      if (info.records.some((r) => r.key === key)) invalid()
+    }
+    if (Object.values(keys).includes(key)) invalid()
+  } else {
+    key = kind === 'adnl' || kind === 'siteStorage' ? keys.site : keys[kind]
+    if (action.category || (action.key && action.key !== key)) invalid()
+  }
+  const existing = info.records.find((r) => r.key === key)
+  if (existing?.kind === 'unknown') invalid()
+  const cell = encodeRecord(kind, value)
+  const record = decodeRecord(key, cell)
+  if (record.kind !== kind || (existing?.kind === kind && existing.value === record.value)) invalid()
+  return { key, field: reviewField(kind, action.category ?? key), cell, value: record.value }
+}
+
+export async function prepareDnsAction(
+  bridge: Reader,
+  address: string,
+  owner: string,
+  revision: string,
+  action: DnsAction,
+  assertCurrent: () => void
+) {
+  const target = parseMainnetAddress(address).toString()
+  const check = async () => {
+    assertCurrent()
+    const info = await readNftDns(bridge, target)
+    assertCurrent()
+    if (info.owner !== owner || !info.available || info.revision !== revision)
+      throw new WalletEngineError('DNS_CHANGED', 'Name changed or unavailable')
+    return info
+  }
+  const info = await check()
+  const name = info.name
+  if (action.op === 'transfer') {
+    let recipient: Address
+    try {
+      recipient = parseMainnetAddress(action.recipient)
+    } catch {
+      invalid()
+    }
+    if (recipient.workChain !== 0 || recipient.toRawString() === owner || recipient.equals(parseMainnetAddress(target)))
+      invalid()
+    const newOwner = recipient.toString({ bounceable: false })
+    const [message] = await resolveStructuredTransfers(
+      [{ type: 'nft', nftAddress: target, newOwner }],
+      owner,
+      bridge,
+      assertCurrent
+    )
+    const review: DnsReview = { name, operation: 'transfer', value: newOwner }
+    return { review, check, message, confirmed: (next: Info) => next.owner === recipient.toRawString() }
+  }
+  if (action.op === 'renew') {
+    const zero = '0'.repeat(64)
+    if (
+      info.kind !== 'ton' ||
+      !info.renewAt ||
+      action.expectedDate !== info.renewAt ||
+      info.records.some((r) => r.key === zero)
+    )
+      invalid()
+    const review: DnsReview = { name, operation: 'renew' }
+    return {
+      review,
+      check: async () => {
+        const current = await check()
+        if (current.renewAt !== action.expectedDate) throw new WalletEngineError('DNS_CHANGED', 'Renewal date changed')
+      },
+      message: { address: target, amount: '15000000', payload: changeRecord(zero) },
+      confirmed: (next: Info) =>
+        next.owner === owner &&
+        next.revision === revision &&
+        next.renewAt !== null &&
+        next.renewAt > action.expectedDate,
+    }
+  }
+  const { key, field, cell, value } = recordChange(info, action)
+  const review: DnsReview = { name, operation: action.op, field, value }
+  return {
+    review,
+    check,
+    message: { address: target, amount: '50000000', payload: changeRecord(key, cell) },
+    confirmed: (next: Info) =>
+      next.owner === owner &&
+      (cell
+        ? next.records.some((r) => r.key === key && r.value === value && action.op === 'set' && r.kind === action.kind)
+        : !next.records.some((r) => r.key === key)),
+  }
+}

@@ -7,6 +7,8 @@ import type { WalletTransaction } from '@shared/types'
 const walletMock = vi.hoisted(() => ({
   state: {} as Record<string, unknown>,
   getJettons: vi.fn(),
+  nftDns: vi.fn(),
+  changeNftDns: vi.fn(),
   getNfts: vi.fn(),
   cancelCreation: vi.fn().mockResolvedValue(undefined),
   takeCreatedWalletBackup: vi.fn(),
@@ -42,6 +44,8 @@ vi.mock('@/features/wallet/client', () => ({
     cancelCreation: walletMock.cancelCreation,
     setSensitiveDisplay: vi.fn(),
     getJettons: walletMock.getJettons,
+    nftDns: walletMock.nftDns,
+    changeNftDns: walletMock.changeNftDns,
     getNfts: walletMock.getNfts,
   },
 }))
@@ -117,6 +121,8 @@ describe('wallet transaction navigation', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     walletMock.state = storeState()
     walletMock.getJettons.mockReset()
+    walletMock.nftDns.mockReset()
+    walletMock.changeNftDns.mockReset()
     walletMock.getNfts.mockReset()
     walletMock.cancelCreation.mockClear()
     walletMock.takeCreatedWalletBackup.mockReset()
@@ -381,6 +387,44 @@ describe('wallet transaction navigation', () => {
     expect(item?.textContent).toContain(nft.name)
     expect(item?.textContent).toContain(nft.collection)
   })
+
+  it.each(['ton', 'telegram'] as const)(
+    'manages %s records in the existing NFT view and preserves them on cancellation',
+    async (kind) => {
+      const { WalletNftDetail } = await import('../TransactionList')
+      const nft = { address: 'item', dnsKind: kind }
+      const key = 'a'.repeat(64)
+      walletMock.nftDns.mockResolvedValue({
+        name: 'alice',
+        kind,
+        session: 1,
+        revision: 'rev',
+        editable: true,
+        renewAt: kind === 'ton' ? 1900000000 : null,
+        records: [{ key, kind: 'wallet', value: 'before' }],
+      })
+      walletMock.changeNftDns.mockResolvedValueOnce('cancelled')
+      await act(async () =>
+        root.render(
+          <WalletNftDetail nft={nft} compact={kind === 'telegram'} onBack={vi.fn()} onTransferred={vi.fn()} />
+        )
+      )
+      const button = (label: string) =>
+        Array.from(container.querySelectorAll('button')).find((b) => b.textContent === label)
+      expect(Boolean(button('nftDns.renew'))).toBe(kind === 'ton')
+      expect(button('nftDns.transfer')).toBeDefined()
+      await act(async () => button('common:buttons.edit')!.click())
+      await act(async () => button('common:buttons.delete')!.click())
+      expect(walletMock.changeNftDns).toHaveBeenCalledWith({
+        address: 'item',
+        action: { op: 'delete', key },
+        revision: 'rev',
+        session: 1,
+      })
+      expect(container.querySelector('textarea')?.value).toBe('before')
+      expect(walletMock.nftDns).toHaveBeenCalledTimes(1)
+    }
+  )
 
   it('returns to the sidebar overview when the selected transaction disappears', async () => {
     const { WalletSidebar } = await import('../WalletSidebar')

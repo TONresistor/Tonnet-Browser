@@ -26,6 +26,9 @@ import type {
   walletGetBalanceContract,
   walletGetHistoryContract,
   walletGetJettonsContract,
+  walletChangeNftDnsContract,
+  WalletNftDnsRequest,
+  walletNftDnsContract,
   walletGetNftsContract,
   walletGetStateContract,
   walletGetSnapshotContract,
@@ -416,6 +419,9 @@ const electronAPI = {
       invokeChannel<typeof walletGetHistoryContract>(IPC_CHANNELS.WALLET_GET_HISTORY, limit),
     getJettons: (offset: number) =>
       invokeChannel<typeof walletGetJettonsContract>(IPC_CHANNELS.WALLET_GET_JETTONS, offset),
+    changeNftDns: (request: WalletNftDnsRequest) =>
+      invokeChannel<typeof walletChangeNftDnsContract>(IPC_CHANNELS.WALLET_CHANGE_NFT_DNS, request),
+    nftDns: (address: string) => invokeChannel<typeof walletNftDnsContract>(IPC_CHANNELS.WALLET_NFT_DNS, address),
     getNfts: (offset: number) => invokeChannel<typeof walletGetNftsContract>(IPC_CHANNELS.WALLET_GET_NFTS, offset),
     clearHistory: () => invokeChannel<typeof walletClearHistoryContract>(IPC_CHANNELS.WALLET_CLEAR_HISTORY),
     exportKey: () => invokeChannel<typeof walletExportKeyContract>(IPC_CHANNELS.WALLET_EXPORT_KEY),

@@ -1,0 +1,194 @@
+import { Address, beginCell, Cell, Dictionary } from '@ton/core'
+import { createHash } from 'node:crypto'
+import { describe, it, expect, vi } from 'vitest'
+import { readNftDns, prepareDnsAction } from '../nft-dns'
+
+const ton = 'EQC3dNlesgVD8YbAazcauIrXBPfiVhMMr5YYk2in0Mtsz0Bz'
+const telegram = 'EQCA14o1-VWhS2efqoh_9M1b_A9DtKTuoqfmkn83AbJzwnPi'
+const owner = Address.parseRaw('0:' + '11'.repeat(32))
+const item = Address.parseRaw('0:' + '22'.repeat(32))
+const boc = (cell: Cell) => cell.toBoc().toString('base64')
+const addr = (address: Address) => boc(beginCell().storeAddress(address).endCell())
+const hash = (s: string) => BigInt('0x' + createHash('sha256').update(s).digest('hex'))
+function fixture(collection = ton) {
+  const records = Dictionary.empty(Dictionary.Keys.BigUint(256), Dictionary.Values.Cell())
+  const state = { owner, canonical: item, listed: false, records, stamp: 1700000000 }
+  const runMethod = vi.fn(async (_address: string, method: string, params?: unknown[]) => {
+    const result = (stack: unknown[]) => ({ exit_code: 0, stack })
+    switch (method) {
+      case 'get_last_fill_up_time':
+        return result([String(state.stamp)])
+      case 'get_nft_data':
+        return result(['-1', '42', addr(Address.parse(collection)), addr(state.owner)])
+      case 'get_nft_address_by_index':
+        return result([addr(state.canonical)])
+      case 'get_telemint_token_name':
+      case 'get_domain':
+        return result([boc(beginCell().storeStringTail('alice').endCell())])
+      case 'get_auction_info':
+        return result([null, '0', '0'])
+      case 'get_telemint_auction_config':
+        return result([state.listed ? addr(owner) : null, '0', '0', '0', '0', '0'])
+      case 'dnsresolve':
+        expect(params?.[1]).toBe(0)
+        return result(['8', records.size ? boc(beginCell().storeDictDirect(records).endCell()) : null])
+      default:
+        throw new Error(method)
+    }
+  })
+  return { state, runMethod }
+}
+
+describe('NFT DNS', () => {
+  it.each([ton, telegram])(
+    'reads the full record dictionary and preserves unknown values for %s',
+    async (collection) => {
+      const f = fixture(collection)
+      const read = () => readNftDns(f, item.toString())
+      expect((await read()).records).toEqual([])
+      f.state.records.set(
+        hash('wallet'),
+        beginCell().storeUint(0x9fd3, 16).storeAddress(owner).storeUint(0, 8).endCell()
+      )
+      f.state.records.set(3n, beginCell().storeUint(0xffff, 16).endCell())
+      const info = await read()
+      expect(info.available).toBe(true)
+      expect(info.records).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ kind: 'wallet', value: owner.toString({ bounceable: false }) }),
+          expect.objectContaining({ kind: 'unknown' }),
+        ])
+      )
+      f.state.canonical = owner
+      await expect(read()).rejects.toThrow('collection mismatch')
+    }
+  )
+  it('disables changes for listed usernames', async () => {
+    const f = fixture(telegram)
+    f.state.listed = true
+    expect((await readNftDns(f, item.toString())).available).toBe(false)
+  })
+})
+
+type Change = Parameters<typeof prepareDnsAction>[4]
+function prepare(f: ReturnType<typeof fixture>, action: Change) {
+  return readNftDns(f, item.toString()).then((info) =>
+    prepareDnsAction(f, item.toString(), owner.toRawString(), info.revision, action, () => {})
+  )
+}
+
+function applyRecord(f: ReturnType<typeof fixture>, payload: string) {
+  const body = Cell.fromBase64(payload).beginParse()
+  expect(body.loadUint(32)).toBe(0x4eb1f0f9)
+  body.skip(64)
+  const key = body.loadUintBig(256)
+  if (body.remainingRefs) f.state.records.set(key, body.loadRef())
+  else f.state.records.delete(key)
+  body.endParse()
+  return key
+}
+
+describe('record changes', () => {
+  it.each([ton, telegram])('round trips one record at a time and retains unknown keys for %s', async (collection) => {
+    const f = fixture(collection)
+    const sentinel = beginCell().storeBit(true).endCell()
+    f.state.records.set(7n, sentinel)
+    const changes: Change[] = [
+      { op: 'set', kind: 'wallet', value: owner.toString() },
+      { op: 'set', kind: 'adnl', value: 'ab'.repeat(32) },
+      { op: 'set', kind: 'storageBag', value: 'ef'.repeat(32) },
+      { op: 'set', kind: 'siteStorage', value: 'cd'.repeat(32) },
+      { op: 'set', kind: 'resolver', value: item.toString() },
+      { op: 'set', kind: 'messenger', value: Buffer.alloc(32, 19).toString('base64url') },
+      { op: 'set', kind: 'text', value: 'été'.repeat(115), category: 'profile' },
+    ]
+    for (const action of changes) {
+      const plan = await prepare(f, action)
+      expect(plan.confirmed(await readNftDns(f, item.toString()))).toBe(false)
+      applyRecord(f, plan.message.payload!)
+      if (action.op === 'set' && action.kind === 'adnl')
+        expect(f.state.records.get(hash('site'))!.bits.toString()).toBe('AD01' + 'AB'.repeat(32) + '00')
+      expect(plan.confirmed(await readNftDns(f, item.toString()))).toBe(true)
+    }
+    expect(f.state.records.size).toBe(7)
+    expect(f.state.records.get(hash('msg_id'))!.beginParse().loadUint(16)).toBe(0x1eda)
+    const site = f.state.records.get(hash('site'))!
+    const bag = f.state.records.get(hash('storage'))!
+    expect(site.bits.toString()).toBe('7473' + 'CD'.repeat(32))
+    expect(bag.bits.toString()).toBe('7473' + 'EF'.repeat(32))
+    const removeBag = await prepare(f, { op: 'delete', key: hash('storage').toString(16).padStart(64, '0') })
+    expect(applyRecord(f, removeBag.message.payload!)).toBe(hash('storage'))
+    expect(f.state.records.get(hash('site'))).toBe(site)
+    const key = hash('profile').toString(16).padStart(64, '0')
+    const edit = await prepare(f, { op: 'set', kind: 'text', key, value: 'updated' })
+    expect(applyRecord(f, edit.message.payload!)).toBe(hash('profile'))
+    const remove = await prepare(f, { op: 'delete', key })
+    expect(applyRecord(f, remove.message.payload!)).toBe(hash('profile'))
+    expect(remove.confirmed(await readNftDns(f, item.toString()))).toBe(true)
+    expect(f.state.records.get(7n)).toBe(sentinel)
+  })
+  it('rejects reserved text keys and stale data before signing', async () => {
+    const f = fixture()
+    await expect(prepare(f, { op: 'set', kind: 'text', category: 'wallet', value: 'abc' })).rejects.toMatchObject({
+      code: 'INVALID_DNS_RECORD',
+    })
+    const plan = await prepare(f, { op: 'set', kind: 'wallet', value: owner.toString() })
+    f.state.records.set(5n, beginCell().endCell())
+    await expect(plan.check()).rejects.toMatchObject({ code: 'DNS_CHANGED' })
+  })
+})
+
+it('renews a .ton without replacing records and never renews usernames or an unknown date', async () => {
+  const f = fixture()
+  f.state.records.set(hash('profile'), beginCell().storeBit(false).endCell())
+  const info = await readNftDns(f, item.toString())
+  const action = { op: 'renew' as const, expectedDate: f.state.stamp + 31622400 }
+  expect(info.renewAt).toBe(action.expectedDate)
+  const renew = await prepare(f, action)
+  expect(applyRecord(f, renew.message.payload!)).toBe(0n)
+  expect(renew.confirmed(info)).toBe(false)
+  f.state.stamp += 600
+  expect(renew.confirmed(await readNftDns(f, item.toString()))).toBe(true)
+  await expect(renew.check()).rejects.toMatchObject({ code: 'DNS_CHANGED' })
+  f.state.stamp = 0
+  expect((await readNftDns(f, item.toString())).renewAt).toBeNull()
+  await expect(prepare(f, action)).rejects.toThrow()
+  await expect(prepare(fixture(telegram), action)).rejects.toThrow()
+})
+
+it.each([ton, telegram])(
+  'prepares only the NFT transfer and checks the actual new owner for %s',
+  async (collection) => {
+    const f = fixture(collection)
+    const recipient = Address.parseRaw('0:' + '77'.repeat(32))
+    const plan = await prepare(f, { op: 'transfer', recipient: recipient.toString() })
+    const body = Cell.fromBase64(plan.message.payload!).beginParse()
+    expect(body.loadUint(32)).toBe(0x5fcc3d14)
+    body.skip(64)
+    expect(body.loadAddress().equals(recipient)).toBe(true)
+    expect(body.loadAddress().equals(owner)).toBe(true)
+    expect(plan.confirmed(await readNftDns(f, item.toString()))).toBe(false)
+    f.state.owner = recipient
+    expect(plan.confirmed(await readNftDns(f, item.toString()))).toBe(true)
+    await expect(plan.check()).rejects.toMatchObject({ code: 'DNS_CHANGED' })
+  }
+)
+
+it('distinguishes a failed lookup from an empty dictionary and checks the signing session again', async () => {
+  const f = fixture()
+  f.runMethod.mockRejectedValueOnce(new Error('offline'))
+  await expect(readNftDns(f, item.toString())).rejects.toThrow('offline')
+  const session = vi.fn()
+  const plan = await prepareDnsAction(
+    f,
+    item.toString(),
+    owner.toRawString(),
+    'empty',
+    { op: 'set', kind: 'resolver', value: item.toString() },
+    session
+  )
+  session.mockImplementation(() => {
+    throw new Error('wallet switched')
+  })
+  await expect(plan.check()).rejects.toThrow('wallet switched')
+})
