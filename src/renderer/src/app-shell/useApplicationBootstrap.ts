@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { loadBookmarksFromMain } from '@/features/bookmarks/store'
 import { usePreferencesStore } from '@/features/settings/preferences-store'
 import { useThemeStore } from '@/features/themes/public'
-import { useWalletStore } from '@/features/wallet/store'
+import { initializeWallet } from '@/features/wallet/public'
 import { useProxyRuntimeStatus } from '@/features/proxy/useProxyRuntimeStatus'
 import { useMessengerRuntime } from '@/features/messenger/useMessengerRuntime'
 
@@ -13,7 +13,7 @@ export function useApplicationBootstrap(): void {
   useEffect(() => {
     void usePreferencesStore.getState().loadFromMain()
     void useThemeStore.getState().load()
-    void useWalletStore.getState().init()
+    void initializeWallet()
     void loadBookmarksFromMain()
   }, [])
 }

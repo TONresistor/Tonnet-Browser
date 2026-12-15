@@ -88,30 +88,20 @@ function platform(): string {
 
 export class TonConnectService {
   private availability: 'pending' | 'ready' | 'unavailable' = 'pending'
-  private wallet: TonConnectWalletPort
-  private sessionStore: TonConnectSessionStore
-  private approval: TonConnectApprovalPort
-  private manifestLoader: TonConnectManifestLoader
-  private eventDelivery: TonConnectEventDeliveryPort
-  private signingWorkflow: TonConnectSigningWorkflow
+  private readonly signingWorkflow: TonConnectSigningWorkflow
   private sessionGeneration = 0
-  private pendingRequests = new Map<string, Set<AbortController>>()
+  private readonly pendingRequests = new Map<string, Set<AbortController>>()
   private lastGrantedAt = 0
   // Per-domain so one noisy tonsite cannot exhaust another's request budget.
-  private limiter = new KeyedRateLimiter(10, 1000)
+  private readonly limiter = new KeyedRateLimiter(10, 1000)
 
   constructor(
-    wallet: TonConnectWalletPort,
-    sessionStore: TonConnectSessionStore,
-    approval: TonConnectApprovalPort,
-    manifestLoader: TonConnectManifestLoader,
-    eventDelivery: TonConnectEventDeliveryPort
+    private readonly wallet: TonConnectWalletPort,
+    private readonly sessionStore: TonConnectSessionStore,
+    private readonly approval: TonConnectApprovalPort,
+    private readonly manifestLoader: TonConnectManifestLoader,
+    private readonly eventDelivery: TonConnectEventDeliveryPort
   ) {
-    this.wallet = wallet
-    this.sessionStore = sessionStore
-    this.approval = approval
-    this.manifestLoader = manifestLoader
-    this.eventDelivery = eventDelivery
     this.signingWorkflow = new TonConnectSigningWorkflow(wallet, approval)
   }
 
@@ -162,9 +152,7 @@ export class TonConnectService {
         case 'send':
           return await this.send(domain, event, payload.message)
         case 'disconnect':
-          this.cancelRequests(domain)
-          await this.sessionStore.delete(domain)
-          this.limiter.forget(domain)
+          await this.removeSession(domain)
           return { id: '0', result: {} }
         default:
           return connectError(CONNECT_ERROR.BAD_REQUEST, 'Unknown method')
@@ -189,9 +177,13 @@ export class TonConnectService {
   async disconnectSession(domain: string): Promise<void> {
     this.assertAvailable()
     const event = this.disconnectEvent(domain)
+    await this.removeSession(domain, event)
+  }
+
+  private async removeSession(domain: string, notification?: DisconnectEvent): Promise<void> {
     this.cancelRequests(domain)
     await this.sessionStore.delete(domain)
-    this.eventDelivery.emitDisconnect(domain, event)
+    if (notification) this.eventDelivery.emitDisconnect(domain, notification)
     this.limiter.forget(domain)
   }
 
@@ -369,13 +361,18 @@ export class TonConnectService {
     return { event: 'connect', id: 0, payload: { items, device: this.buildDeviceInfo() } }
   }
 
-  private restore(domain: string, event: TonConnectRequestContext): ConnectEvent {
+  private sessionForSender(domain: string, event: TonConnectRequestContext) {
     const session = this.sessionStore.get(domain)
     const account = this.wallet.getTonConnectAccount()
-    if (!session || !account || !sameAddress(session.address, account.addressRaw)) {
-      return connectError(CONNECT_ERROR.UNKNOWN_APP, 'Unknown app')
-    }
+    if (!session || !account || !sameAddress(session.address, account.addressRaw)) return null
     this.eventDelivery.track(domain, event.sender)
+    return { session, account }
+  }
+
+  private restore(domain: string, event: TonConnectRequestContext): ConnectEvent {
+    const active = this.sessionForSender(domain, event)
+    if (!active) return connectError(CONNECT_ERROR.UNKNOWN_APP, 'Unknown app')
+    const { account } = active
     return {
       event: 'connect',
       id: 0,
@@ -398,17 +395,12 @@ export class TonConnectService {
     if (!message || typeof message.id !== 'string' || typeof message.method !== 'string') {
       return rpcError('0', TONCONNECT_ERROR.BAD_REQUEST, 'Malformed request')
     }
-    const session = this.sessionStore.get(domain)
-    const account = this.wallet.getTonConnectAccount()
-    if (!session || !account || !sameAddress(session.address, account.addressRaw)) {
-      return rpcError(message.id, TONCONNECT_ERROR.UNKNOWN_APP, 'Unknown app')
-    }
-    this.eventDelivery.track(domain, event.sender)
+    const active = this.sessionForSender(domain, event)
+    if (!active) return rpcError(message.id, TONCONNECT_ERROR.UNKNOWN_APP, 'Unknown app')
+    const { session } = active
 
     if (message.method === 'disconnect') {
-      this.cancelRequests(domain)
-      await this.sessionStore.delete(domain)
-      this.limiter.forget(domain)
+      await this.removeSession(domain)
       return { id: message.id, result: {} }
     }
 

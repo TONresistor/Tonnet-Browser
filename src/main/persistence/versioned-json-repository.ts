@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs'
 import type { z } from 'zod'
 import { writeFileAtomic } from '../utils/secure-fs'
-import { assertSupportedSchemaVersion, UnsupportedSchemaVersionError } from './schema-version'
+import { readSupportedVersion, UnsupportedSchemaVersionError } from './schema-version'
 
 export interface VersionedJsonRepositoryOptions<T> {
   filePath: string
@@ -51,8 +51,7 @@ export class VersionedJsonRepository<T> {
   private async parse(raw: string): Promise<T> {
     try {
       const parsed: unknown = JSON.parse(raw)
-      const storedVersion = readStoredVersion(parsed)
-      assertSupportedSchemaVersion(storedVersion, this.options.version, this.options.filePath)
+      const storedVersion = readSupportedVersion(parsed, this.options.version, this.options.filePath)
       const migrated = this.options.migrate(parsed, storedVersion)
       return this.options.schema.parse(migrated)
     } catch (error) {
@@ -89,10 +88,4 @@ export class VersionedJsonRepository<T> {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     })
   }
-}
-
-function readStoredVersion(value: unknown): number {
-  if (!value || typeof value !== 'object') return 0
-  const version = (value as { schemaVersion?: unknown }).schemaVersion
-  return typeof version === 'number' && Number.isInteger(version) && version >= 0 ? version : 0
 }

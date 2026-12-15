@@ -147,6 +147,13 @@ describe('wallet transaction navigation', () => {
         await act(async () => root.render(<WalletSidebar onClose={vi.fn()} />))
       }
 
+      expect(walletMock.state.init).toHaveBeenCalledOnce()
+      expect(walletMock.state.loadHistory).toHaveBeenCalledOnce()
+      const refresh = container.querySelector<HTMLButtonElement>('button[aria-label="page.refresh"]')
+      await act(async () => refresh?.click())
+      expect(walletMock.state.refreshBalance).toHaveBeenCalledOnce()
+      expect(walletMock.state.loadHistory).toHaveBeenCalledTimes(2)
+
       const address = container.querySelector<HTMLButtonElement>('button[aria-label="receive.copyAria"]')
       const qr = container.querySelector<HTMLButtonElement>('button[aria-label="tabs.receive"]')
       if (!address || !qr) throw new Error('Expected balance card actions')
@@ -191,6 +198,43 @@ describe('wallet transaction navigation', () => {
       expect(receive.getAttribute('aria-expanded')).toBe('false')
     }
   )
+
+  it('ignores stale discovery results after editing a recovery phrase', async () => {
+    const { WalletPage } = await import('../WalletPage')
+    const candidate = { version: 'v4R2', address: 'fixture-address', balance: null }
+    let resolveFirst!: (accounts: (typeof candidate)[]) => void
+    const pending = new Promise<(typeof candidate)[]>((resolve) => {
+      resolveFirst = resolve
+    })
+    const discoverAccounts = vi
+      .fn()
+      .mockReturnValueOnce(pending)
+      .mockResolvedValueOnce([{ ...candidate, version: 'v5R1' }])
+    walletMock.state = { ...walletMock.state, decryptFailed: true, discoverAccounts }
+    await act(async () => root.render(<WalletPage />))
+    const phrase = container.querySelector('textarea')
+    if (!phrase) throw new Error('Expected recovery input')
+    const changePhrase = (word: string) => {
+      const value = Array(24).fill(word).join(' ')
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(phrase, value)
+      phrase.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    const find = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === 'accounts.find'
+    )
+    if (!find) throw new Error('Expected account discovery')
+    expect(find.disabled).toBe(true)
+    await act(async () => changePhrase('first-fixture'))
+    await act(async () => find.click())
+    expect(find.disabled).toBe(true)
+    await act(async () => changePhrase('second-fixture'))
+    await act(async () => find.click())
+    expect(container.textContent).toContain('v5R1')
+    await act(async () => resolveFirst([candidate]))
+    expect(container.textContent).not.toContain('v4R2')
+    expect(container.textContent).toContain('v5R1')
+    expect(walletMock.state.importWallet).not.toHaveBeenCalled()
+  })
 
   it('drills into transaction details inside the sidebar and returns to its overview', async () => {
     const { WalletSidebar } = await import('../WalletSidebar')

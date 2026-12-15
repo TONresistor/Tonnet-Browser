@@ -10,6 +10,7 @@ import { createLogger } from '../../shared/logger'
 import { emitContractToRenderer } from '../events/renderer-events'
 import {
   BrowserUrlSchema,
+  browserShortcutContract,
   contextOpenLinkContract,
   pageFaviconContract,
   pageLoadingContract,
@@ -50,6 +51,7 @@ export interface TabEventDeps {
   historyManager: HistoryManager
   overlayManager: OverlayManager
   storage: TabStorageState
+  getMenuNavigation(tabId: string): { back: boolean; forward: boolean } | null
   cancelNavigation(tabId: string): void
   captureNavigation(tabId: string, view: WebContentsView): () => boolean
   handleInput: WebContentsInputHandler
@@ -60,6 +62,18 @@ export function setupViewEventListeners(view: WebContentsView, tabId: string, de
   const { historyManager, overlayManager, storage } = deps
 
   const store = new DisposableStore()
+  let startIndex: number | undefined
+
+  // Chromium moves its cursor before a traversal starts, but only on commit for a new visit.
+  store.add(
+    onWebContents(
+      view.webContents,
+      'did-start-navigation',
+      (details: Electron.WebContentsDidStartNavigationEventParams) => {
+        if (details.isMainFrame) startIndex = view.webContents.navigationHistory.getActiveIndex()
+      }
+    )
+  )
 
   store.add(onWebContents(view.webContents, 'before-input-event', deps.handleInput))
 
@@ -80,15 +94,21 @@ export function setupViewEventListeners(view: WebContentsView, tabId: string, de
 
   store.add(
     onWebContents(view.webContents, 'did-stop-loading', () => {
+      startIndex = undefined
       emitContractToRenderer(pageLoadingContract, false, tabId)
     })
   )
 
   const handleNavigate = (_e: unknown, url: string): void => {
     if (!isPublishablePageUrl(url)) return
+    const nativeIndex = view.webContents.navigationHistory.getActiveIndex()
+    const newVisit = startIndex !== undefined && nativeIndex > startIndex
+    startIndex = undefined
     emitContractToRenderer(pageNavigateContract, {
       tabId,
       url,
+      nativeIndex,
+      newVisit,
       canGoBack: view.webContents.navigationHistory.canGoBack(),
       canGoForward: view.webContents.navigationHistory.canGoForward(),
     })
@@ -111,38 +131,36 @@ export function setupViewEventListeners(view: WebContentsView, tabId: string, de
     })
   )
 
-  // Extract favicon and detect empty storage bag pages
   store.add(
     onWebContents(view.webContents, 'did-finish-load', async () => {
       const isCurrent = deps.captureNavigation(tabId, view)
-      try {
-        const favicon = await extractFavicon(view)
-        if (!isCurrent()) return
-        if (favicon) {
-          emitContractToRenderer(pageFaviconContract, favicon, tabId)
-        }
-      } catch (error) {
-        log.debug(`Failed to extract favicon for tab ${tabId}:`, error)
-      }
-
-      try {
-        if (!isCurrent()) return
-        const pageUrl = view.webContents.getURL()
-        const url = new URL(pageUrl)
-        if (url.hostname.endsWith('.ton') && !pageUrl.startsWith('data:')) {
-          const { textLen, htmlLen } = await view.webContents.executeJavaScript(
-            '({ textLen: document.body ? document.body.innerText.trim().length : 0, htmlLen: document.body ? document.body.innerHTML.trim().length : 0 })'
+      if (!isCurrent()) return
+      const pageUrl = view.webContents.getURL()
+      if (isInternalPresentationUrl(pageUrl)) return
+      const domain = URL.parse(pageUrl)?.hostname
+      // Empty pages can only fall back to Storage if the proxy found a bag.
+      // Check those first, without waiting for a second network request for the icon.
+      if (domain?.endsWith('.ton') && storage.storageBagCache?.has(domain)) {
+        try {
+          const empty = await view.webContents.executeJavaScript(
+            '!document.body || (document.body.innerHTML.trim().length < 50 && document.body.innerText.trim().length < 10)'
           )
           if (!isCurrent()) return
-          if (htmlLen < 50 && textLen < 10) {
-            log.info(`Empty page detected for ${url.hostname}, trying storage browser`)
-            loadStorageBrowser(storage, view, url.hostname, isCurrent).catch(() => {
-              log.debug('Not a storage bag or no files available')
-            })
+          if (empty) {
+            await loadStorageBrowser(storage, view, domain, isCurrent)
+            return
           }
+        } catch (error) {
+          log.debug('Storage page detection or fallback failed:', error)
         }
-      } catch (err) {
-        log.debug('Empty page detection failed:', err)
+      }
+
+      if (!isCurrent()) return
+      try {
+        const favicon = await extractFavicon(view)
+        if (favicon && isCurrent()) emitContractToRenderer(pageFaviconContract, favicon, tabId)
+      } catch (error) {
+        log.debug(`Failed to extract favicon for tab ${tabId}:`, error)
       }
     })
   )
@@ -217,10 +235,11 @@ export function setupViewEventListeners(view: WebContentsView, tabId: string, de
       }
 
       // Navigation options
+      const navigation = deps.getMenuNavigation(tabId)
       if (items.length > 0) items.push({ id: '_sep4', label: '', separator: true })
       items.push(
-        { id: 'back', label: 'Back', disabled: !view.webContents.navigationHistory.canGoBack() },
-        { id: 'forward', label: 'Forward', disabled: !view.webContents.navigationHistory.canGoForward() },
+        { id: 'back', label: 'Back', disabled: !navigation?.back },
+        { id: 'forward', label: 'Forward', disabled: !navigation?.forward },
         { id: 'reload', label: 'Reload' }
       )
 
@@ -268,12 +287,10 @@ export function setupViewEventListeners(view: WebContentsView, tabId: string, de
               void clipboard.writeText(d.url).catch((error) => log.error('Failed to copy URL:', error))
               break
             case 'back':
-              deps.cancelNavigation(tabId)
-              view.webContents.navigationHistory.goBack()
-              break
             case 'forward':
-              deps.cancelNavigation(tabId)
-              view.webContents.navigationHistory.goForward()
+              if (deps.getMenuNavigation(tabId)?.[actionType]) {
+                emitContractToRenderer(browserShortcutContract, { action: actionType })
+              }
               break
             case 'reload':
               deps.cancelNavigation(tabId)

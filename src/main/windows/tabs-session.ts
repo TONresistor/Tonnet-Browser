@@ -36,6 +36,7 @@ function partitionForIdentity(identity: string): string {
 
 export class TabSessionManager {
   private readonly domainSessions = new Map<string, Electron.Session>()
+  private readonly preparing = new Map<string, Promise<Electron.Session>>()
   private readonly tabDomains = new Map<string, string>()
   private readonly domainActivity = new Map<string, number>()
   private tonSession: Electron.Session | null = null
@@ -76,22 +77,33 @@ export class TabSessionManager {
     firstPartyIsolation = getSetting('privacy').firstPartyIsolation ?? true
   ): Promise<Electron.Session> {
     if (!this.deps) throw new Error('Tab session manager is not initialized.')
-    if (!firstPartyIsolation) {
-      this.tonSession ??= await createTonSession(this.deps, proxyPort, SESSION_PARTITION)
-      return this.tonSession
+    const cached = firstPartyIsolation ? this.domainSessions.get(domain) : this.tonSession
+    if (cached) {
+      if (firstPartyIsolation) this.updateDomainActivity(domain)
+      return cached
     }
 
-    const existing = this.domainSessions.get(domain)
-    if (existing) {
-      this.updateDomainActivity(domain)
-      return existing
+    // A partition must only install its proxy and request handlers once, even
+    // when multiple tabs open it before setProxy has completed.
+    const partition = firstPartyIsolation ? partitionForIdentity(domain) : SESSION_PARTITION
+    const pending = this.preparing.get(partition)
+    if (pending) return pending
+    const creation = createTonSession(this.deps, proxyPort, partition).then((session) => {
+      if (this.preparing.get(partition) !== creation) throw new Error('Session creation canceled')
+      if (firstPartyIsolation) {
+        this.domainSessions.set(domain, session)
+        this.updateDomainActivity(domain)
+      } else {
+        this.tonSession = session
+      }
+      return session
+    })
+    this.preparing.set(partition, creation)
+    try {
+      return await creation
+    } finally {
+      if (this.preparing.get(partition) === creation) this.preparing.delete(partition)
     }
-
-    const session = await createTonSession(this.deps, proxyPort, partitionForIdentity(domain))
-    this.domainSessions.set(domain, session)
-    this.updateDomainActivity(domain)
-    log.debug(`Created isolated session for domain: ${domain}`)
-    return session
   }
 
   async updateProxyPort(proxyPort: number): Promise<void> {
@@ -121,6 +133,7 @@ export class TabSessionManager {
     this.cookieAutoDeleteTimer = null
     this.tabDomains.clear()
     this.domainActivity.clear()
+    this.preparing.clear()
     this.domainSessions.clear()
     this.tonSession = null
     this.deps = null

@@ -104,7 +104,11 @@ function createView(id: number) {
     getURL: vi.fn(() => ''),
     getTitle: vi.fn(() => 'Retained page'),
     isLoading: vi.fn(() => false),
-    navigationHistory: { canGoBack: vi.fn(() => false), canGoForward: vi.fn(() => false) },
+    navigationHistory: {
+      getActiveIndex: vi.fn(() => 0),
+      canGoBack: vi.fn(() => false),
+      canGoForward: vi.fn(() => false),
+    },
     isDestroyed: vi.fn(() => false),
     loadURL: vi.fn(() => Promise.resolve()),
     getZoomFactor: vi.fn(() => 1),
@@ -182,6 +186,92 @@ describe('TabManager lifecycle ownership', () => {
     expect(manager.getActiveTabId()).toBe('tab-1')
     expect(sessions.getSessionForDomain).not.toHaveBeenCalled()
     expect(createBrowserView).not.toHaveBeenCalled()
+    manager.dispose()
+  })
+
+  it('keeps the last opened bookmark visible when an earlier session finishes later', async () => {
+    const window = new WindowMock()
+    const manager = new TabManager()
+    manager.attachWindow(window as never, 8080, deps)
+    const slow = deferred<object>()
+    sessions.getSessionForDomain.mockReturnValueOnce(slow.promise)
+
+    const first = manager.createTab('first', 'http://first.ton')
+    await manager.createTab('last', 'http://last.ton')
+    const lastView = manager.getActiveView()!
+    slow.resolve({})
+    await expect(first).resolves.toBe(true)
+
+    expect(manager.getActiveTabId()).toBe('last')
+    expect(manager.views.getActive()).toBe(lastView)
+    expect(window.contentView.children).toEqual([lastView])
+    const firstView = manager.views.get('first')!
+    expect(firstView.webContents.loadURL).toHaveBeenCalledWith('http://first.ton')
+    manager.switchTab('first')
+    expect(window.contentView.children).toEqual([firstView])
+    manager.dispose()
+  })
+
+  it('respects a manual selection while a new tab is waiting for its session', async () => {
+    const window = new WindowMock()
+    const manager = new TabManager()
+    manager.attachWindow(window as never, 8080, deps)
+    await manager.createTab('original', 'http://first.ton')
+    const original = manager.getActiveView()!
+    const slow = deferred<object>()
+    sessions.getSessionForDomain.mockReturnValueOnce(slow.promise)
+    const pending = manager.createTab('pending', 'http://second.ton')
+    expect(manager.getActiveTabId()).toBe('pending')
+    expect(window.contentView.children).toEqual([])
+
+    manager.switchTab('original')
+    slow.resolve({})
+    await expect(pending).resolves.toBe(true)
+    expect(manager.getActiveTabId()).toBe('original')
+    expect(window.contentView.children).toEqual([original])
+    manager.dispose()
+  })
+
+  it('restores the previous tab if the selected tab fails to open', async () => {
+    const window = new WindowMock()
+    const manager = new TabManager()
+    manager.attachWindow(window as never, 8080, deps)
+    await manager.createTab('original', 'http://first.ton')
+    const original = manager.getActiveView()!
+    sessions.getSessionForDomain.mockRejectedValueOnce(new Error('session failed'))
+
+    await expect(manager.createTab('failed', 'http://second.ton')).resolves.toBe(false)
+    expect(manager.hasTab('failed')).toBe(false)
+    expect(manager.getActiveTabId()).toBe('original')
+    expect(window.contentView.children).toEqual([original])
+    manager.dispose()
+  })
+
+  it('keeps a retained site hidden across tab switches until Back returns to it', async () => {
+    const window = new WindowMock()
+    const manager = new TabManager()
+    manager.attachWindow(window as never, 8080, deps)
+    await manager.createTab('first', 'http://first.ton')
+    const retained = manager.getActiveView()!
+    vi.mocked(retained.webContents.getURL).mockReturnValue('http://first.ton/')
+    manager.hideAllViews('first')
+    await manager.createTab('second', 'http://second.ton')
+    const other = manager.getActiveView()!
+    expect(window.contentView.children).toEqual([other])
+
+    manager.switchTab('first')
+    expect(manager.getActiveTabId()).toBe('first')
+    expect(manager.getActiveView()).toBeNull()
+    expect(window.contentView.children).toEqual([])
+    expect(manager.reloadActivePage(false)).toBe(false)
+    expect(retained.webContents.close).not.toHaveBeenCalled()
+
+    await manager.navigateInTab('first', 'http://first.ton/')
+    expect(window.contentView.children).toEqual([retained])
+    expect(retained.webContents.loadURL).toHaveBeenCalledOnce()
+    manager.switchTab('second')
+    manager.switchTab('first')
+    expect(window.contentView.children).toEqual([retained])
     manager.dispose()
   })
 

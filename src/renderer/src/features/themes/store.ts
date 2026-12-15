@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { CustomTheme } from '@shared/types'
+import type { AppearanceSettings, CustomTheme } from '@shared/types'
 import type { ThemeType } from '@shared/defaults'
 import { errorMessage } from '@shared/errors'
 import { createLogger } from '@/logger'
@@ -22,77 +22,68 @@ interface ThemeState {
   deleteTheme: (themeId: string) => Promise<void>
 }
 
-export const useThemeStore = create<ThemeState>()((set, get) => ({
-  activeTheme: 'resistance-dog',
-  customThemes: [],
-  isLoaded: false,
-  loadError: null,
-  isSaving: false,
+function savedAppearance(appearance: AppearanceSettings) {
+  return {
+    activeTheme: appearance.theme as ThemeType,
+    customThemes: appearance.customThemes,
+    isLoaded: true,
+    loadError: null,
+  }
+}
 
-  load: async () => {
-    if (get().isLoaded) return
-    if (loadRequest) return loadRequest
-    set({ loadError: null })
-    loadRequest = (async () => {
-      try {
-        const appearance = await themeClient.getAppearance()
-        set({
-          activeTheme: appearance.theme as ThemeType,
-          customThemes: appearance.customThemes,
-          isLoaded: true,
-          loadError: null,
-        })
-      } catch (error) {
-        log.error('Failed to load themes:', error)
-        set({ isLoaded: false, loadError: errorMessage(error) })
-      } finally {
-        loadRequest = null
+export const useThemeStore = create<ThemeState>()((set, get) => {
+  async function persist(patch: Partial<AppearanceSettings>) {
+    set({ isSaving: true })
+    try {
+      set(savedAppearance(await themeClient.applyAppearance(patch)))
+    } finally {
+      set({ isSaving: false })
+    }
+  }
+  return {
+    activeTheme: 'resistance-dog',
+    customThemes: [],
+    isLoaded: false,
+    loadError: null,
+    isSaving: false,
+
+    load: async () => {
+      if (get().isLoaded) return
+      if (loadRequest) return loadRequest
+      set({ loadError: null })
+      loadRequest = (async () => {
+        try {
+          set(savedAppearance(await themeClient.getAppearance()))
+        } catch (error) {
+          log.error('Failed to load themes:', error)
+          set({ isLoaded: false, loadError: errorMessage(error) })
+        } finally {
+          loadRequest = null
+        }
+      })()
+      return loadRequest
+    },
+
+    applyTheme: async (theme) => {
+      const customId = parseCustomThemeId(theme)
+      if (customId && !get().customThemes.some((candidate) => candidate.id === customId)) {
+        throw new Error('Cannot apply a custom theme that is not in the library')
       }
-    })()
-    return loadRequest
-  },
+      await persist({ theme })
+    },
 
-  applyTheme: async (theme) => {
-    const customId = parseCustomThemeId(theme)
-    if (customId && !get().customThemes.some((candidate) => candidate.id === customId)) {
-      throw new Error('Cannot apply a custom theme that is not in the library')
-    }
-    set({ isSaving: true })
-    try {
-      const appearance = await themeClient.applyAppearance({ theme })
-      set({ activeTheme: appearance.theme as ThemeType, customThemes: appearance.customThemes, isSaving: false })
-    } catch (error) {
-      set({ isSaving: false })
-      throw error
-    }
-  },
+    saveTheme: (theme) => persist({ customThemes: upsertTheme(get().customThemes, theme) }),
 
-  saveTheme: async (theme) => {
-    set({ isSaving: true })
-    try {
-      const appearance = await themeClient.applyAppearance({ customThemes: upsertTheme(get().customThemes, theme) })
-      set({ activeTheme: appearance.theme as ThemeType, customThemes: appearance.customThemes, isSaving: false })
-    } catch (error) {
-      set({ isSaving: false })
-      throw error
-    }
-  },
-
-  deleteTheme: async (themeId) => {
-    const next = removeTheme(get().customThemes, get().activeTheme, themeId)
-    set({ isSaving: true })
-    try {
-      const appearance = await themeClient.applyAppearance({
+    deleteTheme: (themeId) => {
+      const { customThemes, activeTheme } = get()
+      const next = removeTheme(customThemes, activeTheme, themeId)
+      return persist({
         customThemes: next.customThemes,
-        ...(next.activeTheme === get().activeTheme ? {} : { theme: next.activeTheme }),
+        ...(next.activeTheme === activeTheme ? {} : { theme: next.activeTheme }),
       })
-      set({ activeTheme: appearance.theme as ThemeType, customThemes: appearance.customThemes, isSaving: false })
-    } catch (error) {
-      set({ isSaving: false })
-      throw error
-    }
-  },
-}))
+    },
+  }
+})
 
 if (themeClient.isAvailable()) {
   const unsubscribe = themeClient.onChanged((change) => {
@@ -101,12 +92,7 @@ if (themeClient.isAvailable()) {
       return
     }
     if (!change.reset && change.category !== 'appearance') return
-    useThemeStore.setState({
-      activeTheme: change.settings.appearance.theme as ThemeType,
-      customThemes: change.settings.appearance.customThemes,
-      isLoaded: true,
-      loadError: null,
-    })
+    useThemeStore.setState(savedAppearance(change.settings.appearance))
   })
   const hot = import.meta.hot
   if (hot) hot.dispose(() => unsubscribe())

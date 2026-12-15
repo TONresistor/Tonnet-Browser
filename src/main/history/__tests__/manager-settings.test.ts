@@ -60,6 +60,41 @@ describe('HistoryManager settings', () => {
     mocks.exists.mockReset().mockResolvedValue(false)
   })
 
+  it('keeps the latest full URL even when a rapid visit does not increment the counter', async () => {
+    vi.useFakeTimers()
+    try {
+      const manager = new HistoryManager()
+      await manager.ready()
+      const first = 'http://explorer.ton/token?id=123'
+      const latest = 'http://explorer.ton/token?id=456#details'
+      manager.addEntry(first, 'Token 123')
+      manager.addEntry('http://explorer.ton/token?id=234', 'Token 234')
+      manager.addEntry(latest, 'Token 456')
+      manager.addEntry(first, 'Late title', undefined, false)
+
+      await expect(manager.getRecent()).resolves.toEqual([
+        expect.objectContaining({ url: latest, title: 'Token 456', visitCount: 2 }),
+      ])
+      await expect(manager.search('id=123')).resolves.toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('persists the latest fragment and accepts title updates for that visit', async () => {
+    mocks.privacy.historyMode = 'persistent'
+    const manager = new HistoryManager()
+    await manager.ready()
+    const latest = 'http://example.ton/page#second'
+    manager.addEntry('http://example.ton/page#first', 'First')
+    manager.addEntry(latest, '')
+    await expect(manager.getRecent()).resolves.toEqual([expect.objectContaining({ url: latest, title: latest })])
+    manager.addEntry(latest, 'Second', undefined, false)
+    await manager.onAppExit()
+
+    expect(mocks.write).toHaveBeenLastCalledWith([expect.objectContaining({ url: latest, title: 'Second' })])
+  })
+
   it('falls back to memory when persistent history cannot load at startup', async () => {
     mocks.privacy.historyMode = 'persistent'
     mocks.read.mockRejectedValueOnce(new Error('keychain unavailable'))

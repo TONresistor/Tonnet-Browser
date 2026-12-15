@@ -97,6 +97,7 @@ import type {
   stopContract,
   tabCloseContract,
   tabCreateContract,
+  tabNavigationContract,
   tabSwitchContract,
   viewHideContract,
   viewShowContract,
@@ -189,7 +190,7 @@ import { IpcClientError, isIpcFailure } from '../shared/ipc-failure'
 export { IpcClientError } from '../shared/ipc-failure'
 
 async function invokeChannel<TContract extends IpcRequestContract<readonly unknown[], unknown>>(
-  channel: string,
+  channel: TContract['channel'],
   ...args: RequestArgs<TContract>
 ): Promise<RequestResult<TContract>> {
   const result: unknown = await ipcRenderer.invoke(channel, ...args)
@@ -198,6 +199,8 @@ async function invokeChannel<TContract extends IpcRequestContract<readonly unkno
   }
   return result as RequestResult<TContract>
 }
+
+const rendererChannels = new Set(MAIN_RENDERER_EVENT_CHANNELS satisfies readonly (keyof IpcEventMap)[])
 
 // Custom APIs for renderer - exposed as window.electron
 const electronAPI = {
@@ -221,6 +224,8 @@ const electronAPI = {
       invokeChannel<typeof tabCreateContract>(IPC_CHANNELS.TAB_CREATE, tabId, initialUrl),
     close: (tabId: string) => invokeChannel<typeof tabCloseContract>(IPC_CHANNELS.TAB_CLOSE, tabId),
     switch: (tabId: string) => invokeChannel<typeof tabSwitchContract>(IPC_CHANNELS.TAB_SWITCH, tabId),
+    setNavigation: (tabId: string, back: boolean, forward: boolean) =>
+      invokeChannel<typeof tabNavigationContract>(IPC_CHANNELS.TAB_NAVIGATION, tabId, back, forward),
   },
 
   // View (WebContentsView visibility)
@@ -585,7 +590,7 @@ const electronAPI = {
 
   // Event listeners - returns unsubscribe function for proper cleanup
   on: <K extends keyof IpcEventMap>(channel: K, callback: (...args: IpcEventMap[K]) => void): (() => void) => {
-    if ((MAIN_RENDERER_EVENT_CHANNELS as readonly string[]).includes(channel)) {
+    if (rendererChannels.has(channel)) {
       const listener = (_event: Electron.IpcRendererEvent, ...args: unknown[]) => callback(...(args as IpcEventMap[K]))
       ipcRenderer.on(channel, listener)
       // Return unsubscribe function that removes only THIS listener

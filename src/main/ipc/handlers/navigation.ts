@@ -1,6 +1,9 @@
+import { dnsResolveContract } from '../../../shared/ipc-contract/wallet'
+import type { DnsResolveResult } from '../../../shared/types'
+import { isTonDomain } from '../../../shared/utils/ton'
 import { errorMessage } from '../../../shared/errors'
 import { isValidNavigationUrl } from '../validation'
-import { log } from './shared'
+import { log, toError } from './shared'
 import { loadDataHtml } from '../../windows/page-templates'
 import type { TabManager } from '../../windows/tabs'
 import {
@@ -118,5 +121,36 @@ export function registerNavigationHandlers(tabManager: TabManager): void {
   secureContractHandle(zoomSetContract, (percent) => {
     const zoom = tabManager.pageZoom.set(percent)
     return { success: zoom !== null, zoom }
+  })
+}
+
+export function registerDnsHandlers(
+  resolveDomain: (domain: string) => Promise<DnsResolveResult>,
+  knownStorageBag: (domain: string) => string | undefined
+): void {
+  secureContractHandle(dnsResolveContract, async (domain) => {
+    const normalizedDomain = domain.trim().toLowerCase()
+    if (!isTonDomain(normalizedDomain)) ipcFailure('INVALID_DOMAIN', 'Invalid .ton domain')
+    let result: DnsResolveResult
+    try {
+      result = await resolveDomain(normalizedDomain)
+    } catch (error) {
+      if (toError(error).message === 'Bridge not connected') {
+        ipcFailure('BRIDGE_DISCONNECTED', 'Bridge not connected')
+      }
+      ipcFailure('DNS_RESOLUTION_FAILED', 'Unable to resolve domain', false, error)
+    }
+
+    // Enrich with storage bag ID if the proxy has already discovered it for this domain
+    // (discovered via log parsing when serving .ton sites that use TON Storage).
+    // This gives us the real bag ID from the contract/proxy without extra on-chain queries.
+    if (result.has_storage && !result.storage_bag_id) {
+      const knownBag = knownStorageBag(normalizedDomain)
+      if (knownBag) {
+        return { ...result, storage_bag_id: knownBag }
+      }
+    }
+
+    return result
   })
 }

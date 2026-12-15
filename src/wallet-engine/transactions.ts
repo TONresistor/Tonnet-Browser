@@ -11,7 +11,7 @@ import {
 import { randomUUID } from 'node:crypto'
 import type { WalletBridgePort } from './bridge-port'
 import type { WalletChainSnapshot, WalletConfirmationReceipt } from './network-types'
-import type { WalletIdentitySnapshot } from './wallet-identity'
+import { sameWalletIdentity, type WalletIdentitySnapshot } from './wallet-identity'
 import type { SupportedWalletContract } from './wallet-versions'
 import { OperationJournal, intentFingerprint, isOperationPending, type WalletOperation } from './journal'
 import { WalletEngineError } from './errors'
@@ -96,6 +96,33 @@ function messagesFor(intent: TransferIntent): MessageRelaxed[] {
     })
   })
 }
+type TransferMode = 'direct' | 'relay' | 'internal'
+interface TransferSession {
+  identity: WalletIdentitySnapshot
+  session: number
+  signal?: AbortSignal
+}
+
+function prepareIntent(input: TransferIntent, mode: TransferMode) {
+  const intent = structuredClone(input)
+  messagesFor(intent)
+  intent.messages = intent.messages.map((message) => ({
+    address: Address.parse(message.address).toRawString(),
+    amount: BigInt(message.amount).toString(),
+    bounce: message.bounce ?? false,
+    ...(message.payload ? { payload: Cell.fromBase64(message.payload).toBoc().toString('base64') } : {}),
+    ...(message.stateInit ? { stateInit: Cell.fromBase64(message.stateInit).toBoc().toString('base64') } : {}),
+  }))
+  const hash = intentFingerprint([
+    mode,
+    intent.messages,
+    intent.timeoutSeconds ?? 300,
+    intent.validUntil ?? null,
+    intent.context ?? null,
+  ])
+  return { intent, hash }
+}
+
 export class WalletTransfers {
   private active: { id: string; hash: string; promise: Promise<WalletOperation> } | null = null
   private resolving: Promise<void> | null = null
@@ -121,19 +148,16 @@ export class WalletTransfers {
       }
     }
   }
-  private capture(): { identity: WalletIdentitySnapshot; session: number; signal?: AbortSignal } {
+  private capture(): TransferSession {
     this.host.assertReady()
     return { identity: this.host.identity(), session: this.host.session(), signal: this.host.signal?.() }
   }
-  private check(token: ReturnType<WalletTransfers['capture']>): void {
+  private check(token: TransferSession): void {
     this.host.assertReady()
-    if (
-      this.host.session() !== token.session ||
-      JSON.stringify(this.host.identity()) !== JSON.stringify(token.identity)
-    )
+    if (this.host.session() !== token.session || !sameWalletIdentity(this.host.identity(), token.identity))
       throw new WalletEngineError('IDENTITY_CHANGED', 'Wallet session changed')
   }
-  private observed<T>(promise: Promise<T>, token: ReturnType<WalletTransfers['capture']>): Promise<T> {
+  private observed<T>(promise: Promise<T>, token: TransferSession): Promise<T> {
     const signal = token.signal
     if (!signal) return promise
     if (signal.aborted) {
@@ -158,17 +182,14 @@ export class WalletTransfers {
       )
     })
   }
-  private async chain(token: ReturnType<WalletTransfers['capture']>, prepareEmulation = false) {
+  private async chain(token: TransferSession, prepareEmulation = false) {
     const snapshot = await this.observed(
       this.host.provider().getWalletSnapshot(token.identity.addressRaw, prepareEmulation),
       token
     )
     return this.validateSnapshot(snapshot, token)
   }
-  private accountSeqno(
-    account: WalletConfirmationReceipt['account'],
-    token: ReturnType<WalletTransfers['capture']>
-  ): number {
+  private accountSeqno(account: WalletConfirmationReceipt['account'], token: TransferSession): number {
     this.check(token)
     if (!Address.parse(account.address).equals(Address.parse(token.identity.addressRaw)) || account.status === 'frozen')
       throw new WalletEngineError('INVALID_ACCOUNT', 'Wallet account is unavailable')
@@ -184,13 +205,13 @@ export class WalletTransfers {
       throw new WalletEngineError('INVALID_ACCOUNT', 'Wallet signing key changed')
     return seqno
   }
-  private validateSnapshot(snapshot: WalletChainSnapshot, token: ReturnType<WalletTransfers['capture']>) {
+  private validateSnapshot(snapshot: WalletChainSnapshot, token: TransferSession) {
     const seqno = this.accountSeqno(snapshot, token)
     if (snapshot.status === 'active' && seqno !== snapshot.seqno)
       throw new WalletEngineError('INVALID_ACCOUNT', 'Inconsistent wallet state')
     return snapshot
   }
-  private receiptState(receipt: WalletConfirmationReceipt, token: ReturnType<WalletTransfers['capture']>) {
+  private receiptState(receipt: WalletConfirmationReceipt, token: TransferSession) {
     if (
       receipt.account.status !== 'active' ||
       receipt.masterchain.workchain !== -1 ||
@@ -213,7 +234,7 @@ export class WalletTransfers {
   }
   private async prepareTransfer(
     intent: TransferIntent,
-    token: ReturnType<WalletTransfers['capture']>,
+    token: TransferSession,
     revalidate = false,
     signedInternal = false
   ) {
@@ -233,7 +254,7 @@ export class WalletTransfers {
   }
   private async loadTransferReview(
     intent: TransferIntent,
-    token: ReturnType<WalletTransfers['capture']>,
+    token: TransferSession,
     revalidate: boolean,
     signedInternal: boolean
   ) {
@@ -337,28 +358,13 @@ export class WalletTransfers {
   }
   private execute(
     input: TransferIntent,
-    mode: 'direct' | 'relay' | 'internal',
+    mode: TransferMode,
     authorize?: TransferAuthorization,
     waitForConfirmation = true,
     signal?: AbortSignal
   ): Promise<WalletOperation> {
     this.host.assertReady()
-    const intent = structuredClone(input)
-    messagesFor(intent)
-    intent.messages = intent.messages.map((message) => ({
-      address: Address.parse(message.address).toRawString(),
-      amount: BigInt(message.amount).toString(),
-      bounce: message.bounce ?? false,
-      ...(message.payload ? { payload: Cell.fromBase64(message.payload).toBoc().toString('base64') } : {}),
-      ...(message.stateInit ? { stateInit: Cell.fromBase64(message.stateInit).toBoc().toString('base64') } : {}),
-    }))
-    const hash = intentFingerprint([
-      mode,
-      intent.messages,
-      intent.timeoutSeconds ?? 300,
-      intent.validUntil ?? null,
-      intent.context ?? null,
-    ])
+    const { intent, hash } = prepareIntent(input, mode)
     if (this.active) {
       if (this.active.id === intent.operationId && this.active.hash === hash) return this.active.promise
       return Promise.reject(new WalletEngineError('SEND_IN_PROGRESS', 'A wallet operation is already active', true))
@@ -372,7 +378,7 @@ export class WalletTransfers {
   private async perform(
     intent: TransferIntent,
     hash: string,
-    mode: 'direct' | 'relay' | 'internal',
+    mode: TransferMode,
     authorize?: TransferAuthorization,
     waitForConfirmation = true,
     signal?: AbortSignal
@@ -489,7 +495,7 @@ export class WalletTransfers {
   }
   private async finishSubmission(
     operation: WalletOperation,
-    token: ReturnType<WalletTransfers['capture']>,
+    token: TransferSession,
     accepted?: (operation: WalletOperation) => void
   ): Promise<WalletOperation> {
     let op = operation
@@ -595,7 +601,7 @@ export class WalletTransfers {
     this.check(token)
     return this.finishSubmission({ ...current, phase: 'submitting' }, token)
   }
-  private async resolveAfterSubmission(token: ReturnType<WalletTransfers['capture']>): Promise<void> {
+  private async resolveAfterSubmission(token: TransferSession): Promise<void> {
     const earlier = this.resolving
     if (earlier) await earlier.catch(() => undefined)
     this.check(token)
@@ -611,6 +617,12 @@ export class WalletTransfers {
       })
     return this.resolving
   }
+  private async saveResolution(operation: WalletOperation, token: TransferSession) {
+    await this.journal.save(operation)
+    this.check(token)
+    this.host.changed(this.journal.get(operation.id) ?? operation)
+  }
+
   private async resolve(receipt?: WalletConfirmationReceipt, operationId?: string): Promise<boolean> {
     if (!this.journal.isOpen()) return false
     const token = this.capture()
@@ -626,9 +638,7 @@ export class WalletTransfers {
           phase: snapshot.seqno > operation.seqno ? 'seqno-consumed' : 'expired',
           closed: true,
         }
-        await this.journal.save(next)
-        this.check(token)
-        this.host.changed(this.journal.get(next.id) ?? next)
+        await this.saveResolution(next, token)
       }
       return false
     }
@@ -745,9 +755,7 @@ export class WalletTransfers {
     else if (after.seqno === operation.seqno && after.block_time > operation.validUntil + 60)
       next = { ...operation, phase: 'expired', closed: true }
     if (next) {
-      await this.journal.save(next)
-      this.check(token)
-      this.host.changed(this.journal.get(next.id) ?? next)
+      await this.saveResolution(next, token)
     }
     return false
   }

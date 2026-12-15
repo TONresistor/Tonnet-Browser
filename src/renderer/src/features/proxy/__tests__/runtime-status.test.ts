@@ -1,6 +1,53 @@
+// @vitest-environment happy-dom
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
 import { describe, expect, it, vi } from 'vitest'
 import type { ProxyStatusEvent } from '@shared/ipc-events'
+import { LandingPage } from '@/components/pages/LandingPage'
+import { proxyClient } from '../client'
 import { subscribeProxyRuntimeStatus } from '../runtime-status'
+
+vi.mock('@/features/settings/preferences-store', () => ({ usePreferences: () => ({ theme: 'resistance-dog' }) }))
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
+vi.mock('lottie-react', () => ({ default: () => null }))
+
+it('allows a manual retry after auto-connect fails and clears the error on retry', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const offStatus = vi.fn()
+  const offAuto = vi.fn()
+  const auto = vi.spyOn(proxyClient, 'onAutoConnect').mockReturnValue(offAuto)
+  const status = vi.spyOn(proxyClient, 'onStatus').mockReturnValue(offStatus)
+  vi.spyOn(proxyClient, 'onProgress').mockReturnValue(vi.fn())
+  const connect = vi.spyOn(proxyClient, 'connect').mockResolvedValue({
+    success: true,
+    status: 'connected',
+    connected: true,
+    port: 8080,
+  })
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  try {
+    await act(async () => root.render(createElement(LandingPage)))
+    const button = container.querySelector('button')!
+    const notify = status.mock.calls[0][0]
+    await act(async () => auto.mock.calls[0][0]())
+    expect(button.disabled).toBe(true)
+    await act(async () => notify({ status: 'stopped' }))
+    expect(button.disabled).toBe(true)
+    await act(async () => notify({ status: 'error', error: 'Connection timed out' }))
+    expect(button.disabled).toBe(false)
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe('Connection timed out')
+    await act(async () => button.click())
+    expect(connect).toHaveBeenCalledOnce()
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+  } finally {
+    await act(async () => root.unmount())
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  }
+  expect(offStatus).toHaveBeenCalledOnce()
+  expect(offAuto).toHaveBeenCalledOnce()
+})
 
 describe('proxy runtime status subscription', () => {
   it('hydrates from the current runtime snapshot', async () => {

@@ -95,6 +95,7 @@ export const BROWSING_CHANNELS = {
   tabCreate: 'tab:create',
   tabClose: 'tab:close',
   tabSwitch: 'tab:switch',
+  tabNavigation: 'tab:navigation',
   viewHide: 'view:hide',
   viewShow: 'view:show',
   navigate: 'navigate',

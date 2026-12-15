@@ -214,6 +214,36 @@ export async function quoteWalletSwap(
 }
 
 export type PreparedSwap = Awaited<ReturnType<typeof quoteWalletSwap>>
+
+const MAX_PENDING_QUOTES = 16
+
+export function isQuoteExpired(quote: PreparedSwap): boolean {
+  return quote.display.expiresAt * 1_000 <= Date.now()
+}
+
+export class SwapQuotes {
+  private readonly pending = new Map<string, { quote: PreparedSwap; session: number }>()
+
+  remember(quote: PreparedSwap, session: number): void {
+    for (const [id, saved] of this.pending) {
+      if (saved.session !== session || isQuoteExpired(saved.quote)) this.pending.delete(id)
+    }
+    if (this.pending.size >= MAX_PENDING_QUOTES) {
+      const oldest = this.pending.keys().next().value
+      if (oldest !== undefined) this.pending.delete(oldest)
+    }
+    this.pending.set(quote.display.id, { quote, session })
+  }
+
+  take(id: string, session: number): PreparedSwap | undefined {
+    const saved = this.pending.get(id)
+    if (!saved) return undefined
+    this.pending.delete(id)
+    if (saved.session !== session || isQuoteExpired(saved.quote)) return undefined
+    return saved.quote
+  }
+}
+
 type Bridge = Pick<WalletBridgePort, 'runMethod'>
 type SwapBridge = Bridge & Pick<WalletBridgePort, 'getAccountInformation'>
 

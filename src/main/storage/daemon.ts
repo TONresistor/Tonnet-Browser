@@ -13,9 +13,10 @@ import { getSetting, getDownloadPath } from '../settings'
 import { PING_RETRY_DELAY_MS, PING_MAX_ATTEMPTS } from './constants'
 import { NativeProcessSupervisor } from '../native-process/supervisor'
 import { createLogger, RepetitionAggregator } from '../../shared/logger'
-const log = createLogger('storage')
 import { mkdir } from 'fs/promises'
 import path from 'path'
+
+const log = createLogger('storage')
 
 type StorageRuntimeSettings = {
   port: number
@@ -45,20 +46,28 @@ export class StorageNotRunningError extends Error {
   }
 }
 
-// Declaration merging gives on/once/off/emit typed overloads of the inherited
-// EventEmitter methods without changing runtime behavior. The merge only refines
-// existing method signatures, so the no-unsafe-declaration-merging footgun (an
-// interface declaring members the class never implements) does not apply.
-/* eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging */
-export interface StorageManager {
-  on<E extends keyof StorageManagerEventMap>(event: E, listener: (...args: StorageManagerEventMap[E]) => void): this
-  once<E extends keyof StorageManagerEventMap>(event: E, listener: (...args: StorageManagerEventMap[E]) => void): this
-  off<E extends keyof StorageManagerEventMap>(event: E, listener: (...args: StorageManagerEventMap[E]) => void): this
-  emit<E extends keyof StorageManagerEventMap>(event: E, ...args: StorageManagerEventMap[E]): boolean
+function mapBagInfo(info: BagInfo): StorageBag {
+  let status: StorageBag['status'] = 'downloading'
+  if (info.completed && info.active) {
+    status = 'seeding'
+  } else if (!info.active) {
+    status = 'paused'
+  }
+
+  return {
+    id: info.bag_id,
+    name: info.description || info.dir_name || `Bag ${info.bag_id.slice(0, 8)}...`,
+    size: info.size,
+    downloaded: info.downloaded,
+    downloadSpeed: info.download_speed,
+    uploadSpeed: info.upload_speed,
+    peers: info.peers,
+    filesCount: info.files_count,
+    status,
+  }
 }
 
-/* eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging */
-export class StorageManager extends EventEmitter {
+export class StorageManager extends EventEmitter<StorageManagerEventMap> {
   private readonly supervisor = new NativeProcessSupervisor()
   private port: number = 0
   private dbPath: string
@@ -69,7 +78,6 @@ export class StorageManager extends EventEmitter {
   private pollGeneration = 0
   private lastBagsJson = ''
   private readonly pollFailures = new RepetitionAggregator(log)
-  private lifecycleTail: Promise<void> = Promise.resolve()
   private desiredRunning = false
   private startFlight: Promise<void> | null = null
   private stopFlight: Promise<void> | null = null
@@ -111,17 +119,13 @@ export class StorageManager extends EventEmitter {
     this.desiredRunning = true
     const controller = new AbortController()
     this.startAbortController = controller
-    const flight = this.enqueueLifecycle(() => this.startOnce(controller.signal)).finally(() => {
-      if (this.startFlight === flight) this.startFlight = null
-      if (this.startAbortController === controller) this.startAbortController = null
-    })
+    const flight = this.supervisor
+      .enqueueLifecycle(() => this.startOnce(controller.signal))
+      .finally(() => {
+        if (this.startFlight === flight) this.startFlight = null
+        if (this.startAbortController === controller) this.startAbortController = null
+      })
     this.startFlight = flight
-    return flight
-  }
-
-  private enqueueLifecycle(operation: () => Promise<void>): Promise<void> {
-    const flight = this.lifecycleTail.then(operation)
-    this.lifecycleTail = flight.catch(() => {})
     return flight
   }
 
@@ -267,48 +271,45 @@ export class StorageManager extends EventEmitter {
       if (!isCurrent()) return
       this.pollTimer = setTimeout(() => {
         this.pollTimer = null
-        const flight = poll().finally(() => {
+        const flight = this.pollBags(client, isCurrent).finally(() => {
+          schedule()
           if (this.pollFlight === flight) this.pollFlight = null
         })
         this.pollFlight = flight
       }, interval)
     }
-    const poll = async (): Promise<void> => {
-      if (!isCurrent()) return
-      try {
-        const bags = await client.listBags()
-        if (!isCurrent()) return
-        this.pollFailures.recovered('bags', 'storage.poll.restored', 'storage polling restored')
+    schedule()
+  }
 
-        // Auto-stop seeding bags when seeding is disabled
-        const seedingEnabled = this.appliedSettings?.seedingEnabled ?? getSetting('storage').seedingEnabled
-        if (!seedingEnabled) {
-          for (const bag of bags) {
-            if (!isCurrent()) return
-            if (bag.completed && bag.active) {
-              log.debug(`Seeding disabled: stopping bag ${bag.bag_id.slice(0, 8)}...`)
-              await client.stopBag(bag.bag_id).catch(() => {})
-            }
+  private async pollBags(client: StorageHTTPClient, isCurrent: () => boolean): Promise<void> {
+    if (!isCurrent()) return
+    try {
+      const bags = await client.listBags()
+      if (!isCurrent()) return
+      this.pollFailures.recovered('bags', 'storage.poll.restored', 'storage polling restored')
+
+      // Auto-stop seeding bags when seeding is disabled
+      const seedingEnabled = this.appliedSettings?.seedingEnabled ?? getSetting('storage').seedingEnabled
+      if (!seedingEnabled) {
+        for (const bag of bags) {
+          if (!isCurrent()) return
+          if (bag.completed && bag.active) {
+            log.debug(`Seeding disabled: stopping bag ${bag.bag_id.slice(0, 8)}...`)
+            await client.stopBag(bag.bag_id).catch(() => {})
           }
         }
-
-        if (!isCurrent()) return
-        const mapped = bags.map((b) => this.mapBagInfo(b))
-        const snapshot = JSON.stringify(mapped)
-        if (snapshot !== this.lastBagsJson) {
-          this.lastBagsJson = snapshot
-          this.emit('bags-updated', mapped)
-        }
-      } catch (err) {
-        if (isCurrent()) {
-          this.pollFailures.record('bags', 'storage.poll.failed', 'storage polling failed', { error: err })
-        }
-      } finally {
-        schedule()
       }
-    }
 
-    schedule()
+      if (!isCurrent()) return
+      const mapped = bags.map(mapBagInfo)
+      const snapshot = JSON.stringify(mapped)
+      if (snapshot !== this.lastBagsJson) {
+        this.lastBagsJson = snapshot
+        this.emit('bags-updated', mapped)
+      }
+    } catch (err) {
+      if (isCurrent()) this.pollFailures.record('bags', 'storage.poll.failed', 'storage polling failed', { error: err })
+    }
   }
 
   private stopPolling(): void {
@@ -323,27 +324,6 @@ export class StorageManager extends EventEmitter {
     this.stopPolling()
     const flight = this.pollFlight
     if (flight) await flight.catch(() => undefined)
-  }
-
-  private mapBagInfo(info: BagInfo): StorageBag {
-    let status: StorageBag['status'] = 'downloading'
-    if (info.completed && info.active) {
-      status = 'seeding'
-    } else if (!info.active) {
-      status = 'paused'
-    }
-
-    return {
-      id: info.bag_id,
-      name: info.description || info.dir_name || `Bag ${info.bag_id.slice(0, 8)}...`,
-      size: info.size,
-      downloaded: info.downloaded,
-      downloadSpeed: info.download_speed,
-      uploadSpeed: info.upload_speed,
-      peers: info.peers,
-      filesCount: info.files_count,
-      status,
-    }
   }
 
   stop(): Promise<void> {
@@ -362,13 +342,15 @@ export class StorageManager extends EventEmitter {
       processStop = this.supervisor.stop()
     }
 
-    const flight = this.enqueueLifecycle(async () => {
-      if (processStop) await processStop
-      await this.teardown()
-      if (shouldEmitStopped) this.emit('stopped')
-    }).finally(() => {
-      if (this.stopFlight === flight) this.stopFlight = null
-    })
+    const flight = this.supervisor
+      .enqueueLifecycle(async () => {
+        if (processStop) await processStop
+        await this.teardown()
+        if (shouldEmitStopped) this.emit('stopped')
+      })
+      .finally(() => {
+        if (this.stopFlight === flight) this.stopFlight = null
+      })
     this.stopFlight = flight
     return flight
   }
@@ -386,7 +368,7 @@ export class StorageManager extends EventEmitter {
   applySettingsChange(source?: AppSettings): Promise<void> {
     const controller = new AbortController()
     this.settingsAbortControllers.add(controller)
-    const flight = this.enqueueLifecycle(() => this.applySettingsChangeOnce(controller.signal, source))
+    const flight = this.supervisor.enqueueLifecycle(() => this.applySettingsChangeOnce(controller.signal, source))
     return flight.finally(() => this.settingsAbortControllers.delete(controller))
   }
 
@@ -528,7 +510,7 @@ export class StorageManager extends EventEmitter {
     }
 
     const bags = await this.client.listBags()
-    return bags.map((b) => this.mapBagInfo(b))
+    return bags.map(mapBagInfo)
   }
 
   async resumeSeeding(): Promise<void> {

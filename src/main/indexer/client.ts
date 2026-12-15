@@ -289,22 +289,17 @@ export class TonIndexerDisabledError extends Error {
 }
 
 export class TonIndexerClient {
-  private readonly fetchFn: NonNullable<TonIndexerClientDependencies['fetch']>
-  private readonly sleep: NonNullable<TonIndexerClientDependencies['sleep']>
+  private readonly http: IndexerTransport
   private readonly now: NonNullable<TonIndexerClientDependencies['now']>
   private readonly getCachedCatalogueJettonMetadata?: TonIndexerClientDependencies['getCachedCatalogueJettonMetadata']
   private readonly getCatalogueJettonMetadata?: TonIndexerClientDependencies['getCatalogueJettonMetadata']
   private readonly jettonMastersCache = new Map<string, { info: JettonMetadata; expiresAt: number }>()
-  private requestChain: Promise<void> = Promise.resolve()
-  private lastRequestAt = 0
-
   constructor(
     private readonly config: () => TonIndexerConfig,
     dependencies: TonIndexerClientDependencies = {}
   ) {
-    this.fetchFn = dependencies.fetch ?? globalThis.fetch
-    this.sleep = dependencies.sleep ?? ((milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)))
     this.now = dependencies.now ?? Date.now
+    this.http = new IndexerTransport(config, this.now, dependencies)
     this.getCachedCatalogueJettonMetadata = dependencies.getCachedCatalogueJettonMetadata
     this.getCatalogueJettonMetadata = dependencies.getCatalogueJettonMetadata
   }
@@ -328,7 +323,7 @@ export class TonIndexerClient {
     }
     if (query.beforeLt !== undefined) parameters.end_lt = (BigInt(query.beforeLt) - 1n).toString()
 
-    const response = await this.get('/transactions', parameters)
+    const response = await this.http.get('/transactions', parameters)
     return TransactionsResponseSchema.parse(response).transactions
   }
 
@@ -345,7 +340,7 @@ export class TonIndexerClient {
     assertLimit(limit)
     const owner = Address.parse(ownerAddress)
     const { jetton_wallets: wallets, metadata } = JettonWalletsResponseSchema.parse(
-      await this.get('/jetton/wallets', {
+      await this.http.get('/jetton/wallets', {
         owner_address: owner.toRawString(),
         exclude_zero_balance: 'true',
         ...(masterAddress && { jetton_address: masterAddress }),
@@ -370,7 +365,7 @@ export class TonIndexerClient {
     assertLimit(limit)
     const owner = Address.parse(address)
     const { actions, metadata } = ActionsResponseSchema.parse(
-      await this.get('/actions', {
+      await this.http.get('/actions', {
         account: owner.toRawString(),
         action_type: 'jetton_transfer',
         include_transactions: 'true',
@@ -431,7 +426,7 @@ export class TonIndexerClient {
       const page = unindexed.slice(offset, offset + 25)
       const byHash = new Map(page.map((tx) => [tx.hash!, tx]))
       const { actions } = ActionsResponseSchema.parse(
-        await this.get('/actions', {
+        await this.http.get('/actions', {
           account: owner.toRawString(),
           action_type: 'jetton_transfer',
           tx_hash: [...byHash.keys()],
@@ -465,7 +460,7 @@ export class TonIndexerClient {
     assertLimit(limit)
     const owner = Address.parse(address)
     const { actions, metadata } = ActionsResponseSchema.parse(
-      await this.get('/actions', {
+      await this.http.get('/actions', {
         account: owner.toRawString(),
         action_type: ['nft_transfer', 'nft_purchase'],
         include_transactions: 'true',
@@ -514,7 +509,7 @@ export class TonIndexerClient {
     const owner = Address.parse(query.ownerAddress)
     const offset = query.offset ?? 0
     const { nft_items: items, metadata } = NftItemsResponseSchema.parse(
-      await this.get('/nft/items', {
+      await this.http.get('/nft/items', {
         owner_address: owner.toRawString(),
         ...(query.collectionAddress && { collection_address: query.collectionAddress }),
         offset,
@@ -613,7 +608,7 @@ export class TonIndexerClient {
       if (signal.aborted || this.config().endpoint !== endpoint) break
       let batch: z.infer<typeof JettonMastersResponseSchema> | undefined
       try {
-        const response = await this.get('/jetton/masters', { address: addresses, limit: addresses.length }, signal)
+        const response = await this.http.get('/jetton/masters', { address: addresses, limit: addresses.length }, signal)
         batch = JettonMastersResponseSchema.safeParse(response).data
       } catch {
         // An unavailable metadata endpoint must not hide balances or receipts.
@@ -637,8 +632,24 @@ export class TonIndexerClient {
     }
     return metadata
   }
+}
 
-  private get(
+class IndexerTransport {
+  private readonly fetchFn: NonNullable<TonIndexerClientDependencies['fetch']>
+  private readonly sleep: NonNullable<TonIndexerClientDependencies['sleep']>
+  private requestChain: Promise<void> = Promise.resolve()
+  private lastRequestAt = 0
+
+  constructor(
+    private readonly config: () => TonIndexerConfig,
+    private readonly now: () => number,
+    dependencies: TonIndexerClientDependencies
+  ) {
+    this.fetchFn = dependencies.fetch ?? globalThis.fetch
+    this.sleep = dependencies.sleep ?? ((milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)))
+  }
+
+  get(
     pathname: string,
     parameters: Record<string, string | number | string[]>,
     signal?: AbortSignal
@@ -651,16 +662,14 @@ export class TonIndexerClient {
   }
 
   private enqueue<T>(interval: number, operation: () => Promise<T>, signal?: AbortSignal): Promise<T> {
-    const result = this.requestChain
-      .catch(() => undefined)
-      .then(async () => {
-        signal?.throwIfAborted()
-        const wait = Math.max(0, this.lastRequestAt + interval - this.now())
-        if (wait > 0) await this.sleep(wait)
-        signal?.throwIfAborted()
-        this.lastRequestAt = this.now()
-        return operation()
-      })
+    const result = this.requestChain.then(async () => {
+      signal?.throwIfAborted()
+      const wait = Math.max(0, this.lastRequestAt + interval - this.now())
+      if (wait > 0) await this.sleep(wait)
+      signal?.throwIfAborted()
+      this.lastRequestAt = this.now()
+      return operation()
+    })
     this.requestChain = result.then(
       () => undefined,
       () => undefined

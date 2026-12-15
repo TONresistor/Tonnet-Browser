@@ -1,4 +1,6 @@
 import type {
+  ChatIdentityInfo,
+  OwnChatIdentity,
   AppSettings,
   ProxyStatus,
   WalletState,
@@ -8,6 +10,7 @@ import type {
   StorageBag,
 } from './types'
 import type { CocoonState, CocoonLogEvent, WithdrawDriverEvent, RecoveryDriverEvent } from './cocoon-types'
+import type { ChatTimelineItem, ChatConnectionEvent, ChatRoomState, ChatRoomPresence } from './ipc-contract/chat'
 import type { BrowserShortcutCommand } from './ipc-contract/browsing'
 
 export interface ProxyStatusEvent extends Partial<ProxyStatus> {
@@ -21,6 +24,8 @@ export interface PageNavigateEvent {
   url: string
   canGoBack: boolean
   canGoForward: boolean
+  nativeIndex?: number
+  newVisit?: boolean
 }
 
 export interface SettingsChangedEvent {
@@ -53,21 +58,21 @@ export interface IpcEventMap {
   'wallet:payment-made': [notification: PaymentNotificationData]
   'wallet:payment-failed': [notification: PaymentNotificationData]
   'overlay:action': [overlayId: string, actionType: string, actionData: unknown]
-  'chat:timeline': [item: import('./ipc-contract/chat').ChatTimelineItem]
+  'chat:timeline': [item: ChatTimelineItem]
   'chat:dm': [
     msg: {
       id: string
       peerKey: string
       text: string
       ts: number
-      identity: import('./types').ChatIdentityInfo
+      identity: ChatIdentityInfo
       direction: 'sent' | 'received'
     },
   ]
-  'chat:connection': [event: import('./ipc-contract/chat').ChatConnectionEvent]
-  'chat:room-state': [state: import('./ipc-contract/chat').ChatRoomState]
-  'chat:room-presence': [presence: import('./ipc-contract/chat').ChatRoomPresence]
-  'chat:identity-changed': [identity: import('./types').OwnChatIdentity]
+  'chat:connection': [event: ChatConnectionEvent]
+  'chat:room-state': [state: ChatRoomState]
+  'chat:room-presence': [presence: ChatRoomPresence]
+  'chat:identity-changed': [identity: OwnChatIdentity]
   'cocoon:state-changed': [state: CocoonState]
   'cocoon:log': [event: CocoonLogEvent]
   'cocoon:withdraw:event': [event: WithdrawDriverEvent]

@@ -340,6 +340,26 @@ app.on('second-instance', () => {
   }
 })
 
+function startBackgroundServices(registry: ServiceRegistry): void {
+  if (!packageSmoke) safeStartup('Wallet init', () => registry.walletManager.init())
+  if (getSetting('messenger').autostart) {
+    safeStartup('Messenger client start', () => registry.messengerClientManager.start())
+  }
+  safeStartup('Payment policy init', () => registry.paymentPolicyStore.init())
+
+  function afterBridgeReady(label: string, start: () => void | Promise<unknown>) {
+    safeStartup(label, async () => {
+      await registry.tonBridgeCoordinator.whenReady()
+      if (!registry.lifecycleRegistrations.isDisposed) await start()
+    })
+  }
+
+  afterBridgeReady('Bridge interceptor init', () => registry.bridgeInterceptor.init())
+  afterBridgeReady('Withdraw driver start', () => registry.withdrawDriver.start())
+  afterBridgeReady('Recovery driver start', () => registry.recoveryDriver.start())
+  afterBridgeReady('Cocoon autostart', () => autostartCocoonIfEnabled(registry.cocoonManager))
+}
+
 app.whenReady().then(async () => {
   // Reap any daemons orphaned by a previous run before we spawn fresh ones.
   reapStaleDaemons()
@@ -449,7 +469,7 @@ app.whenReady().then(async () => {
   await reconcileHistoryModeAtStartup(
     historyMode,
     getSetting('privacy').historyMode,
-    (mode) => services!.settingsCoordinator.apply({ privacy: { historyMode: mode } }),
+    (mode) => services.settingsCoordinator.apply({ privacy: { historyMode: mode } }),
     (error) => appLog.error('Failed to persist degraded history mode:', error)
   )
   registerIpcHandlers(services)
@@ -466,27 +486,7 @@ app.whenReady().then(async () => {
     appLog.error('TON Connect unavailable; continuing browser startup:', error)
   })
 
-  if (!packageSmoke) safeStartup('Wallet init', () => services.walletManager.init())
-  if (getSetting('messenger').autostart) {
-    safeStartup('Messenger client start', () => services.messengerClientManager.start())
-  }
-  safeStartup('Payment policy init', () => services.paymentPolicyStore.init())
-  safeStartup('Bridge interceptor init', async () => {
-    await services.tonBridgeCoordinator.whenReady()
-    services.bridgeInterceptor.init()
-  })
-  safeStartup('Withdraw driver start', async () => {
-    await services.tonBridgeCoordinator.whenReady()
-    await services.withdrawDriver.start()
-  })
-  safeStartup('Recovery driver start', async () => {
-    await services.tonBridgeCoordinator.whenReady()
-    await services.recoveryDriver.start()
-  })
-  safeStartup('Cocoon autostart', async () => {
-    await services.tonBridgeCoordinator.whenReady()
-    await autostartCocoonIfEnabled(services.cocoonManager)
-  })
+  startBackgroundServices(services)
   createWindow()
   if (packageSmoke) {
     const window = BrowserWindow.getAllWindows()[0]
@@ -503,14 +503,13 @@ app.whenReady().then(async () => {
   })
 })
 
-app.on('window-all-closed', async () => {
+app.on('window-all-closed', () => {
   // macOS convention: closing the window does NOT quit the app. Keep services
   // and daemons alive so a dock reactivation rebuilds a window on LIVE services
   // instead of a destroyed registry. Full teardown runs on before-quit.
   if (process.platform === 'darwin') return
 
   if (isCleanupInProgress()) return
-  await runCleanup(services)
   app.quit()
 })
 
@@ -523,10 +522,8 @@ app.on('before-quit', (event) => {
   // Flush pending window bounds save synchronously before quit
   flushWindowBoundsOnQuit()
 
-  // Cleanup history before quit -- must await, so use Promise chain
-  services.historyManager
-    .onAppExit()
-    .then(() => runCleanup(services))
-    .catch(() => runCleanup(services))
+  // destroyServices owns the final history flush for every shutdown path.
+  void runCleanup(services)
+    .catch((error) => appLog.error('Cleanup failed:', error))
     .finally(() => app.quit())
 })

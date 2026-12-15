@@ -70,10 +70,7 @@ async function runHandler<TArgs extends readonly unknown[], TResult>(
   try {
     result = await operation()
   } catch (error) {
-    if (error instanceof IpcBoundaryError) {
-      if (contract.errors.includes(error.code)) throw error
-      throw new IpcBoundaryError('IPC_INTERNAL_ERROR', 'Operation failed', false, error)
-    }
+    if (error instanceof IpcBoundaryError && contract.errors.includes(error.code)) throw error
     throw new IpcBoundaryError('IPC_INTERNAL_ERROR', 'Operation failed', false, error)
   }
   try {

@@ -2,7 +2,13 @@ import { EventEmitter } from 'events'
 import { Address, type Cell } from '@ton/core'
 import { randomUUID } from 'node:crypto'
 import { sign } from '@ton/crypto'
-import type { TonConnectOutMessage, TonProofReplyPayload, SignDataPayloadInput, SignDataResult } from './signing-types'
+import type {
+  TonConnectAccount,
+  TonConnectOutMessage,
+  TonProofReplyPayload,
+  SignDataPayloadInput,
+  SignDataResult,
+} from './signing-types'
 import { WalletKeyStorage, WalletDecryptionError, WalletSystemStorageError } from './key-storage'
 import type { SecureStorage, VaultPersistence, JournalStore } from './ports'
 import { OperationJournal, intentFingerprint, type WalletOperation } from './journal'
@@ -71,6 +77,17 @@ export type WalletSnapshot = Readonly<
     transactions: readonly WalletTransaction[]
   }
 >
+
+function tonConnectIntent(messages: TonConnectOutMessage[], operationId: string, validUntil?: number): TransferIntent {
+  return {
+    operationId,
+    validUntil,
+    messages: messages.map((message) => ({
+      ...message,
+      bounce: Address.parseFriendly(message.address).isBounceable,
+    })),
+  }
+}
 
 function freezeSnapshot<T>(value: T): T {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -688,9 +705,28 @@ export class WalletEngine extends EventEmitter {
     return (await this.options.enrichHistory?.(address, history, includeUnmatched).catch(() => history)) ?? history
   }
 
-  getTonConnectAccount(): { addressRaw: string; publicKey: string; walletStateInit: string } | null {
+  getTonConnectAccount(): TonConnectAccount | null {
     if (this.replacingWallet) return null
     return this.accountService.getTonConnectAccount()
+  }
+
+  private assertTonConnectSession(address: string | undefined, session: number | undefined): void {
+    if (session !== undefined && session !== this.sessionRevision) throw new Error('Wallet session changed')
+    this.accountService.assertTonConnectAccount(address)
+  }
+
+  private withTonConnectSession<T>(
+    address: string | undefined,
+    session: number = this.sessionRevision,
+    sign: () => Promise<T>,
+    signal?: AbortSignal
+  ): Promise<T> {
+    if (session !== this.sessionRevision) throw new Error('Wallet session changed')
+    return this.runExclusive(() => {
+      signal?.throwIfAborted()
+      this.assertTonConnectSession(address, session)
+      return sign()
+    })
   }
 
   async resolveTonConnectItems(
@@ -702,8 +738,7 @@ export class WalletEngine extends EventEmitter {
     const assertCurrent = () => {
       signal?.throwIfAborted()
       this.assertSigningReady()
-      if (expectedSession !== this.sessionRevision) throw new Error('Wallet session changed')
-      this.accountService.assertTonConnectAccount(expectedAddress)
+      this.assertTonConnectSession(expectedAddress, expectedSession)
     }
     assertCurrent()
     const bridge = this.getBridge()
@@ -720,18 +755,9 @@ export class WalletEngine extends EventEmitter {
     authorize: TransferAuthorization,
     signal?: AbortSignal
   ): Promise<string> {
-    if (expectedSession !== undefined && expectedSession !== this.sessionRevision)
-      throw new Error('Wallet session changed')
-    this.accountService.assertTonConnectAccount(expectedAddress)
+    this.assertTonConnectSession(expectedAddress, expectedSession)
     const operation = await this.transfers.signMessage(
-      {
-        operationId,
-        validUntil,
-        messages: messages.map((message) => ({
-          ...message,
-          bounce: Address.parseFriendly(message.address).isBounceable,
-        })),
-      },
+      tonConnectIntent(messages, operationId, validUntil),
       authorize,
       signal
     )
@@ -748,18 +774,9 @@ export class WalletEngine extends EventEmitter {
     authorize?: TransferAuthorization,
     signal?: AbortSignal
   ): Promise<string> {
-    if (expectedSession !== undefined && expectedSession !== this.sessionRevision)
-      throw new Error('Wallet session changed')
-    this.accountService.assertTonConnectAccount(expectedAddress)
+    this.assertTonConnectSession(expectedAddress, expectedSession)
     const op = await this.transfers.sendTransfer(
-      {
-        operationId,
-        validUntil,
-        messages: messages.map((message) => ({
-          ...message,
-          bounce: Address.parseFriendly(message.address).isBounceable,
-        })),
-      },
+      tonConnectIntent(messages, operationId, validUntil),
       authorize,
       true,
       signal
@@ -774,14 +791,9 @@ export class WalletEngine extends EventEmitter {
     expectedAddress?: string,
     expectedSession?: number
   ): Promise<TonProofReplyPayload> {
-    if (expectedSession !== undefined && expectedSession !== this.sessionRevision)
-      throw new Error('Wallet session changed')
-    const session = expectedSession ?? this.sessionRevision
-    return this.runExclusive(() => {
-      if (session !== this.sessionRevision) throw new Error('Wallet session changed')
-      this.accountService.assertTonConnectAccount(expectedAddress)
-      return this.signingService.signTonProof(domain, payload)
-    })
+    return this.withTonConnectSession(expectedAddress, expectedSession, () =>
+      this.signingService.signTonProof(domain, payload)
+    )
   }
 
   async signData(
@@ -791,15 +803,12 @@ export class WalletEngine extends EventEmitter {
     expectedSession?: number,
     signal?: AbortSignal
   ): Promise<SignDataResult> {
-    if (expectedSession !== undefined && expectedSession !== this.sessionRevision)
-      throw new Error('Wallet session changed')
-    const session = expectedSession ?? this.sessionRevision
-    return this.runExclusive(() => {
-      signal?.throwIfAborted()
-      if (session !== this.sessionRevision) throw new Error('Wallet session changed')
-      this.accountService.assertTonConnectAccount(expectedAddress)
-      return this.signingService.signData(domain, payload, signal)
-    })
+    return this.withTonConnectSession(
+      expectedAddress,
+      expectedSession,
+      () => this.signingService.signData(domain, payload, signal),
+      signal
+    )
   }
 
   private async signWithKeyUnlocked<T>(fn: (secretKey: Buffer) => T): Promise<T> {

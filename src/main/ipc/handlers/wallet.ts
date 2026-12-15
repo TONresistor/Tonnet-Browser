@@ -2,7 +2,7 @@
  * IPC handlers for wallet operations.
  */
 
-import type { DnsResolveResult, WalletState, WalletTransaction } from '../../../shared/types'
+import type { WalletState, WalletTransaction } from '../../../shared/types'
 import { Address } from '@ton/core'
 import { app, systemPreferences } from 'electron'
 import { IpcBoundaryError, toError, log } from './shared'
@@ -49,6 +49,7 @@ import {
   walletQuoteSwapContract,
   walletExecuteSwapContract,
   type WalletSendJetton,
+  type WalletImportTarget,
   walletRetryOperationContract,
   walletUnlockContract,
   walletLockContract,
@@ -58,7 +59,6 @@ import {
   walletChangePasswordContract,
   walletPageOpenContract,
   walletSensitiveDisplayContract,
-  dnsResolveContract,
 } from '../../../shared/ipc-contract/wallet'
 import { WALLET_SYSTEM_STORAGE_RETRY_TOKEN } from '../../../shared/constants'
 import { getReserveKeyMessages } from '../../../shared/reserve-key-messages'
@@ -82,7 +82,8 @@ import {
   getWalletSwapJettonBalance,
   quoteWalletSwap,
   WalletSwapError,
-  type PreparedSwap,
+  isQuoteExpired,
+  SwapQuotes,
 } from '../../wallet/swap'
 import { SWAP_PROTOCOL_LABELS, SWAP_ROUTE_LABELS, type SwapAsset } from '../../../shared/wallet-swap'
 import { getWalletSwapAssets, getWalletSwapLogo } from '../../wallet/swap-catalog'
@@ -159,14 +160,224 @@ function formatHistoryTransaction(transaction: WalletTransaction): WalletTransac
   }
 }
 
+function registerWalletImport(
+  {
+    walletManager,
+    overlayManager,
+    paymentInterceptor,
+  }: Pick<ServiceRegistry, 'walletManager' | 'overlayManager' | 'paymentInterceptor'>,
+  disconnectActiveWallet: () => Promise<void>,
+  clearAccountScopedState: () => Promise<void>
+): void {
+  secureContractHandle(walletImportContract, async (mnemonic, password, walletVersion, additional?: true | string) => {
+    const target: WalletImportTarget =
+      typeof additional === 'string'
+        ? { kind: 'recover', walletId: additional }
+        : additional
+          ? { kind: 'add' }
+          : { kind: 'primary' }
+    const current = walletManager.getState()
+    if (target.kind === 'primary' && (current.isCreated || current.decryptFailed)) {
+      const revision = walletManager.snapshot().sessionRevision
+      let replacement: Awaited<ReturnType<typeof deriveWalletAccount>>
+      try {
+        replacement = await deriveWalletAccount(mnemonic, walletVersion)
+      } catch {
+        ipcFailure('INVALID_MNEMONIC', 'Invalid mnemonic phrase')
+      }
+      if (!(await requestWalletReplacementApproval(overlayManager, current.address, replacement))) {
+        ipcFailure('USER_CANCELLED', 'Wallet import cancelled')
+      }
+      if (walletManager.snapshot().sessionRevision !== revision) {
+        ipcFailure('WALLET_IMPORT_FAILED', 'The active wallet changed during recovery')
+      }
+    }
+    if (target.kind === 'primary') paymentInterceptor.clearAccountState()
+    let result: WalletState
+    try {
+      if (target.kind === 'recover') {
+        const { profile } = await walletManager.walletTarget(target.walletId)
+        const recovered = await deriveWalletAccount(mnemonic, walletVersion)
+        if (profile.addressRaw !== recovered.addressRaw) throw new WalletRecoveryMismatch()
+        if (!(await requestWalletReplacementApproval(overlayManager, profile.address, recovered, profile.name, true)))
+          ipcFailure('USER_CANCELLED', 'Wallet recovery cancelled')
+        return await walletManager.recoverProfile(
+          target.walletId,
+          mnemonic,
+          password,
+          walletVersion,
+          disconnectActiveWallet
+        )
+      }
+      result =
+        target.kind === 'add'
+          ? await walletManager.importAdditionalWallet(mnemonic, password, walletVersion, disconnectActiveWallet)
+          : await walletManager.importWallet(mnemonic, password, walletVersion)
+    } catch (error) {
+      if (error instanceof IpcBoundaryError) throw error
+      if (error instanceof WalletAlreadyRegistered)
+        ipcFailure('WALLET_ALREADY_EXISTS', 'This wallet is already in your wallet list')
+      if (error instanceof WalletRecoveryMismatch)
+        ipcFailure('WALLET_RECOVERY_MISMATCH', 'The recovery phrase does not match this wallet')
+      if (error instanceof WalletDecryptionError && target.kind !== 'primary')
+        ipcFailure('INVALID_PASSWORD', 'Invalid Wallet password', false, error)
+      const message = toError(error).message
+      const code =
+        message === 'Invalid mnemonic phrase'
+          ? 'INVALID_MNEMONIC'
+          : message.toLowerCase().includes('password') && message.toLowerCase().includes('required')
+            ? 'WALLET_PASSWORD_REQUIRED'
+            : 'WALLET_IMPORT_FAILED'
+      ipcFailure(
+        code,
+        code === 'INVALID_MNEMONIC'
+          ? 'Invalid mnemonic phrase'
+          : code === 'WALLET_PASSWORD_REQUIRED'
+            ? 'An app password is required on this system'
+            : 'Unable to import wallet',
+        false,
+        code === 'INVALID_MNEMONIC' ? undefined : error
+      )
+    }
+    if (target.kind === 'primary') await clearAccountScopedState()
+    return result
+  })
+}
+
+function registerSwapHandlers({
+  walletManager,
+  tonBridgeProviders,
+  overlayManager,
+}: Pick<ServiceRegistry, 'walletManager' | 'tonBridgeProviders' | 'overlayManager'>): void {
+  const swapQuotes = new SwapQuotes()
+  const getSwapErrors = () => getSwapSystemMessages(getSetting('appearance').language).errors
+  const assertSwapWalletReady = () => {
+    const state = walletManager.getState()
+    if (!state.isCreated || state.isLocked || state.needsPasswordSetup || !state.backupVerified)
+      ipcFailure('WALLET_LOCKED', getSwapErrors().locked)
+    return Address.parse(state.addressRaw)
+  }
+
+  secureContractHandle(walletGetSwapAssetsContract, getWalletSwapAssets)
+  secureContractHandle(walletGetSwapAssetLogoContract, async (master) => {
+    const logo = await getWalletSwapLogo(master)
+    return logo ? loadAssetImage(logo.url, logo.origin) : null
+  })
+
+  secureContractHandle(walletGetSwapJettonBalanceContract, async (master) => {
+    const errors = getSwapErrors()
+    const owner = assertSwapWalletReady()
+    const session = walletManager.getSessionRevision()
+    const bridge = tonBridgeProviders.wallet.getBridge()
+    if (!bridge) ipcFailure('BRIDGE_DISCONNECTED', errors.disconnected)
+    const balance = await getWalletSwapJettonBalance(bridge, master, owner).catch(() => {
+      ipcFailure('SWAP_BALANCE', errors.balanceUnavailable)
+    })
+    if (session !== walletManager.getSessionRevision()) ipcFailure('IDENTITY_CHANGED', errors.balanceUnavailable)
+    return balance
+  })
+
+  secureContractHandle(walletQuoteSwapContract, async (from, to, amount, slippageBps, routePreference) => {
+    const errors = getSwapErrors()
+    const session = walletManager.getSessionRevision()
+    assertSwapWalletReady()
+    try {
+      const quote = await quoteWalletSwap(from, to, amount, slippageBps, routePreference)
+      if (session !== walletManager.getSessionRevision() || isQuoteExpired(quote))
+        ipcFailure('SWAP_EXPIRED', errors.quoteExpired)
+      swapQuotes.remember(quote, session)
+      return quote.display
+    } catch (error) {
+      if (error instanceof IpcBoundaryError) throw error
+      if (error instanceof WalletSwapError && error.code === 'SWAP_NO_ROUTE') {
+        ipcFailure(
+          error.code,
+          routePreference === 'auto'
+            ? errors.noRoute
+            : errors.noRouteOn.replace('{{dex}}', SWAP_ROUTE_LABELS[routePreference])
+        )
+      }
+      if (error instanceof WalletSwapError && error.code === 'SWAP_UNAVAILABLE')
+        ipcFailure(error.code, errors.unavailable)
+      ipcFailure('SWAP_INVALID_ROUTE', errors.invalidRoute)
+    }
+  })
+
+  secureContractHandle(walletExecuteSwapContract, async (id) => {
+    const { locale, errors } = getSwapSystemMessages(getSetting('appearance').language)
+    const owner = assertSwapWalletReady()
+    const bridge = tonBridgeProviders.wallet.getBridge()
+    if (!bridge) ipcFailure('BRIDGE_DISCONNECTED', errors.disconnected)
+    const session = walletManager.getSessionRevision()
+    const quote = swapQuotes.take(id, session)
+    if (!quote) ipcFailure('SWAP_EXPIRED', errors.quoteExpired)
+    const { display } = quote
+    let message: Awaited<ReturnType<typeof buildWalletSwap>>
+    try {
+      message = await buildWalletSwap(bridge, owner, quote)
+    } catch (error) {
+      if (error instanceof WalletSwapError && error.code === 'SWAP_BALANCE') ipcFailure(error.code, errors.balanceLow)
+      if (error instanceof WalletSwapError && error.code === 'SWAP_UNAVAILABLE')
+        ipcFailure(error.code, errors.unavailable)
+      ipcFailure('SWAP_INVALID_ROUTE', errors.invalidRoute)
+    }
+    if (session !== walletManager.getSessionRevision() || isQuoteExpired(quote))
+      ipcFailure('SWAP_EXPIRED', errors.quoteExpired)
+    try {
+      const operation = await walletManager.sendTransfer(
+        { operationId: id, context: 'swap', validUntil: display.expiresAt, messages: [{ ...message, bounce: true }] },
+        async (review) => {
+          const decision = await requestWalletTransferApproval(overlayManager, {
+            source: formatWalletAddress(review.identity.addressRaw),
+            address: message.address,
+            amount: message.amount,
+            estimatedFee: review.estimatedFee,
+            swap: {
+              sell: formatSwapAmount(display.amount, display.from),
+              minimum: formatSwapAmount(display.minReceived, display.to),
+              slippage: new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 2 }).format(
+                display.slippageBps / 10_000
+              ),
+              route: SWAP_PROTOCOL_LABELS[display.protocol],
+              expiresAt: review.validUntil,
+            },
+          })
+          if (isQuoteExpired(quote)) throw new WalletEngineError('TRANSFER_EXPIRED', errors.quoteExpired)
+          return decision.action === 'approve'
+        }
+      )
+      if (operation.phase !== 'included') return 'unconfirmed'
+      if (operation.execution === 'failed' || operation.execution === 'partial')
+        ipcFailure('SWAP_SEND_FAILED', errors.sendFailed)
+      return 'sent'
+    } catch (error) {
+      if (error instanceof IpcBoundaryError) throw error
+      const operation = walletManager.getOperation(id)
+      if (operation && !operation.closed) return 'unconfirmed'
+      if (error instanceof WalletEngineError) {
+        const messages: Record<string, string> = {
+          INSUFFICIENT_BALANCE: errors.balanceLow,
+          USER_CANCELLED: errors.cancelled,
+          TRANSFER_EXPIRED: errors.quoteExpired,
+          TRANSFER_PREFLIGHT_FAILED: errors.invalidRoute,
+          TRANSACTION_PENDING: errors.pending,
+          IDENTITY_CHANGED: errors.quoteExpired,
+          WALLET_LOCKED: errors.locked,
+        }
+        if (Object.hasOwn(messages, error.code)) ipcFailure(error.code, messages[error.code], error.retryable)
+      }
+      ipcFailure('SWAP_SEND_FAILED', errors.sendFailed, false, error)
+    }
+  })
+}
+
 export function registerWalletHandlers(registry: ServiceRegistry): void {
   const { walletManager, tonBridgeProviders, paymentInterceptor, overlayManager, tonConnectService } = registry
   const clearAccountScopedState = async (): Promise<void> => {
-    const results = await Promise.allSettled([tonConnectService.clearSessions()])
-    for (const result of results) {
-      if (result.status === 'rejected') {
-        log.warn(`Failed to clear account-scoped state: ${toError(result.reason).message}`)
-      }
+    try {
+      await tonConnectService.clearSessions()
+    } catch (error) {
+      log.warn(`Failed to clear account-scoped state: ${toError(error).message}`)
     }
   }
   const disconnectActiveWallet = async () => {
@@ -472,136 +683,7 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
     }
   )
 
-  const swapQuotes = new Map<string, { quote: PreparedSwap; session: number }>()
-  const getSwapErrors = () => getSwapSystemMessages(getSetting('appearance').language).errors
-  const assertSwapWalletReady = () => {
-    const state = walletManager.getState()
-    if (!state.isCreated || state.isLocked || state.needsPasswordSetup || !state.backupVerified)
-      ipcFailure('WALLET_LOCKED', getSwapErrors().locked)
-    return Address.parse(state.addressRaw)
-  }
-  const isQuoteExpired = (quote: PreparedSwap) => quote.display.expiresAt * 1_000 <= Date.now()
-
-  secureContractHandle(walletGetSwapAssetsContract, getWalletSwapAssets)
-  secureContractHandle(walletGetSwapAssetLogoContract, async (master) => {
-    const logo = await getWalletSwapLogo(master)
-    return logo ? loadAssetImage(logo.url, logo.origin) : null
-  })
-
-  secureContractHandle(walletGetSwapJettonBalanceContract, async (master) => {
-    const errors = getSwapErrors()
-    const owner = assertSwapWalletReady()
-    const session = walletManager.getSessionRevision()
-    const bridge = tonBridgeProviders.wallet.getBridge()
-    if (!bridge) ipcFailure('BRIDGE_DISCONNECTED', errors.disconnected)
-    const balance = await getWalletSwapJettonBalance(bridge, master, owner).catch(() => {
-      ipcFailure('SWAP_BALANCE', errors.balanceUnavailable)
-    })
-    if (session !== walletManager.getSessionRevision()) ipcFailure('IDENTITY_CHANGED', errors.balanceUnavailable)
-    return balance
-  })
-
-  secureContractHandle(walletQuoteSwapContract, async (from, to, amount, slippageBps, routePreference) => {
-    const errors = getSwapErrors()
-    const session = walletManager.getSessionRevision()
-    assertSwapWalletReady()
-    try {
-      const quote = await quoteWalletSwap(from, to, amount, slippageBps, routePreference)
-      if (session !== walletManager.getSessionRevision() || isQuoteExpired(quote))
-        ipcFailure('SWAP_EXPIRED', errors.quoteExpired)
-      for (const [id, saved] of swapQuotes) {
-        if (saved.session !== session || isQuoteExpired(saved.quote)) swapQuotes.delete(id)
-      }
-      if (swapQuotes.size >= 16) {
-        const oldest = swapQuotes.keys().next().value
-        if (oldest) swapQuotes.delete(oldest)
-      }
-      swapQuotes.set(quote.display.id, { quote, session })
-      return quote.display
-    } catch (error) {
-      if (error instanceof IpcBoundaryError) throw error
-      if (error instanceof WalletSwapError && error.code === 'SWAP_NO_ROUTE') {
-        ipcFailure(
-          error.code,
-          routePreference === 'auto'
-            ? errors.noRoute
-            : errors.noRouteOn.replace('{{dex}}', SWAP_ROUTE_LABELS[routePreference])
-        )
-      }
-      if (error instanceof WalletSwapError && error.code === 'SWAP_UNAVAILABLE')
-        ipcFailure(error.code, errors.unavailable)
-      ipcFailure('SWAP_INVALID_ROUTE', errors.invalidRoute)
-    }
-  })
-
-  secureContractHandle(walletExecuteSwapContract, async (id) => {
-    const { locale, errors } = getSwapSystemMessages(getSetting('appearance').language)
-    const owner = assertSwapWalletReady()
-    const saved = swapQuotes.get(id)
-    const bridge = tonBridgeProviders.wallet.getBridge()
-    if (!bridge) ipcFailure('BRIDGE_DISCONNECTED', errors.disconnected)
-    if (!saved || saved.session !== walletManager.getSessionRevision() || isQuoteExpired(saved.quote))
-      ipcFailure('SWAP_EXPIRED', errors.quoteExpired)
-    const { quote, session } = saved
-    const { display } = quote
-    swapQuotes.delete(id)
-    let message: Awaited<ReturnType<typeof buildWalletSwap>>
-    try {
-      message = await buildWalletSwap(bridge, owner, quote)
-    } catch (error) {
-      if (error instanceof WalletSwapError && error.code === 'SWAP_BALANCE') ipcFailure(error.code, errors.balanceLow)
-      if (error instanceof WalletSwapError && error.code === 'SWAP_UNAVAILABLE')
-        ipcFailure(error.code, errors.unavailable)
-      ipcFailure('SWAP_INVALID_ROUTE', errors.invalidRoute)
-    }
-    if (session !== walletManager.getSessionRevision() || isQuoteExpired(quote))
-      ipcFailure('SWAP_EXPIRED', errors.quoteExpired)
-    try {
-      const operation = await walletManager.sendTransfer(
-        { operationId: id, context: 'swap', validUntil: display.expiresAt, messages: [{ ...message, bounce: true }] },
-        async (review) => {
-          const decision = await requestWalletTransferApproval(overlayManager, {
-            source: formatWalletAddress(review.identity.addressRaw),
-            address: message.address,
-            amount: message.amount,
-            estimatedFee: review.estimatedFee,
-            swap: {
-              sell: formatSwapAmount(display.amount, display.from),
-              minimum: formatSwapAmount(display.minReceived, display.to),
-              slippage: new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 2 }).format(
-                display.slippageBps / 10_000
-              ),
-              route: SWAP_PROTOCOL_LABELS[display.protocol],
-              expiresAt: review.validUntil,
-            },
-          })
-          if (isQuoteExpired(quote)) throw new WalletEngineError('TRANSFER_EXPIRED', errors.quoteExpired)
-          return decision.action === 'approve'
-        }
-      )
-      if (operation.phase !== 'included') return 'unconfirmed'
-      if (operation.execution === 'failed' || operation.execution === 'partial')
-        ipcFailure('SWAP_SEND_FAILED', errors.sendFailed)
-      return 'sent'
-    } catch (error) {
-      if (error instanceof IpcBoundaryError) throw error
-      const operation = walletManager.getOperation(id)
-      if (operation && !operation.closed) return 'unconfirmed'
-      if (error instanceof WalletEngineError) {
-        const messages: Record<string, string> = {
-          INSUFFICIENT_BALANCE: errors.balanceLow,
-          USER_CANCELLED: errors.cancelled,
-          TRANSFER_EXPIRED: errors.quoteExpired,
-          TRANSFER_PREFLIGHT_FAILED: errors.invalidRoute,
-          TRANSACTION_PENDING: errors.pending,
-          IDENTITY_CHANGED: errors.quoteExpired,
-          WALLET_LOCKED: errors.locked,
-        }
-        if (Object.hasOwn(messages, error.code)) ipcFailure(error.code, messages[error.code], error.retryable)
-      }
-      ipcFailure('SWAP_SEND_FAILED', errors.sendFailed, false, error)
-    }
-  })
+  registerSwapHandlers(registry)
 
   secureContractHandle(walletRetryOperationContract, async (operationId) => {
     const approvalId = `wallet-retry-${crypto.randomUUID()}`
@@ -776,66 +858,7 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
     }
   })
 
-  secureContractHandle(walletImportContract, async (mnemonic, password, walletVersion, additional?: true | string) => {
-    const current = walletManager.getState()
-    if (!additional && (current.isCreated || current.decryptFailed)) {
-      const revision = walletManager.snapshot().sessionRevision
-      let replacement: Awaited<ReturnType<typeof deriveWalletAccount>>
-      try {
-        replacement = await deriveWalletAccount(mnemonic, walletVersion)
-      } catch {
-        ipcFailure('INVALID_MNEMONIC', 'Invalid mnemonic phrase')
-      }
-      if (!(await requestWalletReplacementApproval(overlayManager, current.address, replacement))) {
-        ipcFailure('USER_CANCELLED', 'Wallet import cancelled')
-      }
-      if (walletManager.snapshot().sessionRevision !== revision) {
-        ipcFailure('WALLET_IMPORT_FAILED', 'The active wallet changed during recovery')
-      }
-    }
-    if (!additional) paymentInterceptor.clearAccountState()
-    let result: WalletState
-    try {
-      if (typeof additional === 'string') {
-        const { profile } = await walletManager.walletTarget(additional)
-        const recovered = await deriveWalletAccount(mnemonic, walletVersion)
-        if (profile.addressRaw !== recovered.addressRaw) throw new WalletRecoveryMismatch()
-        if (!(await requestWalletReplacementApproval(overlayManager, profile.address, recovered, profile.name, true)))
-          ipcFailure('USER_CANCELLED', 'Wallet recovery cancelled')
-        return await walletManager.recoverProfile(additional, mnemonic, password, walletVersion, disconnectActiveWallet)
-      }
-      result = additional
-        ? await walletManager.importAdditionalWallet(mnemonic, password, walletVersion, disconnectActiveWallet)
-        : await walletManager.importWallet(mnemonic, password, walletVersion)
-    } catch (error) {
-      if (error instanceof IpcBoundaryError) throw error
-      if (error instanceof WalletAlreadyRegistered)
-        ipcFailure('WALLET_ALREADY_EXISTS', 'This wallet is already in your wallet list')
-      if (error instanceof WalletRecoveryMismatch)
-        ipcFailure('WALLET_RECOVERY_MISMATCH', 'The recovery phrase does not match this wallet')
-      if (error instanceof WalletDecryptionError && additional)
-        ipcFailure('INVALID_PASSWORD', 'Invalid Wallet password', false, error)
-      const message = toError(error).message
-      const code =
-        message === 'Invalid mnemonic phrase'
-          ? 'INVALID_MNEMONIC'
-          : message.toLowerCase().includes('password') && message.toLowerCase().includes('required')
-            ? 'WALLET_PASSWORD_REQUIRED'
-            : 'WALLET_IMPORT_FAILED'
-      ipcFailure(
-        code,
-        code === 'INVALID_MNEMONIC'
-          ? 'Invalid mnemonic phrase'
-          : code === 'WALLET_PASSWORD_REQUIRED'
-            ? 'An app password is required on this system'
-            : 'Unable to import wallet',
-        false,
-        code === 'INVALID_MNEMONIC' ? undefined : error
-      )
-    }
-    if (!additional) await clearAccountScopedState()
-    return result
-  })
+  registerWalletImport(registry, disconnectActiveWallet, clearAccountScopedState)
 
   secureContractHandle(walletDeleteContract, async (password, id?: string) => {
     if (id) {
@@ -1031,32 +1054,6 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
     if (!window) ipcFailure('SENSITIVE_DISPLAY_FAILED', 'Main window unavailable')
     window.setContentProtection(active)
     return { success: true as const }
-  })
-
-  secureContractHandle(dnsResolveContract, async (domain) => {
-    const normalizedDomain = domain.trim().toLowerCase()
-    if (!isTonDomain(normalizedDomain)) ipcFailure('INVALID_DOMAIN', 'Invalid .ton domain')
-    let result: DnsResolveResult
-    try {
-      result = await walletManager.resolveDomain(normalizedDomain)
-    } catch (error) {
-      if (toError(error).message === 'Bridge not connected') {
-        ipcFailure('BRIDGE_DISCONNECTED', 'Bridge not connected')
-      }
-      ipcFailure('DNS_RESOLUTION_FAILED', 'Unable to resolve domain', false, error)
-    }
-
-    // Enrich with storage bag ID if the proxy has already discovered it for this domain
-    // (discovered via log parsing when serving .ton sites that use TON Storage).
-    // This gives us the real bag ID from the contract/proxy without extra on-chain queries.
-    if (result.has_storage && !result.storage_bag_id) {
-      const knownBag = registry.tabManager.storage.storageBagCache.get(normalizedDomain)
-      if (knownBag) {
-        result.storage_bag_id = knownBag
-      }
-    }
-
-    return result
   })
 
   log.debug('Wallet handlers registered')

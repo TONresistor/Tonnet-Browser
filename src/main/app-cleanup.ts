@@ -90,6 +90,9 @@ export async function runCleanup(services: ServiceRegistry): Promise<void> {
     }
   }
 
-  await destroyServices(services)
-  await flushNativeLogs(1_000)
+  try {
+    await destroyServices(services)
+  } finally {
+    await flushNativeLogs(1_000)
+  }
 }

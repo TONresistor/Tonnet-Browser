@@ -2,7 +2,7 @@
  * DNS lookup page at ton://dns.
  * Focused on main contract records: ADNL (tonsite), Storage, Next resolver, Wallet, TXT
  */
-import { useState, useCallback, useRef, useEffect, memo } from 'react'
+import { useState, useCallback, useEffect, memo } from 'react'
 import { Search, LoaderCircle, Copy, Check, ExternalLink } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { UI_COPY_FEEDBACK_MS } from '@shared/constants'
@@ -64,10 +64,8 @@ function DnsPage() {
 
   const [query, setQuery] = useState('')
   const [result, setResult] = useState<DnsResolveResult | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [searched, setSearched] = useState(false)
-  const debounceRef = useRef<NodeJS.Timeout | null>(null)
+  const [failed, setFailed] = useState(false)
+  const loading = Boolean(query.trim()) && !result && !failed
 
   const getDomain = (d: string) => {
     let v = d.trim().replace(/^https?:\/\//, '')
@@ -75,46 +73,29 @@ function DnsPage() {
     return v
   }
 
-  const resolve = useCallback(
-    async (domain: string) => {
-      if (!domain.trim()) {
-        setResult(null)
-        setError(null)
-        setSearched(false)
-        return
-      }
-      setLoading(true)
-      setError(null)
-      setSearched(true)
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setQuery(e.target.value)
+    setResult(null)
+    setFailed(false)
+  }
+
+  useEffect(() => {
+    const domain = query.trim()
+    if (!domain) return
+    let current = true
+    const timer = setTimeout(async () => {
       try {
-        const data = await dnsClient.resolve(domain.trim())
-        setResult(data)
+        const data = await dnsClient.resolve(domain)
+        if (current) setResult(data)
       } catch {
-        setResult(null)
-        setError(t('error'))
-      } finally {
-        setLoading(false)
+        if (current) setFailed(true)
       }
-    },
-    [t]
-  )
-
-  const handleInputChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const v = e.target.value
-      setQuery(v)
-      if (debounceRef.current) clearTimeout(debounceRef.current)
-      debounceRef.current = setTimeout(() => resolve(v), 500)
-    },
-    [resolve]
-  )
-
-  useEffect(
-    () => () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current)
-    },
-    []
-  )
+    }, 500)
+    return () => {
+      current = false
+      clearTimeout(timer)
+    }
+  }, [query])
 
   const hasData =
     result &&
@@ -146,15 +127,11 @@ function DnsPage() {
             <LoaderCircle className="h-6 w-6 animate-spin" />
           </div>
         )}
-        {!loading && error && <div className="py-10 text-center text-sm text-destructive">{error}</div>}
-        {!loading && !error && !searched && (
-          <div className="py-10 text-center text-sm text-muted-foreground">{t('empty')}</div>
-        )}
-        {!loading && !error && searched && !hasData && (
-          <div className="py-10 text-center text-sm text-muted-foreground">{t('notFound')}</div>
-        )}
+        {failed && <div className="py-10 text-center text-sm text-destructive">{t('error')}</div>}
+        {!query.trim() && <div className="py-10 text-center text-sm text-muted-foreground">{t('empty')}</div>}
+        {result && !hasData && <div className="py-10 text-center text-sm text-muted-foreground">{t('notFound')}</div>}
 
-        {!loading && !error && hasData && result && (
+        {hasData && result && (
           <div className="space-y-5">
             <div className="flex items-center justify-center gap-3">
               <h2 className="text-[15px] font-semibold text-heading">{getDomain(query)}</h2>

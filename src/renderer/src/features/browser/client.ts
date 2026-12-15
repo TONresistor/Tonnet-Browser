@@ -12,6 +12,8 @@ export const browserClient = {
   createTab: (tabId: string, initialUrl: string) => window.electron.tabs.create(tabId, initialUrl),
   closeTab: (tabId: string) => window.electron.tabs.close(tabId),
   switchTab: (tabId: string) => window.electron.tabs.switch(tabId),
+  setMenuNavigation: (tabId: string, back: boolean, forward: boolean) =>
+    window.electron.tabs.setNavigation(tabId, back, forward),
   hideView: () => window.electron.view.hide(),
   setSidebarWidth: (width: number) => window.electron.updateSidebarWidth(width),
   minimizeWindow: () => window.electron.window.minimize(),

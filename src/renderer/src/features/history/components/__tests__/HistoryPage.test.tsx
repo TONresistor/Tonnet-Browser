@@ -16,6 +16,45 @@ vi.mock('lottie-react', () => ({ default: () => null }))
 
 import { HistoryPage } from '../HistoryPage'
 
+it('groups visits by local day on both sides of midnight in Madrid', async () => {
+  vi.stubEnv('TZ', 'Europe/Madrid')
+  const dom = new Window()
+  vi.stubGlobal('window', dom)
+  vi.stubGlobal('document', dom.document)
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.useFakeTimers()
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  const visit = (title: string, time: string) => ({
+    id: title,
+    title,
+    url: `http://example.ton/${title}`,
+    visitedAt: new Date(time).getTime(),
+    visitCount: 1,
+  })
+  mocks.getRecent.mockResolvedValueOnce([
+    visit('Noon', '2026-12-11T12:00:00'),
+    visit('Early', '2026-12-11T00:30:00'),
+    visit('Evening', '2026-12-10T23:30:00'),
+  ])
+
+  try {
+    await act(async () => root.render(<HistoryPage />))
+    await act(async () => vi.runOnlyPendingTimersAsync())
+    const headings = Array.from(container.querySelectorAll('h2'))
+    expect(headings.map((heading) => heading.textContent)).toEqual(['December 11, 2026', 'December 10, 2026'])
+    expect(headings[0].parentElement?.textContent).toContain('Noon')
+    expect(headings[0].parentElement?.textContent).toContain('Early')
+    expect(headings[1].parentElement?.textContent).toContain('Evening')
+  } finally {
+    await act(async () => root.unmount())
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+    await dom.happyDOM.abort()
+  }
+})
+
 it('restores unfiltered history when reopening after a date filter', async () => {
   const dom = new Window()
   vi.stubGlobal('window', dom)

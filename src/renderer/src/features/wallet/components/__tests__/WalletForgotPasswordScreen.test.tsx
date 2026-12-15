@@ -36,8 +36,9 @@ describe('WalletForgotPasswordScreen', () => {
 
   it('offers recovery with the existing 24 words', async () => {
     const onRecover = vi.fn()
+    const onBack = vi.fn()
     await act(async () => {
-      root.render(<WalletForgotPasswordScreen onRecover={onRecover} onBack={vi.fn()} />)
+      root.render(<WalletForgotPasswordScreen onRecover={onRecover} onBack={onBack} />)
     })
 
     const recover = Array.from(container.querySelectorAll('button')).find((button) =>
@@ -46,6 +47,7 @@ describe('WalletForgotPasswordScreen', () => {
     expect(recover).toBeDefined()
     await act(async () => recover?.click())
     expect(onRecover).toHaveBeenCalledOnce()
+    expect(onBack).not.toHaveBeenCalled()
   })
 
   it('offers seed recovery without creating a hidden local copy', async () => {

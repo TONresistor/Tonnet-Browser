@@ -1,5 +1,5 @@
 import type { SwapRoutePreference } from '@shared/wallet-swap'
-import type { WalletArchiveReference, WalletSendJetton } from '@shared/ipc-contract/wallet'
+import type { WalletAccountCandidate, WalletArchiveReference, WalletSendJetton } from '@shared/ipc-contract/wallet'
 import type { SettingsChangedEvent } from '@shared/ipc-events'
 import type { PaymentNotificationData, WalletState, WalletTransaction, WalletSnapshot } from '@shared/types'
 import type { WalletSettings } from '@shared/types'
@@ -23,7 +23,7 @@ export const walletClient = {
   importWallet: (
     mnemonic: string[],
     password: string,
-    walletVersion: 'v3R1' | 'v3R2' | 'v4R2' | 'v5R1',
+    walletVersion: WalletAccountCandidate['version'],
     additional?: true | string
   ) =>
     additional

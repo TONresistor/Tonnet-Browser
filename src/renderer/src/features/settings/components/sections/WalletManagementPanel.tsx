@@ -10,14 +10,13 @@ import {
   stageCreatedWalletBackup,
   useWalletManagement,
 } from '@/features/wallet/public'
-import { cn } from '@/lib/utils'
 import { WalletPasswordFields } from '@/features/wallet/components/WalletPasswordFields'
-import { WalletAccountCandidates } from '@/features/wallet/components/WalletAccountCandidates'
+import { WalletImportForm } from '@/features/wallet/components/WalletRecoveryScreen'
 import { copySensitiveText } from '@/features/wallet/sensitive-clipboard'
 import { WalletChangePassword } from '@/features/wallet/components/WalletChangePassword'
 import { WalletAddPassword } from '@/features/wallet/components/WalletAddPassword'
 import { WalletSystemStorageGate } from '@/features/wallet/components/WalletSystemStorageGate'
-import type { WalletAccountCandidate, WalletArchive } from '@shared/ipc-contract/wallet'
+import type { WalletArchive } from '@shared/ipc-contract/wallet'
 import { walletClient } from '@/features/wallet/client'
 import { useUIStore } from '@/features/settings/ui-store'
 import { useOpenOrSwitchBrowserTab } from '@/features/browser/navigation'
@@ -31,6 +30,102 @@ type ManagementAction = 'recovery' | 'password' | 'import' | 'delete' | 'create'
 export function WalletManagementPanel({ autoLock }: { autoLock?: ReactNode }) {
   const { accounts } = useWalletManagement()
   return <WalletManagementActions key={accounts?.activeId ?? 'legacy'} autoLock={autoLock} />
+}
+
+function useManagementDialog(activeAction: ManagementAction | null) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const dialogTitle = useRef<HTMLHeadingElement>(null)
+  const dialogOpen = activeAction !== null
+  useEffect(() => {
+    const element = dialog.current
+    if (dialogOpen && !element?.open) element?.showModal()
+    if (!dialogOpen && element?.open) element.close()
+  }, [dialogOpen])
+  useEffect(() => {
+    if (activeAction) dialogTitle.current?.focus()
+  }, [activeAction])
+  return { dialog, dialogTitle }
+}
+
+function useWalletArchives(systemStorageBlocked: boolean) {
+  const [archives, setArchives] = useState<WalletArchive[] | null>(null)
+  const [restoringArchive, setRestoringArchive] = useState<WalletArchive | null>(null)
+  const [archivePassword, setArchivePassword] = useState('')
+  const [restorePassword, setRestorePassword] = useState('')
+  const [archiveBusy, setArchiveBusy] = useState(false)
+  const [archiveError, setArchiveError] = useState<string | null>(null)
+  useEffect(() => {
+    if (systemStorageBlocked) return
+    let current = true
+    void walletClient.listArchives().then(
+      (items) => {
+        if (current) setArchives(items)
+      },
+      (error) => {
+        if (current) setArchiveError(errorMessage(error))
+      }
+    )
+    return () => {
+      current = false
+    }
+  }, [systemStorageBlocked])
+
+  const removeArchiveRow = (archive: WalletArchive) => {
+    setArchives(
+      (items) =>
+        items?.filter((item) => item.archiveId !== archive.archiveId || item.walletId !== archive.walletId) ?? null
+    )
+  }
+
+  const handleDeleteArchive = async (archive: WalletArchive) => {
+    setArchiveBusy(true)
+    setArchiveError(null)
+    try {
+      await walletClient.deleteArchive(archive)
+      removeArchiveRow(archive)
+    } catch (error) {
+      setArchiveError(errorMessage(error))
+    } finally {
+      setArchiveBusy(false)
+    }
+  }
+
+  const handleRestoreArchive = async (onRestored: () => void) => {
+    if (!restoringArchive) return
+    setArchiveBusy(true)
+    setArchiveError(null)
+    try {
+      await walletClient.restoreArchive(restoringArchive, archivePassword || undefined, restorePassword)
+      removeArchiveRow(restoringArchive)
+      onRestored()
+    } catch (error) {
+      setArchiveError(errorMessage(error))
+    } finally {
+      setArchiveBusy(false)
+      setArchivePassword('')
+      setRestorePassword('')
+    }
+  }
+
+  const resetArchive = useCallback((archive: WalletArchive | null = null) => {
+    setRestoringArchive(archive)
+    setArchivePassword('')
+    setRestorePassword('')
+    setArchiveError(null)
+  }, [])
+  return {
+    archives,
+    restoringArchive,
+    archivePassword,
+    setArchivePassword,
+    restorePassword,
+    setRestorePassword,
+    archiveBusy,
+    archiveError,
+    handleDeleteArchive,
+    handleRestoreArchive,
+    resetArchive,
+  }
 }
 
 function WalletManagementActions({ autoLock }: { autoLock?: ReactNode }) {
@@ -50,6 +145,19 @@ function WalletManagementActions({ autoLock }: { autoLock?: ReactNode }) {
     sessionRevision,
     isLoading,
   } = useWalletManagement()
+  const {
+    archives,
+    restoringArchive,
+    archivePassword,
+    setArchivePassword,
+    restorePassword,
+    setRestorePassword,
+    archiveBusy,
+    archiveError,
+    handleDeleteArchive,
+    handleRestoreArchive,
+    resetArchive,
+  } = useWalletArchives(systemStorageBlocked)
   const [words, setWords] = useState<string[] | null>(null)
   const [revealedSession, setRevealedSession] = useState<number | null>(null)
   const isRevealed = Boolean(words && revealedSession === sessionRevision)
@@ -58,17 +166,7 @@ function WalletManagementActions({ autoLock }: { autoLock?: ReactNode }) {
   const [exportError, setExportError] = useState<string | null>(null)
   const [exportLoading, setExportLoading] = useState(false)
   const [activeAction, setActiveAction] = useState<ManagementAction | null>(null)
-  const dialog = useRef<HTMLDialogElement>(null)
-  const dialogTitle = useRef<HTMLHeadingElement>(null)
-  const dialogOpen = activeAction !== null
-  useEffect(() => {
-    const element = dialog.current
-    if (dialogOpen && !element?.open) element?.showModal()
-    if (!dialogOpen && element?.open) element.close()
-  }, [dialogOpen])
-  useEffect(() => {
-    if (activeAction) dialogTitle.current?.focus()
-  }, [activeAction])
+  const { dialog, dialogTitle } = useManagementDialog(activeAction)
   useEffect(
     () => () => {
       revealRequest.current++
@@ -82,12 +180,7 @@ function WalletManagementActions({ autoLock }: { autoLock?: ReactNode }) {
   const targetLabel = targetProfile?.name ?? t('accounts.defaultName', { number: targetProfile?.number ?? 1 })
   const targetAddress = targetProfile?.address
   const recovering = activeAction === 'import' && targetId !== null
-  const usesExistingPassword = !recovering && Boolean(isCreated || activeProfile)
-  const walletPasswordLabel = recovering
-    ? t('accounts.newPassword', { defaultValue: 'New Wallet password' })
-    : usesExistingPassword
-      ? t('accounts.currentPassword')
-      : undefined
+  const usesExistingPassword = Boolean(isCreated || activeProfile)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [renameError, setRenameError] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
@@ -95,19 +188,9 @@ function WalletManagementActions({ autoLock }: { autoLock?: ReactNode }) {
   const [renaming, setRenaming] = useState(false)
   const [switching, setSwitching] = useState(false)
   const [switchError, setSwitchError] = useState<string | null>(null)
-  const [importInput, setImportInput] = useState('')
-  const [importError, setImportError] = useState<string | null>(null)
-  const [archives, setArchives] = useState<WalletArchive[] | null>(null)
-  const [restoringArchive, setRestoringArchive] = useState<WalletArchive | null>(null)
-  const [archivePassword, setArchivePassword] = useState('')
-  const [restorePassword, setRestorePassword] = useState('')
-  const [archiveBusy, setArchiveBusy] = useState(false)
-  const [archiveError, setArchiveError] = useState<string | null>(null)
   const [walletPassword, setWalletPassword] = useState('')
-  const [importPassword, setImportPassword] = useState('')
-  const [importPasswordConfirm, setImportPasswordConfirm] = useState('')
-  const [accountCandidates, setAccountCandidates] = useState<WalletAccountCandidate[]>([])
-  const [selectedAccount, setSelectedAccount] = useState<WalletAccountCandidate | null>(null)
+  const [createPassword, setCreatePassword] = useState('')
+  const [createPasswordConfirm, setCreatePasswordConfirm] = useState('')
   const [deletePassword, setDeletePassword] = useState('')
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [deleteLoading, setDeleteLoading] = useState(false)
@@ -175,13 +258,6 @@ function WalletManagementActions({ autoLock }: { autoLock?: ReactNode }) {
     setTimeout(() => setCopied(false), UI_COPY_FEEDBACK_MS)
   }, [words])
 
-  const parseWords = (text: string): string[] =>
-    text
-      .trim()
-      .split(/[\s,]+/)
-      .filter((w) => w.length > 0)
-  const wordCount = parseWords(importInput).length
-
   const resetRecovery = useCallback(() => {
     setWords(null)
     revealRequest.current++
@@ -189,15 +265,6 @@ function WalletManagementActions({ autoLock }: { autoLock?: ReactNode }) {
     setWalletPassword('')
     setExportError(null)
     setCopied(false)
-  }, [])
-
-  const resetImport = useCallback(() => {
-    setImportInput('')
-    setImportError(null)
-    setImportPassword('')
-    setImportPasswordConfirm('')
-    setAccountCandidates([])
-    setSelectedAccount(null)
   }, [])
 
   const resetDelete = useCallback(() => {
@@ -208,78 +275,24 @@ function WalletManagementActions({ autoLock }: { autoLock?: ReactNode }) {
   const changeAction = useCallback(
     (action: ManagementAction | null) => {
       resetRecovery()
-      resetImport()
+      setCreatePassword('')
+      setCreatePasswordConfirm('')
       resetDelete()
       setProfileError(null)
       setActiveAction(action)
       setTargetId(null)
-      if (action === null) {
-        setRestoringArchive(null)
-        setArchivePassword('')
-        setRestorePassword('')
-        setArchiveError(null)
-      }
+      if (action === null) resetArchive()
     },
-    [resetDelete, resetImport, resetRecovery]
+    [resetDelete, resetRecovery, resetArchive]
   )
 
-  const handleImport = useCallback(async () => {
-    const parsed = parseWords(importInput)
-    if (parsed.length !== 24) {
-      setImportError(t('import.error'))
-      return
-    }
-    if (accountCandidates.length === 0) {
-      try {
-        setAccountCandidates(await discoverAccounts(parsed))
-      } catch (err) {
-        setImportError(errorMessage(err))
-      }
-      return
-    }
-    if (!selectedAccount) {
-      setImportError('Select the wallet account you want to import.')
-      return
-    }
-    if (importPassword.length < 10 || (!usesExistingPassword && importPassword !== importPasswordConfirm)) {
-      setImportError(
-        usesExistingPassword
-          ? t('accounts.currentPassword')
-          : 'Choose and confirm an app password of at least 10 characters.'
-      )
-      return
-    }
-    setImportError(null)
-    try {
-      if (recovering && targetId) await importWallet(parsed, importPassword, selectedAccount.version, targetId)
-      else await importWallet(parsed, importPassword, selectedAccount.version, true)
-      changeAction(null)
-    } catch (err) {
-      const message = errorMessage(err)
-      setImportError(message)
-    }
-  }, [
-    importInput,
-    targetId,
-    recovering,
-    importWallet,
-    discoverAccounts,
-    t,
-    importPassword,
-    importPasswordConfirm,
-    usesExistingPassword,
-    accountCandidates.length,
-    selectedAccount,
-    changeAction,
-  ])
-
-  const createReady = importPassword.length >= 10 && (usesExistingPassword || importPassword === importPasswordConfirm)
+  const createReady = createPassword.length >= 10 && (usesExistingPassword || createPassword === createPasswordConfirm)
 
   const handleCreate = async () => {
     setProfileError(null)
     try {
-      const backup = await create({ password: importPassword, additional: true })
-      stageCreatedWalletBackup(backup, importPassword)
+      const backup = await create({ password: createPassword, additional: true })
+      stageCreatedWalletBackup(backup, createPassword)
       changeAction(null)
       await openOrSwitchToTab(TON_WALLET_PAGE)
     } catch (error) {
@@ -322,22 +335,6 @@ function WalletManagementActions({ autoLock }: { autoLock?: ReactNode }) {
   }
 
   useEffect(() => {
-    if (systemStorageBlocked) return
-    let current = true
-    void walletClient.listArchives().then(
-      (items) => {
-        if (current) setArchives(items)
-      },
-      (error) => {
-        if (current) setArchiveError(errorMessage(error))
-      }
-    )
-    return () => {
-      current = false
-    }
-  }, [systemStorageBlocked])
-
-  useEffect(() => {
     if (!walletManagementIntent) return
     setWalletManagementIntent(null)
     changeAction('import')
@@ -345,43 +342,6 @@ function WalletManagementActions({ autoLock }: { autoLock?: ReactNode }) {
       setTargetId(accounts.activeId)
     }
   }, [accounts?.activeId, changeAction, setWalletManagementIntent, walletManagementIntent])
-
-  const removeArchiveRow = (archive: WalletArchive) => {
-    setArchives(
-      (items) =>
-        items?.filter((item) => item.archiveId !== archive.archiveId || item.walletId !== archive.walletId) ?? null
-    )
-  }
-
-  const handleDeleteArchive = async (archive: WalletArchive) => {
-    setArchiveBusy(true)
-    setArchiveError(null)
-    try {
-      await walletClient.deleteArchive(archive)
-      removeArchiveRow(archive)
-    } catch (error) {
-      setArchiveError(errorMessage(error))
-    } finally {
-      setArchiveBusy(false)
-    }
-  }
-
-  const handleRestoreArchive = async () => {
-    if (!restoringArchive) return
-    setArchiveBusy(true)
-    setArchiveError(null)
-    try {
-      await walletClient.restoreArchive(restoringArchive, archivePassword || undefined, restorePassword)
-      removeArchiveRow(restoringArchive)
-      changeAction(null)
-    } catch (error) {
-      setArchiveError(errorMessage(error))
-    } finally {
-      setArchiveBusy(false)
-      setArchivePassword('')
-      setRestorePassword('')
-    }
-  }
 
   const dialogTitles: Record<ManagementAction, string> = {
     recovery: t('export.title'),
@@ -582,10 +542,7 @@ function WalletManagementActions({ autoLock }: { autoLock?: ReactNode }) {
                       aria-haspopup="dialog"
                       onClick={() => {
                         changeAction('restore')
-                        setRestoringArchive(archive)
-                        setArchiveError(null)
-                        setArchivePassword('')
-                        setRestorePassword('')
+                        resetArchive(archive)
                       }}
                     >
                       {t('accounts.restore')}
@@ -709,12 +666,12 @@ function WalletManagementActions({ autoLock }: { autoLock?: ReactNode }) {
                   }}
                 >
                   <WalletPasswordFields
-                    password={importPassword}
-                    confirmation={importPasswordConfirm}
-                    onPasswordChange={setImportPassword}
-                    onConfirmationChange={usesExistingPassword ? undefined : setImportPasswordConfirm}
+                    password={createPassword}
+                    confirmation={createPasswordConfirm}
+                    onPasswordChange={setCreatePassword}
+                    onConfirmationChange={usesExistingPassword ? undefined : setCreatePasswordConfirm}
                     existing={usesExistingPassword}
-                    passwordLabel={walletPasswordLabel}
+                    passwordLabel={usesExistingPassword ? t('accounts.currentPassword') : undefined}
                     disabled={isLoading}
                   />
                   <Button type="submit" disabled={isLoading || switching || !createReady}>
@@ -729,67 +686,16 @@ function WalletManagementActions({ autoLock }: { autoLock?: ReactNode }) {
               )}
               {activeAction === 'import' && (
                 <div id="wallet-import-panel">
-                  {' '}
-                  <div className="space-y-3">
-                    <WalletPasswordFields
-                      password={importPassword}
-                      confirmation={importPasswordConfirm}
-                      onPasswordChange={(value) => {
-                        setImportPassword(value)
-                        setImportError(null)
-                      }}
-                      onConfirmationChange={usesExistingPassword ? undefined : setImportPasswordConfirm}
-                      existing={usesExistingPassword}
-                      passwordLabel={walletPasswordLabel}
-                      disabled={isLoading}
-                    />
-                    <textarea
-                      className={cn(
-                        'h-24 w-full resize-none rounded-lg border bg-background p-3 text-sm text-foreground',
-                        'placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring'
-                      )}
-                      placeholder={t('import.placeholder')}
-                      value={importInput}
-                      onChange={(event) => {
-                        setImportInput(event.target.value)
-                        setImportError(null)
-                        setAccountCandidates([])
-                        setSelectedAccount(null)
-                      }}
-                      spellCheck={false}
-                      autoComplete="off"
-                    />
-                    <WalletAccountCandidates
-                      candidates={accountCandidates}
-                      selected={selectedAccount}
-                      onSelect={setSelectedAccount}
-                    />
-                    <p className={cn('text-xs', wordCount === 24 ? 'text-success' : 'text-muted-foreground')}>
-                      {wordCount} words
-                    </p>
-                    <Button
-                      type="button"
-                      onClick={handleImport}
-                      disabled={isLoading || switching || wordCount !== 24}
-                      className="w-full"
-                    >
-                      {isLoading ? (
-                        <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <Upload className="mr-2 h-4 w-4" aria-hidden="true" />
-                      )}
-                      {isLoading
-                        ? t('import.importing')
-                        : accountCandidates.length === 0
-                          ? t('accounts.find', { defaultValue: 'Find wallet accounts' })
-                          : t(recovering ? 'accounts.recover' : 'import.title')}
-                    </Button>
-                    {importError && (
-                      <p role="alert" className="text-xs text-destructive">
-                        {importError}
-                      </p>
-                    )}
-                  </div>
+                  <WalletImportForm
+                    key={targetId ?? 'add'}
+                    compact
+                    target={targetId !== null ? { kind: 'recover', walletId: targetId } : { kind: 'add' }}
+                    existingPassword={usesExistingPassword}
+                    isLoading={isLoading || switching}
+                    discoverAccounts={discoverAccounts}
+                    importWallet={importWallet}
+                    onComplete={() => changeAction(null)}
+                  />
                 </div>
               )}
               {activeAction === 'recovery' && targetProfile && (
@@ -905,7 +811,8 @@ function WalletManagementActions({ autoLock }: { autoLock?: ReactNode }) {
                   className="space-y-3 py-4"
                   onSubmit={(event) => {
                     event.preventDefault()
-                    if (!archiveBusy && restorePassword.length >= 10) void handleRestoreArchive()
+                    if (!archiveBusy && restorePassword.length >= 10)
+                      void handleRestoreArchive(() => changeAction(null))
                   }}
                 >
                   <p className="text-sm text-foreground">{restoringArchive.address}</p>

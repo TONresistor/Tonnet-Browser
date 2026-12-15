@@ -11,38 +11,79 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # ─────────────────────────────────────────────
-  # Job 1: Validate (source checks and Electron runtime, runs once)
-  # ─────────────────────────────────────────────
-  validate:
+  preflight:
     runs-on: ubuntu-latest
-
+    outputs:
+      go_version: ${{ steps.versions.outputs.go }}
+      electron_version: ${{ steps.versions.outputs.electron }}
+      builder_version: ${{ steps.versions.outputs.builder }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v4
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
-          node-version: '22'
-          cache: 'npm'
+          fetch-depth: 0
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Verify release metadata
-        run: npm run verify:release-metadata
-
-      - name: Validate version matches tag
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Verify tag is on main
+        if: startsWith(github.ref, 'refs/tags/')
         run: |
-          TAG_VERSION="${GITHUB_REF#refs/tags/v}"
-          PKG_VERSION=$(node -p "require('./package.json').version")
-          if [ "$TAG_VERSION" != "$PKG_VERSION" ]; then
-            echo "::error::Tag version ($TAG_VERSION) does not match package.json version ($PKG_VERSION)"
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tag must be on main branch"
             exit 1
           fi
-          echo "Version validated: $PKG_VERSION"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Validate version matches tag
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          if [[ "$GITHUB_REF_NAME" != "v$PKG_VERSION" ]]; then
+            echo "::error::Tag must match package.json version v$PKG_VERSION"
+            exit 1
+          fi
+
+      - name: Verify lockfile and release metadata
+        run: |
+          node scripts/verify-lockfile-natives.mjs
+          node scripts/verify-release-metadata.mjs
+
+      - name: Security audit
+        run: npm audit --audit-level=high
+
+      - name: Read pinned versions
+        id: versions
+        run: |
+          node -e "console.log('go=' + require('./scripts/binary-versions.json').go_version)" >> "$GITHUB_OUTPUT"
+          node -e "console.log('electron=' + require('./package-lock.json').packages['node_modules/electron'].version)" >> "$GITHUB_OUTPUT"
+          node -e "console.log('builder=' + require('./package-lock.json').packages['node_modules/electron-builder'].version)" >> "$GITHUB_OUTPUT"
+
+  validate:
+    needs: preflight
+    runs-on: ubuntu-latest
+    steps:
+      - &checkout
+        name: Checkout code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+
+      - &setup_node
+        name: Setup Node.js
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Restore Electron binary
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae
+        with: &electron_cache
+          path: ${{ runner.os == 'macOS' && '~/Library/Caches/electron' || runner.os == 'Windows' && '~/AppData/Local/electron/Cache' || '~/.cache/electron' }}
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ needs.preflight.outputs.electron_version }}
+
+      - name: Install dependencies
+        run: npm ci --prefer-offline --no-audit
 
       - name: Type check
         run: npm run type-check
@@ -83,9 +124,6 @@ jobs:
               xvfb-run -a npm run test:browser-runtime
             '
 
-      - name: Security audit
-        run: npm audit --audit-level=high
-
       - name: Generate release supply-chain metadata
         run: |
           npm --silent run generate:sbom > sbom.cdx.json
@@ -100,11 +138,8 @@ jobs:
             build-provenance.json
           if-no-files-found: error
 
-  # ─────────────────────────────────────────────
-  # Job 2: Build (parallel matrix, platform/architecture targets)
-  # ─────────────────────────────────────────────
   build:
-    needs: validate
+    needs: preflight
     strategy:
       fail-fast: false
       matrix:
@@ -133,59 +168,63 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     steps:
-      - name: Checkout code
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v4
-        with:
-          node-version: '22'
-          cache: 'npm'
-
-      - name: Read Go version
-        id: go-version
-        shell: bash
-        run: node -e "console.log('version=' + require('./scripts/binary-versions.json').go_version)" >> "$GITHUB_OUTPUT"
+      - *checkout
+      - *setup_node
 
       - name: Setup Go
-        uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v5
+        uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c
         with:
-          go-version: ${{ steps.go-version.outputs.version }}
+          go-version: ${{ needs.preflight.outputs.go_version }}
+          cache: false
 
       - name: Cache Electron binary
-        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v4
-        with:
-          path: |
-            ~/.cache/electron
-            ~/.cache/electron-builder
-            ~/Library/Caches/electron
-            ~/Library/Caches/electron-builder
-            ~/AppData/Local/electron/Cache
-            ~/AppData/Local/electron-builder/Cache
-          key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-          restore-keys: |
-            electron-${{ runner.os }}-
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae
+        with: *electron_cache
 
-      - name: Cache Go modules
-        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v4
+      - name: Cache electron-builder tools
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae
         with:
-          path: ~/go/pkg/mod
-          key: go-mod-${{ runner.os }}-${{ matrix.goarch }}-${{ hashFiles('scripts/binary-versions.json') }}
+          path: ${{ runner.os == 'macOS' && '~/Library/Caches/electron-builder' || runner.os == 'Windows' && '~/AppData/Local/electron-builder/Cache' || '~/.cache/electron-builder' }}
+          key: electron-builder-${{ runner.os }}-${{ runner.arch }}-${{ needs.preflight.outputs.builder_version }}
+
+      - name: Restore Go modules
+        id: go-modules
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae
+        with:
+          path: .cache/go-build-binaries/gopath/pkg/mod
+          key: go-mod-${{ runner.os }}-${{ matrix.goarch }}-${{ hashFiles('scripts/binary-versions.json', 'scripts/*.patch') }}
           restore-keys: |
             go-mod-${{ runner.os }}-${{ matrix.goarch }}-
-            go-mod-${{ runner.os }}-
 
-      - name: Build Go binaries from source
-        run: bash scripts/build-binaries-from-source.sh ${{ matrix.platform }} ${{ matrix.goarch }}
+      - name: Compile Go helpers and Electron app in parallel
+        shell: bash
+        env:
+          GOMODCACHE: ${{ github.workspace }}/.cache/go-build-binaries/gopath/pkg/mod
+        run: |
+          bash scripts/build-binaries-from-source.sh ${{ matrix.platform }} ${{ matrix.goarch }} &
+          go_pid=$!
+          (npm ci --prefer-offline --no-audit && npm run build) &
+          app_pid=$!
+
+          # Wait for both processes and propagate either failure before packaging.
+          status=0
+          wait "$go_pid" || { echo "::error::Go build failed"; status=1; }
+          wait "$app_pid" || { echo "::error::Application build failed"; status=1; }
+          exit "$status"
 
       - name: Verify Go binaries
         run: node scripts/verify-binaries.mjs ${{ matrix.platform }} ${{ matrix.goarch }}
 
-      - name: Install dependencies
-        run: npm ci
+      # Caches from a tag are isolated from subsequent tags. A build on main can seed them.
+      - name: Save Go modules for branch builds
+        if: github.ref_type == 'branch' && steps.go-modules.outputs.cache-hit != 'true' && steps.go-modules.outputs.cache-primary-key != ''
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae
+        with:
+          path: .cache/go-build-binaries/gopath/pkg/mod
+          key: ${{ steps.go-modules.outputs.cache-primary-key }}
 
-      - name: Build for ${{ matrix.platform }}
-        run: npm run build && npx electron-builder ${{ matrix.electron_args }} --publish never
+      - name: Package for ${{ matrix.platform }}
+        run: npx electron-builder ${{ matrix.electron_args }} --publish never
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -262,30 +301,14 @@ jobs:
             release/latest-mac.yml
           if-no-files-found: error
 
-  # ─────────────────────────────────────────────
-  # Job 3: Release (single job, atomic publish)
-  # ─────────────────────────────────────────────
   release:
-    needs: build
+    needs: [validate, build]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/')
     permissions:
       contents: write
 
     steps:
-      - name: Checkout code
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v4
-        with:
-          fetch-depth: 0
-
-      - name: Verify tag is on main branch
-        run: |
-          git fetch origin main
-          if ! git merge-base --is-ancestor ${{ github.sha }} origin/main; then
-            echo "::error::Tag must be on main branch"
-            exit 1
-          fi
-
       - name: Download all artifacts
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
@@ -298,7 +321,7 @@ jobs:
         run: |
           cd artifacts
           find . -type f ! -path './smoke-*/*' \( -name "*.AppImage" -o -name "*.deb" -o -name "*.exe" -o -name "*.dmg" -o -name "*.json" \) | sort | while read f; do
-            sha256sum "$f" >> SHA256SUMS.txt
+            (cd "$(dirname "$f")" && sha256sum "$(basename "$f")") >> SHA256SUMS.txt
           done
           echo "=== SHA256SUMS.txt ==="
           cat SHA256SUMS.txt
@@ -319,11 +342,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  # ─────────────────────────────────────────────
-  # Job 4: Notify (Telegram, runs on every outcome)
-  # ─────────────────────────────────────────────
   notify:
-    needs: [validate, build, release]
+    needs: [preflight, validate, build, release]
     runs-on: ubuntu-latest
     if: always() && startsWith(github.ref, 'refs/tags/')
     steps:
@@ -336,18 +356,27 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: '-1003461541563'
+          PREFLIGHT_RESULT: ${{ needs.preflight.result }}
           VALIDATE_RESULT: ${{ needs.validate.result }}
           BUILD_RESULT: ${{ needs.build.result }}
+          RELEASE_RESULT: ${{ needs.release.result }}
         run: |
           if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
             echo "Telegram secrets not configured, skipping"
             exit 0
           fi
-          COMMIT_TITLE=$(git log -1 --pretty=format:'%s')
-          COMMIT_DESC=$(git log -1 --pretty=format:'%b' | head -20)
+          escape_html() {
+            sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
+          }
+          COMMIT_TITLE=$(git log -1 --pretty=format:'%s' | escape_html)
+          COMMIT_DESC=$(git log -1 --pretty=format:'%b' | head -20 | escape_html)
           COMMIT_SHA=$(git rev-parse --short HEAD)
           COMMIT_URL="${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}"
           TEXT="<b>[Desktop] ${COMMIT_TITLE}</b>"
+          printf -v TEXT '%s\nRelease: %s' "$TEXT" "$RELEASE_RESULT"
+          if [ "$RELEASE_RESULT" != success ]; then
+            printf -v TEXT '%s\nPreflight: %s · Validation: %s · Build: %s' "$TEXT" "$PREFLIGHT_RESULT" "$VALIDATE_RESULT" "$BUILD_RESULT"
+          fi
           if [ -n "$COMMIT_DESC" ]; then
             printf -v TEXT '%s\n\n%s' "$TEXT" "$COMMIT_DESC"
           fi

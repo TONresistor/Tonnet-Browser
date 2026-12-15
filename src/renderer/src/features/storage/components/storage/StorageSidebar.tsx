@@ -7,15 +7,12 @@
  * Vue détail : inspecteur du bag sélectionné, avec bouton retour.
  */
 
+import { useState } from 'react'
 import { ChevronRight, Plus, Upload } from 'lucide-react'
+import { createLogger } from '@/logger'
 import { cn } from '@/lib/utils'
 import { useTranslation } from 'react-i18next'
-import {
-  openStorageSettings,
-  useSavePreferences,
-  useSeedingEnabled,
-  useSetPreferenceDraft,
-} from '@/features/settings/public'
+import { openStorageSettings, setSeedingEnabled, useSeedingEnabled } from '@/features/settings/public'
 import { browserNavigation } from '@/features/browser/navigation'
 import { ActionButton } from '@/components/ui/ios/ActionButton'
 import { Toggle } from '@/features/settings/components/shared/Toggle'
@@ -23,6 +20,8 @@ import { AppIcon } from '@/components/ui/AppIcon'
 import type { StorageBag, BagDetails } from '@shared/types'
 import type { FilterType } from './bag-filter'
 import { BagInspector } from './BagInspector'
+
+const log = createLogger('storage')
 
 interface FilterDef {
   id: FilterType
@@ -73,12 +72,17 @@ export function StorageSidebar({
 }: StorageSidebarProps) {
   const { t } = useTranslation('pages')
   const seedingEnabled = useSeedingEnabled()
-  const setDraft = useSetPreferenceDraft()
-  const save = useSavePreferences()
+  const [savingSeeding, setSavingSeeding] = useState(false)
 
   const handleSeedingToggle = async (enabled: boolean) => {
-    setDraft('seedingEnabled', enabled)
-    await save()
+    setSavingSeeding(true)
+    try {
+      await setSeedingEnabled(enabled)
+    } catch (error) {
+      log.error('Failed to change seeding:', error)
+    } finally {
+      setSavingSeeding(false)
+    }
   }
 
   const navigateToSettings = () => {
@@ -191,7 +195,8 @@ export function StorageSidebar({
                     {t('storage.actions.seeding')}
                   </span>
                   <Toggle
-                    checked={!!seedingEnabled}
+                    checked={seedingEnabled}
+                    disabled={savingSeeding}
                     onChange={handleSeedingToggle}
                     ariaLabel={t('storage.actions.seeding')}
                   />

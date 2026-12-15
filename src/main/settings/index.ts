@@ -7,7 +7,7 @@ import { app } from 'electron'
 import { join } from 'path'
 import { existsSync, readFileSync } from 'fs'
 import { VersionedJsonRepository } from '../persistence/versioned-json-repository'
-import { UnsupportedSchemaVersionError } from '../persistence/schema-version'
+import { readSupportedVersion, UnsupportedSchemaVersionError } from '../persistence/schema-version'
 import type { ThemeType } from '../../shared/defaults'
 import type {
   GeneralSettings,
@@ -300,26 +300,27 @@ export function migrateMessengerAutostart(raw: unknown): { migrated: boolean; da
 }
 
 function assertSettingsVersion(raw: unknown): void {
-  if (!raw || typeof raw !== 'object') return
-  const version = (raw as { schemaVersion?: unknown }).schemaVersion
-  if (typeof version === 'number' && Number.isInteger(version) && version > SETTINGS_SCHEMA_VERSION) {
-    throw new UnsupportedSchemaVersionError(version, SETTINGS_SCHEMA_VERSION, getSettingsFile())
-  }
+  readSupportedVersion(raw, SETTINGS_SCHEMA_VERSION, getSettingsFile())
 }
 
 /** Run all pre-validation migrations in sequence, reporting if any changed the data. */
 function migrateAll(raw: unknown): { migrated: boolean; data: unknown } {
-  const r1 = migrateSettings(raw)
-  const r2 = migrateNotificationStyle(r1.data)
-  const r3 = migrateTheme(r2.data)
-  const r4 = migrateThemeColors(r3.data)
-  const r5 = migrateDuplicatePorts(r4.data)
-  const r6 = migratePageZoom(r5.data)
-  const r7 = migrateMessengerAutostart(r6.data)
-  return {
-    migrated: r1.migrated || r2.migrated || r3.migrated || r4.migrated || r5.migrated || r6.migrated || r7.migrated,
-    data: r7.data,
+  let data = raw
+  let migrated = false
+  for (const migrate of [
+    migrateSettings,
+    migrateNotificationStyle,
+    migrateTheme,
+    migrateThemeColors,
+    migrateDuplicatePorts,
+    migratePageZoom,
+    migrateMessengerAutostart,
+  ]) {
+    const step = migrate(data)
+    data = step.data
+    migrated ||= step.migrated
   }
+  return { migrated, data }
 }
 
 /** Persist during load without letting a transient write failure abort startup. */
@@ -467,43 +468,39 @@ export async function transactSettings(
     if (!options?.applyUnchanged && JSON.stringify(previous) === JSON.stringify(current)) {
       return cacheSettings(previous)
     }
+    async function restoreRuntime(cause: unknown, stage: 'apply' | 'write' | 'finalize'): Promise<never> {
+      try {
+        await reconcile(current, previous)
+      } catch (rollbackError) {
+        throw new SettingsRuntimeApplyError(cause, new AggregateError([rollbackError]))
+      } finally {
+        cacheSettings(previous)
+      }
+      if (stage === 'write') throw cause
+      throw new SettingsRuntimeApplyError(cause)
+    }
+
     const operation = async (): Promise<AppSettings> => {
       try {
         await reconcile(previous, current)
-      } catch (applyError) {
-        const rollback = await Promise.allSettled([reconcile(current, previous)])
-        cacheSettings(previous)
-        const failures = rollback.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
-        const rollbackError =
-          failures.length > 0 ? new AggregateError(failures.map((failure) => failure.reason)) : undefined
-        throw new SettingsRuntimeApplyError(applyError, rollbackError)
+      } catch (error) {
+        return restoreRuntime(error, 'apply')
       }
       try {
         await writeSettings(current)
-      } catch (writeError) {
-        const rollback = await Promise.allSettled([reconcile(current, previous)])
-        cacheSettings(previous)
-        const failures = rollback.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
-        if (failures.length > 0) {
-          throw new SettingsRuntimeApplyError(writeError, new AggregateError(failures.map((failure) => failure.reason)))
-        }
-        throw writeError
+      } catch (error) {
+        return restoreRuntime(error, 'write')
       }
       try {
         await finalize?.(previous, current)
-      } catch (finalizeError) {
+      } catch (error) {
         try {
           await writeSettings(previous)
         } catch (persistenceError) {
           cacheSettings(current)
-          throw new SettingsRuntimeApplyError(finalizeError, new AggregateError([persistenceError]))
+          throw new SettingsRuntimeApplyError(error, new AggregateError([persistenceError]))
         }
-        const rollback = await Promise.allSettled([reconcile(current, previous)])
-        cacheSettings(previous)
-        const failures = rollback.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
-        const rollbackError =
-          failures.length > 0 ? new AggregateError(failures.map((failure) => failure.reason)) : undefined
-        throw new SettingsRuntimeApplyError(finalizeError, rollbackError)
+        return restoreRuntime(error, 'finalize')
       }
       return cacheSettings(current)
     }

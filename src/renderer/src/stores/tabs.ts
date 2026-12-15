@@ -11,12 +11,13 @@ import { shortId } from '@/lib/id'
 import { createLogger } from '@/logger'
 import { browserClient } from '@/features/browser/client'
 import { usePreferencesStore } from '@/features/settings/preferences-store'
-import { selectTabTraversal } from '@/features/browser/tab-history'
+import { appendTabVisit, sameUrl, selectTabTraversal, type TabHistory } from '@/features/browser/tab-history'
 import {
   getInternalPageFavicon,
   getInternalPageTitle,
   isInternalUrl,
   resolveInternalRoute,
+  routeMetadata,
 } from '@/app-shell/internal-routes'
 
 export { getInternalPageFavicon, getInternalPageTitle } from '@/app-shell/internal-routes'
@@ -24,16 +25,7 @@ export { getInternalPageFavicon, getInternalPageTitle } from '@/app-shell/intern
 const log = createLogger('tabs')
 const navigationRequestByTab = new Map<string, number>()
 
-export interface Tab extends BaseTab {
-  history: string[]
-  historyIndex: number
-  legacyStorageHistory?: boolean
-  nativeCanGoBack?: boolean
-  nativeCanGoForward?: boolean
-}
-
-// Limit history size to prevent memory growth
-const MAX_HISTORY = 10
+export type Tab = BaseTab & TabHistory
 
 interface TabsState {
   tabs: Tab[]
@@ -77,8 +69,19 @@ async function applyTabNavigation(
   const previousTab = get().tabs.find((tab) => tab.id === tabId)
   if (!previousTab) return
   const route = updates.url ? resolveInternalRoute(updates.url) : null
-  if (route && route.kind !== 'storage-file') updates = { ...updates, isLoading: false }
-  if (updates.url && !route && isInternalUrl(previousTab.url)) updates = { ...updates, favicon: undefined }
+  if (route) {
+    const metadata = routeMetadata(route)
+    updates = {
+      ...updates,
+      title: metadata.title(),
+      favicon: metadata.favicon,
+      ...(route.kind !== 'storage-file' && { isLoading: false }),
+    }
+  }
+  if (updates.url) {
+    updates.pendingNative = route ? undefined : updates.history ? 'visit' : 'restore'
+    if (!route && isInternalUrl(previousTab.url)) updates.favicon = undefined
+  }
   const request = (navigationRequestByTab.get(tabId) ?? 0) + 1
   navigationRequestByTab.set(tabId, request)
   const rollback = Object.fromEntries(
@@ -113,6 +116,37 @@ async function applyTabNavigation(
   }
 }
 
+async function traverseTab(
+  set: Parameters<typeof applyTabNavigation>[0],
+  get: () => TabsState,
+  direction: 'back' | 'forward'
+) {
+  const { activeTabId, tabs } = get()
+  const tab = tabs.find((item) => item.id === activeTabId)
+  if (!tab) return
+  const target = selectTabTraversal(tab, direction)
+  if (target === null) return
+  if (target === 'native') {
+    if (direction === 'back') await browserClient.goBack()
+    else await browserClient.goForward()
+    return
+  }
+  const cancelVisit = direction === 'back' && tab.pendingNative === 'visit' && tab.nativeIndex !== undefined
+  await applyTabNavigation(
+    set,
+    get,
+    tab.id,
+    {
+      url: tab.history[target],
+      historyIndex: target,
+      ...(cancelVisit && { history: tab.history.slice(0, target + 1) }),
+      canGoBack: target > 0,
+      canGoForward: !cancelVisit && target < tab.history.length - 1,
+    },
+    `Failed to go ${direction}:`
+  )
+}
+
 export const useTabsStore = create<TabsState>((set, get) => ({
   tabs: [],
   activeTabId: null,
@@ -131,6 +165,7 @@ export const useTabsStore = create<TabsState>((set, get) => ({
       canGoBack: false,
       canGoForward: false,
       history: [targetUrl],
+      pendingNative: isInternalUrl(targetUrl) ? undefined : 'visit',
       historyIndex: 0,
       nativeCanGoBack: false,
       nativeCanGoForward: false,
@@ -275,38 +310,14 @@ export const useTabsStore = create<TabsState>((set, get) => ({
     if (!activeTab) return
 
     // Don't navigate if already on this URL
-    if (activeTab.url === url) return
-
-    // Determine title for internal pages
-    const internalTitle = getInternalPageTitle(url)
-
-    // Update history: truncate forward history and add new URL
-    const previousHistory = activeTab.history.slice(0, activeTab.historyIndex + 1)
-    if (isInternalUrl(url) && !isInternalUrl(activeTab.url)) previousHistory[activeTab.historyIndex] = activeTab.url
-    let newHistory = [...previousHistory, url]
-    let newHistoryIndex = newHistory.length - 1
-
-    // Trim oldest entries if over limit
-    if (newHistory.length > MAX_HISTORY) {
-      const overflow = newHistory.length - MAX_HISTORY
-      newHistory = newHistory.slice(overflow)
-      newHistoryIndex = newHistoryIndex - overflow
-    }
+    if (sameUrl(activeTab.url, url)) return
 
     const updates: Partial<Tab> = {
       url,
-      history: newHistory,
-      historyIndex: newHistoryIndex,
-      canGoBack: newHistoryIndex > 0,
+      ...appendTabVisit(activeTab, url),
+      canGoBack: true,
       canGoForward: false,
     }
-    if (internalTitle) {
-      updates.title = internalTitle
-    }
-    if (isInternalUrl(url)) {
-      updates.favicon = getInternalPageFavicon(url) ?? undefined
-    }
-
     await applyTabNavigation(set, get, currentActiveTabId, updates, 'Failed to navigate:')
   },
 
@@ -341,71 +352,8 @@ export const useTabsStore = create<TabsState>((set, get) => ({
 
   goHome: () => get().navigateActiveTab(getHomepage()),
 
-  goBack: async () => {
-    const { activeTabId, tabs } = get()
-    if (!activeTabId) return
-
-    const activeTab = tabs.find((t) => t.id === activeTabId)
-    if (!activeTab) return
-    const target = selectTabTraversal(activeTab, 'back')
-    if (target === 'native') {
-      await browserClient.goBack()
-      return
-    }
-    if (target === null) return
-
-    const newIndex = target
-    const newUrl = activeTab.history[newIndex]
-    const internalTitle = getInternalPageTitle(newUrl)
-
-    const updates: Partial<Tab> = {
-      url: newUrl,
-      historyIndex: newIndex,
-      canGoBack: newIndex > 0,
-      canGoForward: true,
-    }
-    if (internalTitle) {
-      updates.title = internalTitle
-    }
-    if (isInternalUrl(newUrl)) {
-      updates.favicon = getInternalPageFavicon(newUrl) ?? undefined
-    }
-
-    await applyTabNavigation(set, get, activeTabId, updates, 'Failed to go back:')
-  },
-
-  goForward: async () => {
-    const { activeTabId, tabs } = get()
-    if (!activeTabId) return
-
-    const activeTab = tabs.find((t) => t.id === activeTabId)
-    if (!activeTab) return
-    const target = selectTabTraversal(activeTab, 'forward')
-    if (target === 'native') {
-      await browserClient.goForward()
-      return
-    }
-    if (target === null) return
-
-    const newIndex = target
-    const newUrl = activeTab.history[newIndex]
-    const internalTitle = getInternalPageTitle(newUrl)
-
-    const updates: Partial<Tab> = {
-      url: newUrl,
-      historyIndex: newIndex,
-      canGoBack: true,
-      canGoForward: newIndex < activeTab.history.length - 1,
-    }
-    if (internalTitle) {
-      updates.title = internalTitle
-    }
-    if (isInternalUrl(newUrl)) {
-      updates.favicon = getInternalPageFavicon(newUrl) ?? undefined
-    }
-
-    await applyTabNavigation(set, get, activeTabId, updates, 'Failed to go forward:')
-  },
+  goBack: () => traverseTab(set, get, 'back'),
+  goForward: () => traverseTab(set, get, 'forward'),
 
   duplicateTab: async (id: string) => {
     const { tabs, addTab } = get()

@@ -22,6 +22,25 @@ import { sameWalletIdentity, type WalletIdentitySnapshot } from './wallet-identi
 import { registerPaymentSessionListener } from './payment-session-listener'
 const log = createLogger('payment-interceptor')
 export type { PaymentNotificationSink } from './payment-interceptor-types'
+function pendingTransaction(
+  paymentId: string,
+  paymentReq: PaymentRequirements,
+  domain: string,
+  url: string
+): WalletTransaction {
+  return {
+    id: paymentId,
+    type: 'x402',
+    operationId: paymentId,
+    amount: paymentReq.amount,
+    address: paymentReq.payTo,
+    timestamp: Date.now(),
+    status: 'pending',
+    x402Domain: domain,
+    x402Url: url,
+  }
+}
+
 export class PaymentInterceptor {
   private walletManager: PaymentWalletPort
   private paymentPolicyStore: PaymentPolicyPort
@@ -117,30 +136,13 @@ export class PaymentInterceptor {
     } catch {
       void 0
     }
-    const isCrossDomain = finalDomain !== originalDomain
-    const baseMode = isCrossDomain ? 'manual' : this.paymentPolicyStore.getSiteMode(originalDomain)
-    const walletSettings = getSetting('wallet')
-    const mode = resolveAutoPayMode(baseMode, paymentReq.amount, walletSettings.limits.perRequest)
-
-    if (mode === 'off') {
-      log.debug('Payment mode is off, ignoring 402')
+    const decision = this.reservePayment(paymentReq, originalDomain, finalDomain)
+    if (!decision.ok) {
+      if (decision.error === 'policy-off') log.debug('Payment mode is off, ignoring 402')
+      else log.warn(`PaymentRequirements validation failed: ${decision.reason}`)
       return
     }
-
-    const validation = validatePaymentRequirements(paymentReq, {
-      originalDomain,
-      finalDomain,
-      isAutoMode: mode === 'auto',
-      walletState: this.walletManager.getState(),
-      perRequestLimit: walletSettings.limits.perRequest,
-    })
-
-    if (!validation.valid) {
-      log.warn(`PaymentRequirements validation failed: ${validation.reason}`)
-      return
-    }
-
-    const reservationId = this.paymentPolicyStore.reservePayment(originalDomain, paymentReq.amount)
+    const { mode, reservationId } = decision
     if (!reservationId) {
       this.emitPaymentNotification(
         buildNotification(
@@ -166,36 +168,60 @@ export class PaymentInterceptor {
         reservationId
       )
     } else {
-      const paymentId = crypto.randomUUID()
-
-      const ttlTimeout = setTimeout(
-        () => {
-          const pending = this.pendingApprovals.get(paymentId)
-          if (pending) {
-            this.pendingApprovals.delete(paymentId)
-            if (pending.reservationId) this.paymentPolicyStore.rollbackPayment(pending.reservationId)
-            this.emitPaymentNotification(
-              buildNotification(paymentId, originalDomain, request.url, paymentReq, 'rejected', 'Approval timed out')
-            )
-            log.event('info', 'payment.approval.timeout', 'payment approval timed out')
-          }
-        },
-        (paymentReq.maxTimeoutSeconds || DEFAULT_APPROVAL_TIMEOUT_S) * 1_000
-      )
-
-      this.pendingApprovals.set(paymentId, {
+      this.requestApproval({
         request,
         paymentReq,
         domain: originalDomain,
         walletIdentity,
         walletSession,
         accountGeneration,
-        ttl: ttlTimeout,
         reservationId,
       })
-
-      this.emitPaymentNotification(buildNotification(paymentId, originalDomain, request.url, paymentReq, 'pending'))
     }
+  }
+
+  private reservePayment(paymentReq: PaymentRequirements, originalDomain: string, finalDomain: string) {
+    const isCrossDomain = finalDomain !== originalDomain
+    const baseMode = isCrossDomain ? 'manual' : this.paymentPolicyStore.getSiteMode(originalDomain)
+    const walletSettings = getSetting('wallet')
+    const mode = resolveAutoPayMode(baseMode, paymentReq.amount, walletSettings.limits.perRequest)
+
+    if (mode === 'off') return { ok: false, error: 'policy-off' } as const
+    const validation = validatePaymentRequirements(paymentReq, {
+      originalDomain,
+      finalDomain,
+      isAutoMode: mode === 'auto',
+      walletState: this.walletManager.getState(),
+      perRequestLimit: walletSettings.limits.perRequest,
+    })
+
+    if (!validation.valid) return { ok: false, error: 'invalid-requirements', reason: validation.reason } as const
+    const reservationId = this.paymentPolicyStore.reservePayment(originalDomain, paymentReq.amount)
+    return { ok: true, mode, reservationId } as const
+  }
+
+  private requestApproval(approval: Omit<PendingPaymentApproval, 'ttl'>): void {
+    const paymentId = crypto.randomUUID()
+    const { request, domain, paymentReq } = approval
+    const ttl = setTimeout(
+      () => {
+        const pending = this.takeApproval(paymentId)
+        if (!pending) return
+        if (pending.reservationId) this.paymentPolicyStore.rollbackPayment(pending.reservationId)
+        this.emitPaymentNotification(
+          buildNotification(paymentId, domain, request.url, paymentReq, 'rejected', 'Approval timed out')
+        )
+        if (pending.xhrResolver) {
+          log.debug(`XHR payment approval timed out for ${domain}`)
+          pending.xhrResolver({ success: false, error: 'timeout' })
+        } else {
+          log.event('info', 'payment.approval.timeout', 'payment approval timed out')
+        }
+      },
+      (paymentReq.maxTimeoutSeconds || DEFAULT_APPROVAL_TIMEOUT_S) * 1_000
+    )
+    this.pendingApprovals.set(paymentId, { ...approval, ttl })
+    this.emitPaymentNotification(buildNotification(paymentId, domain, request.url, paymentReq, 'pending'))
   }
 
   private async executePayment(
@@ -214,18 +240,7 @@ export class PaymentInterceptor {
 
     try {
       if (!this.isCurrentSession(walletIdentity, walletSession)) throw new Error('Wallet changed before payment')
-      const pendingTx: WalletTransaction = {
-        id: paymentId,
-        type: 'x402',
-        operationId: paymentId,
-        amount: paymentReq.amount,
-        address: paymentReq.payTo,
-        timestamp: Date.now(),
-        status: 'pending',
-        x402Domain: domain,
-        x402Url: request.url,
-      }
-      await history.add(pendingTx)
+      await history.add(pendingTransaction(paymentId, paymentReq, domain, request.url))
 
       if (!reservationId) throw new Error('Payment reservation missing')
       await this.paymentPolicyStore.persistReservation(reservationId, paymentId, `mainnet:${walletIdentity.addressRaw}`)
@@ -301,15 +316,20 @@ export class PaymentInterceptor {
     }
   }
 
-  async approvePayment(paymentId: string): Promise<void> {
+  private takeApproval(paymentId: string): PendingPaymentApproval | undefined {
     const pending = this.pendingApprovals.get(paymentId)
+    if (!pending) return undefined
+    clearTimeout(pending.ttl)
+    this.pendingApprovals.delete(paymentId)
+    return pending
+  }
+
+  async approvePayment(paymentId: string): Promise<void> {
+    const pending = this.takeApproval(paymentId)
     if (!pending) {
       log.event('warn', 'payment.approval.missing', 'pending payment approval not found')
       return
     }
-
-    clearTimeout(pending.ttl)
-    this.pendingApprovals.delete(paymentId)
 
     if (!this.isCurrentSession(pending.walletIdentity, pending.walletSession)) {
       if (pending.reservationId) this.paymentPolicyStore.rollbackPayment(pending.reservationId)
@@ -360,18 +380,7 @@ export class PaymentInterceptor {
           pending.walletIdentity
         )
 
-        const tx: WalletTransaction = {
-          id: paymentId,
-          type: 'x402',
-          operationId: paymentId,
-          amount: pending.paymentReq.amount,
-          address: pending.paymentReq.payTo,
-          timestamp: Date.now(),
-          status: 'pending',
-          x402Domain: pending.domain,
-          x402Url: pending.request.url,
-        }
-        await history.add(tx)
+        await history.add(pendingTransaction(paymentId, pending.paymentReq, pending.domain, pending.request.url))
         if (!this.isCurrentSession(pending.walletIdentity, pending.walletSession)) {
           pending.xhrResolver({ success: false, error: 'wallet-changed' })
           return
@@ -413,11 +422,9 @@ export class PaymentInterceptor {
   }
 
   rejectPayment(paymentId: string): void {
-    const pending = this.pendingApprovals.get(paymentId)
+    const pending = this.takeApproval(paymentId)
     if (!pending) return
 
-    clearTimeout(pending.ttl)
-    this.pendingApprovals.delete(paymentId)
     if (pending.reservationId) this.paymentPolicyStore.rollbackPayment(pending.reservationId)
 
     this.emitPaymentNotification(
@@ -521,28 +528,12 @@ export class PaymentInterceptor {
       // fall back to finalDomain
     }
 
-    const isCrossDomain = finalDomain !== originalDomain
-    const baseMode = isCrossDomain ? 'manual' : this.paymentPolicyStore.getSiteMode(originalDomain)
-    const walletSettings = getSetting('wallet')
-    const mode = resolveAutoPayMode(baseMode, paymentReq.amount, walletSettings.limits.perRequest)
-
-    if (mode === 'off') {
-      return { success: false, error: 'policy-off' }
+    const decision = this.reservePayment(paymentReq, originalDomain, finalDomain)
+    if (!decision.ok) {
+      if (decision.error === 'invalid-requirements') log.warn(`XHR payment: validation failed: ${decision.reason}`)
+      return { success: false, error: decision.error }
     }
-
-    const validation = validatePaymentRequirements(paymentReq, {
-      originalDomain,
-      finalDomain,
-      isAutoMode: mode === 'auto',
-      walletState: this.walletManager.getState(),
-      perRequestLimit: walletSettings.limits.perRequest,
-    })
-    if (!validation.valid) {
-      log.warn(`XHR payment: validation failed: ${validation.reason}`)
-      return { success: false, error: 'invalid-requirements' }
-    }
-
-    const reservationId = this.paymentPolicyStore.reservePayment(originalDomain, paymentReq.amount)
+    const { mode, reservationId } = decision
     if (!reservationId) {
       return { success: false, error: 'limit' }
     }
@@ -572,18 +563,7 @@ export class PaymentInterceptor {
           getUsesCount()
         )
 
-        const tx: WalletTransaction = {
-          id: paymentId,
-          type: 'x402',
-          operationId: paymentId,
-          amount: paymentReq.amount,
-          address: paymentReq.payTo,
-          timestamp: Date.now(),
-          status: 'pending',
-          x402Domain: originalDomain,
-          x402Url: url,
-        }
-        await history.add(tx)
+        await history.add(pendingTransaction(paymentId, paymentReq, originalDomain, url))
         if (!this.isCurrentSession(walletIdentity, walletSession)) return { success: false, error: 'wallet-changed' }
 
         this.emitPaymentNotification(buildNotification(paymentId, originalDomain, url, paymentReq, 'completed'))
@@ -598,37 +578,17 @@ export class PaymentInterceptor {
       }
     }
 
-    const paymentId = crypto.randomUUID()
     return new Promise((resolve) => {
-      const ttlTimeout = setTimeout(
-        () => {
-          const pending = this.pendingApprovals.get(paymentId)
-          if (pending) {
-            this.pendingApprovals.delete(paymentId)
-            if (pending.reservationId) this.paymentPolicyStore.rollbackPayment(pending.reservationId)
-            this.emitPaymentNotification(
-              buildNotification(paymentId, originalDomain, url, paymentReq, 'rejected', 'Approval timed out')
-            )
-            log.debug(`XHR payment approval timed out for ${originalDomain}`)
-            pending.xhrResolver?.({ success: false, error: 'timeout' })
-          }
-        },
-        (paymentReq.maxTimeoutSeconds || DEFAULT_APPROVAL_TIMEOUT_S) * 1_000
-      )
-
-      this.pendingApprovals.set(paymentId, {
+      this.requestApproval({
         request: { url, webContentsId, session },
         paymentReq,
         domain: originalDomain,
         walletIdentity,
         walletSession,
         accountGeneration,
-        ttl: ttlTimeout,
         reservationId,
         xhrResolver: resolve,
       })
-
-      this.emitPaymentNotification(buildNotification(paymentId, originalDomain, url, paymentReq, 'pending'))
     })
   }
 

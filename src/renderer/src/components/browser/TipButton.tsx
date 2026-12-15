@@ -5,9 +5,8 @@
 
 import { useState, useCallback, useEffect } from 'react'
 import { LoaderCircle, Check } from 'lucide-react'
-import { useWalletStore } from '@/features/wallet/store'
+import { useWalletBalance, sendWalletTip } from '@/features/wallet/public'
 import { tonToNano } from '@/lib/ton-utils'
-import { walletClient } from '@/features/wallet/client'
 import { dnsClient } from '@/features/dns/client'
 import { TX_FEE_RESERVE_NANO } from '@/lib/ton-utils'
 import { cn } from '@/lib/utils'
@@ -21,7 +20,7 @@ type TipState = 'idle' | 'resolving' | 'sending' | 'success' | 'error'
 const TIP_AMOUNTS = ['0.1', '0.5', '1'] as const
 
 export function TipButton({ domain }: TipButtonProps) {
-  const balance = useWalletStore((s) => s.balance)
+  const balance = useWalletBalance()
   const [state, setState] = useState<TipState>('idle')
   const [activeAmount, setActiveAmount] = useState<string | null>(null)
 
@@ -44,7 +43,7 @@ export function TipButton({ domain }: TipButtonProps) {
         if (!result?.owner) throw new Error('Could not resolve domain owner')
 
         setState('sending')
-        await walletClient.send(result.owner, nanoAmount)
+        await sendWalletTip(result.owner, nanoAmount)
 
         setState('success')
       } catch {
