@@ -61,18 +61,23 @@ export const useDirectMessageStore = create<DirectMessageState>()((set) => ({
       return next === current ? state : { conversations: { ...state.conversations, [peerKey]: next } }
     }),
   open: (identity, peerKey) => {
-    set((state) => ({
-      conversations: {
-        ...state.conversations,
-        [peerKey]: {
-          ...state.conversations[peerKey],
-          peerKey,
-          name: identity.name,
-          domain: identity.domain,
-          messages: state.conversations[peerKey]?.messages ?? [],
-        },
-      },
-    }))
+    set((state) => {
+      const conversations = { ...state.conversations }
+      if (identity.domain) {
+        for (const [key, conversation] of Object.entries(conversations)) {
+          if (key !== peerKey && conversation.domain === identity.domain) {
+            conversations[key] = { ...conversation, name: '#' + key.slice(0, 10), domain: undefined }
+          }
+        }
+      }
+      conversations[peerKey] = {
+        peerKey,
+        name: identity.name,
+        domain: identity.domain,
+        messages: conversations[peerKey]?.messages ?? [],
+      }
+      return { conversations }
+    })
     return peerKey
   },
   remove: (peerKey) =>

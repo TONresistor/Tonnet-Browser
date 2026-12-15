@@ -58,7 +58,7 @@ function DmView({ conversation, connected, error, input, onInput, onSend, onBack
               className="truncate font-mono text-[12px] leading-tight text-muted-foreground"
               title={conversation.peerKey}
             >
-              {`identity ${conversation.peerKey.slice(0, 16)}…`}
+              {conversation.peerKey}
             </div>
           </div>
         </div>

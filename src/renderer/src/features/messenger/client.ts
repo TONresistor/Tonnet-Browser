@@ -3,6 +3,8 @@ export const messengerClient = {
   disconnect: () => window.electron.chat.disconnect(),
   leave: (roomId: string) => window.electron.chat.leave(roomId),
   send: (roomId: string, text: string) => window.electron.chat.send(roomId, text),
+  resolveChat: (reference: string) => window.electron.chat.resolve(reference),
+  resolveRecipient: (reference: string) => window.electron.chat.dmResolve(reference),
   sendDirectMessage: (peerKey: string, text: string) => window.electron.chat.dmSend(peerKey, text),
   mutate: (roomId: string, mutation: Parameters<typeof window.electron.chat.mutate>[1]) =>
     window.electron.chat.mutate(roomId, mutation),

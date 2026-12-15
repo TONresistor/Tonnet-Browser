@@ -1,12 +1,15 @@
 import { memo, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { isMessengerReference } from '../../domain'
+import { messengerClient } from '../../client'
 import { Search, SquarePen, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { OwnChatIdentity } from '@shared/types'
 import type { FollowedRoom } from './useFollowedRooms'
-import { IdentityBadge } from './IdentityBadge'
 import type { RoomPreview } from './useRoomPreviews'
 import type { DmConversation } from './useDmConversations'
 import { avatarColor, formatChatTime, initial, roomLabel } from './util'
+import { NewChatModal } from './NewChatModal'
 import { GroupsIcon, MessagesIcon, ProfileIcon } from './tabIcons'
 import { MessengerSection } from '@/features/messenger/components/MessengerSection'
 
@@ -19,17 +22,19 @@ interface ChatSidebarProps {
   onIdentityChange: (id: OwnChatIdentity | null) => void
   onSelect: (room: FollowedRoom) => void
   onRemove: (room: string) => void
+  ownKey?: string
+  onRecipient: (peerKey: string, domain?: string) => void
   onSelectDm: (address: string) => void
   onRemoveDm: (address: string) => void
-  onAdd: () => void
+  onAdd: (roomKey: string, domain?: string) => void
 }
 
-type SidebarTab = 'groups' | 'messages' | 'profile'
+type SidebarTab = 'room' | 'messages' | 'profile'
 
 const TABS: { id: SidebarTab; label: string; Icon: (props: { className?: string }) => React.JSX.Element }[] = [
-  { id: 'groups', label: 'Groups', Icon: GroupsIcon },
-  { id: 'messages', label: 'Messages', Icon: MessagesIcon },
-  { id: 'profile', label: 'Profile', Icon: ProfileIcon },
+  { id: 'room', label: 'newChat.room', Icon: GroupsIcon },
+  { id: 'messages', label: 'newChat.messages', Icon: MessagesIcon },
+  { id: 'profile', label: 'newChat.profile', Icon: ProfileIcon },
 ]
 
 const SIDEBAR_MIN = 240
@@ -166,13 +171,12 @@ function DmRow({
         <div className="flex items-center gap-2">
           <span
             className={cn(
-              'flex min-w-0 flex-1 items-center gap-1 truncate text-[15px] font-semibold',
+              'min-w-0 flex-1 truncate text-[15px] font-semibold',
               active ? 'text-primary-foreground' : 'text-foreground',
               dm.domain ? 'lowercase' : 'font-mono'
             )}
           >
-            <span className="min-w-0 truncate">{dm.name}</span>
-            <IdentityBadge identity={{ tier: dm.domain ? 'domain' : 'identity' }} />
+            {dm.name}
           </span>
           {time && (
             <span
@@ -218,11 +222,30 @@ function ChatSidebar({
   onIdentityChange,
   onSelect,
   onRemove,
+  ownKey,
+  onRecipient,
   onSelectDm,
   onRemoveDm,
   onAdd,
 }: ChatSidebarProps): React.JSX.Element {
-  const [tab, setTab] = useState<SidebarTab>('groups')
+  const { t } = useTranslation('common')
+  const [lookingUp, setLookingUp] = useState(false)
+  const [lookupError, setLookupError] = useState('')
+  const lookup = useRef<symbol | null>(null)
+  const resetLookup = () => {
+    lookup.current = null
+    setLookupError('')
+    setLookingUp(false)
+  }
+  useEffect(() => {
+    setLookingUp(false)
+    setLookupError('')
+    return () => {
+      lookup.current = null
+    }
+  }, [ownKey])
+  const [composing, setComposing] = useState(false)
+  const [tab, setTab] = useState<SidebarTab>('room')
   const [query, setQuery] = useState('')
   const [width, setWidth] = useState(readSidebarWidth)
   const [resizing, setResizing] = useState(false)
@@ -265,6 +288,36 @@ function ChatSidebar({
   }, [resizing])
 
   const q = query.trim().toLowerCase()
+  const canResolve = tab === 'messages' && isMessengerReference(query)
+  const resolve = async () => {
+    if (!canResolve || lookingUp || !ownKey) return
+    const token = Symbol()
+    lookup.current = token
+    setLookingUp(true)
+    setLookupError('')
+    try {
+      const { peerKey, domain } = await messengerClient.resolveRecipient(query.trim())
+      if (token !== lookup.current) return
+      if (peerKey === ownKey) {
+        setLookupError(t('dmSearch.self'))
+        return
+      }
+      onRecipient(peerKey, domain)
+      setQuery('')
+    } catch (error) {
+      if (token !== lookup.current) return
+      const code = error && typeof error === 'object' && 'code' in error ? error.code : null
+      setLookupError(
+        code === 'CHAT_NO_IDENTITY'
+          ? t('dmSearch.missing')
+          : code === 'INVALID_RECIPIENT'
+            ? t('dmSearch.invalid')
+            : t('dmSearch.failed')
+      )
+    } finally {
+      if (token === lookup.current) setLookingUp(false)
+    }
+  }
   const filteredRooms = q
     ? rooms.filter((room) =>
         `${room.name ?? ''} ${room.alias ?? ''} ${roomLabel(room.room)} ${room.room}`.toLowerCase().includes(q)
@@ -287,9 +340,12 @@ function ChatSidebar({
         {tab !== 'profile' && (
           <button
             type="button"
-            onClick={onAdd}
-            aria-label="Add chat"
-            title="Add chat"
+            onClick={() => {
+              resetLookup()
+              setComposing(true)
+            }}
+            aria-label={t('newChat.title')}
+            title={t('newChat.title')}
             className="absolute right-3 flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
           >
             <SquarePen className="h-[18px] w-[18px]" />
@@ -303,29 +359,45 @@ function ChatSidebar({
             <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
             <input
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search"
+              onChange={(e) => {
+                resetLookup()
+                setQuery(e.target.value)
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) void resolve()
+              }}
+              placeholder={tab === 'messages' ? t('dmSearch.placeholder') : 'Search'}
               aria-label="Search chats"
               className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/50"
             />
           </div>
+          {canResolve && (
+            <button
+              type="button"
+              disabled={lookingUp || !ownKey}
+              onClick={() => void resolve()}
+              className="mt-2 flex w-full items-center gap-2 rounded-card px-3 py-2 text-sm font-medium text-primary hover:bg-surface-hover disabled:opacity-60"
+            >
+              <SquarePen className="size-4" />
+              {lookingUp ? t('dmSearch.pending') : t('dmSearch.open')}
+            </button>
+          )}
+          {lookupError && (
+            <div role="alert" className="px-3 py-2 text-xs text-destructive">
+              {lookupError}
+            </div>
+          )}
         </div>
       )}
 
       <div className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-2.5">
-        {tab === 'groups' &&
+        {tab === 'room' &&
           (filteredRooms.length === 0 ? (
             <div className="px-3 py-8 text-center text-[13px] text-muted-foreground">
-              {rooms.length === 0 ? (
-                <>
-                  No groups yet. Tap the <span className="font-medium text-foreground">compose</span> icon to add one.
-                </>
-              ) : (
-                'No matches.'
-              )}
+              {rooms.length === 0 ? t('newChat.empty') : 'No matches.'}
             </div>
           ) : (
-            <div role="listbox" aria-label="Groups" className="space-y-0.5 py-1">
+            <div role="listbox" aria-label={t('newChat.room')} className="space-y-0.5 py-1">
               {filteredRooms.map((r) => (
                 <RoomRow
                   key={r.room}
@@ -341,9 +413,11 @@ function ChatSidebar({
 
         {tab === 'messages' &&
           (filteredDms.length === 0 ? (
-            <div className="px-3 py-8 text-center text-[13px] text-muted-foreground">
-              {dms.length === 0 ? 'No conversations yet. Open a group and tap a member to start a DM.' : 'No matches.'}
-            </div>
+            canResolve ? null : (
+              <div className="px-3 py-8 text-center text-[13px] text-muted-foreground">
+                {dms.length === 0 ? t('dmSearch.empty') : 'No matches.'}
+              </div>
+            )
           ) : (
             <div role="listbox" aria-label="Direct messages" className="space-y-0.5 py-1">
               {filteredDms.map((d) => (
@@ -351,7 +425,10 @@ function ChatSidebar({
                   key={d.peerKey}
                   dm={d}
                   active={d.peerKey === activeDm}
-                  onSelect={onSelectDm}
+                  onSelect={(key) => {
+                    resetLookup()
+                    onSelectDm(key)
+                  }}
                   onRemove={onRemoveDm}
                 />
               ))}
@@ -372,7 +449,10 @@ function ChatSidebar({
             <button
               key={id}
               type="button"
-              onClick={() => setTab(id)}
+              onClick={() => {
+                resetLookup()
+                setTab(id)
+              }}
               aria-current={active}
               className={cn(
                 'flex flex-1 flex-col items-center gap-1 py-2.5 text-[10px] font-medium transition-colors',
@@ -380,11 +460,26 @@ function ChatSidebar({
               )}
             >
               <Icon className="h-[18px] w-[18px]" />
-              {label}
+              {t(label)}
             </button>
           )
         })}
       </nav>
+
+      {composing && (
+        <NewChatModal
+          key={ownKey}
+          ownKey={ownKey}
+          onClose={() => setComposing(false)}
+          onOpen={(type, key, domain) => {
+            setComposing(false)
+            setQuery('')
+            setTab(type)
+            if (type === 'room') onAdd(key, domain)
+            else onRecipient(key, domain)
+          }}
+        />
+      )}
 
       <div
         role="separator"

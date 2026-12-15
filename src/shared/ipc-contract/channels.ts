@@ -149,6 +149,8 @@ export const WINDOW_CHANNELS = {
 export const CHAT_CHANNELS = {
   connect: 'chat:connect',
   send: 'chat:send',
+  resolve: 'chat:resolve',
+  dmResolve: 'chat:dm:resolve',
   dmSend: 'chat:dm:send',
   mutate: 'chat:mutate',
   pending: 'chat:pending',

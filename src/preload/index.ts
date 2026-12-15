@@ -141,6 +141,8 @@ import type {
   chatDetectDomainsContract,
   chatDisconnectContract,
   chatLeaveContract,
+  chatResolveContract,
+  chatDmResolveContract,
   chatDmSendContract,
   chatDiscardPendingContract,
   chatMutateContract,
@@ -502,6 +504,9 @@ const electronAPI = {
       invokeChannel<typeof chatConnectContract>(IPC_CHANNELS.CHAT_CONNECT, room, node),
     send: (roomId: string, text: string) =>
       invokeChannel<typeof chatSendContract>(IPC_CHANNELS.CHAT_SEND, roomId, text),
+    resolve: (reference: string) => invokeChannel<typeof chatResolveContract>(IPC_CHANNELS.CHAT_RESOLVE, reference),
+    dmResolve: (reference: string) =>
+      invokeChannel<typeof chatDmResolveContract>(IPC_CHANNELS.CHAT_DM_RESOLVE, reference),
     dmSend: (peerKey: string, text: string) =>
       invokeChannel<typeof chatDmSendContract>(IPC_CHANNELS.CHAT_DM_SEND, peerKey, text),
     mutate: (

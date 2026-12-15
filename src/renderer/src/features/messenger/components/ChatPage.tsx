@@ -4,7 +4,6 @@ import type { ChatPendingOperation, ChatRoomPresence, ChatRoomState } from '@sha
 import ChatSidebar from './chat/ChatSidebar'
 import ChatRoomView from './chat/ChatRoomView'
 import DmView from './chat/DmView'
-import { AddRoomModal } from './chat/AddRoomModal'
 import { useFollowedRooms, type FollowedRoom } from './chat/useFollowedRooms'
 import { useRoomPreviews } from './chat/useRoomPreviews'
 import { useDmConversations } from './chat/useDmConversations'
@@ -19,7 +18,7 @@ import {
 import { messengerClient } from '../client'
 
 function ChatPage(): React.JSX.Element {
-  const { rooms, add, remove, canonicalize, updateName } = useFollowedRooms()
+  const { rooms, remove, canonicalize, updateName } = useFollowedRooms()
   const { previews, update: updatePreview } = useRoomPreviews()
   const { conversations, appendSelf, open: openDm, remove: removeDm } = useDmConversations()
 
@@ -33,7 +32,6 @@ function ChatPage(): React.JSX.Element {
   const [input, setInput] = useState('')
   const [status, setStatus] = useState<ChatStatus>('idle')
   const [error, setError] = useState<string | null>(null)
-  const [addOpen, setAddOpen] = useState(false)
   const [identity, setIdentity] = useState<OwnChatIdentity | null>(null)
   const [roomState, setRoomState] = useState<ChatRoomState | null>(null)
   const [presence, setPresence] = useState<ChatRoomPresence | null>(null)
@@ -284,6 +282,11 @@ function ChatPage(): React.JSX.Element {
     }
   }, [dmInput, conversations, activeDm, appendSelf])
 
+  useEffect(() => {
+    setDmInput('')
+    setDmError(null)
+  }, [activeDm, identity?.identityKey])
+
   const dmList = useMemo(() => {
     const last = (c: { messages: { ts: number }[] }): number => c.messages[c.messages.length - 1]?.ts ?? 0
     return Object.values(conversations).sort((a, b) => last(b) - last(a))
@@ -314,11 +317,12 @@ function ChatPage(): React.JSX.Element {
   }, [beginCanonical, finishCanonical, refreshPending])
 
   const handleAdd = useCallback(
-    (r: string, n?: string) => {
-      add(r, n)
-      openRoom({ room: r, node: n })
+    (roomKey: string, domain?: string) => {
+      const existing = rooms.find((entry) => entry.room === roomKey)
+      canonicalize(domain ?? roomKey, roomKey)
+      openRoom({ room: roomKey, node: existing?.node })
     },
-    [add, openRoom]
+    [canonicalize, openRoom, rooms]
   )
 
   const handleRemove = useCallback(
@@ -474,9 +478,20 @@ function ChatPage(): React.JSX.Element {
         onIdentityChange={setIdentity}
         onSelect={openRoom}
         onRemove={handleRemove}
+        ownKey={ownKey}
+        onRecipient={(peerKey, domain) => {
+          if (domain || !conversations[peerKey]) {
+            const fingerprint = peerKey.slice(0, 10)
+            openDm(
+              { tier: domain ? 'domain' : 'identity', name: domain ?? '#' + fingerprint, domain, fingerprint },
+              peerKey
+            )
+          }
+          handleSelectDm(peerKey)
+        }}
         onSelectDm={handleSelectDm}
         onRemoveDm={handleRemoveDm}
-        onAdd={() => setAddOpen(true)}
+        onAdd={handleAdd}
       />
 
       {activeDm && conversations[activeDm] ? (
@@ -516,8 +531,6 @@ function ChatPage(): React.JSX.Element {
           onLoadOlder={loadOlder}
         />
       )}
-
-      <AddRoomModal isOpen={addOpen} onClose={() => setAddOpen(false)} onAdd={handleAdd} />
     </div>
   )
 }

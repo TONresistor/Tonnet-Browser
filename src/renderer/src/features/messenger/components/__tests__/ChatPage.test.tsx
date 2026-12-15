@@ -2,6 +2,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import '@/i18n'
 import ChatPage from '../ChatPage'
 import { useMessengerRuntime } from '../../useMessengerRuntime'
 import { useDirectMessageStore } from '../../direct-message-store'
@@ -72,6 +73,8 @@ const mockElectron = {
       pending: null,
     }),
     send: vi.fn(),
+    resolve: vi.fn(),
+    dmResolve: vi.fn(),
     dmSend: vi.fn(),
     mutate: vi.fn(),
     pending: vi.fn().mockResolvedValue({ pending: null }),
@@ -122,6 +125,7 @@ describe('ChatPage', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     useDirectMessageStore.setState({ conversations: {}, identityKey: null })
     vi.clearAllMocks()
+    mockElectron.chat.resolve.mockReset()
     mockElectron.chat.claimDomain.mockReset()
     listeners.clear()
     localStorage.clear()
@@ -478,6 +482,122 @@ describe('ChatPage', () => {
 
     expect(input.value).toBe(expected)
     expect(container.textContent).toContain(rejectSend ? 'Relay unavailable' : 'Message was not sent.')
+  })
+
+  const compose = async (value: string) => {
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="New Chat"]')!.click())
+    const input = document.querySelector<HTMLInputElement>('[role="dialog"] input')!
+    await changeInput(input, value)
+    return input
+  }
+  const submitChat = () =>
+    act(async () => {
+      document
+        .querySelector<HTMLFormElement>('[role="dialog"] form')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+  const activeTab = () => container.querySelector('nav [aria-current="true"]')?.textContent
+
+  it('opens the resolved chat across tabs without an extra lookup or message', async () => {
+    localStorage.clear()
+    await act(async () => root?.render(<ChatPage />))
+    expect(activeTab()).toBe('Room')
+    const peerKey = 'c'.repeat(43)
+    await compose('alice.t.me')
+    expect(mockElectron.chat.resolve).not.toHaveBeenCalled()
+    mockElectron.chat.resolve.mockResolvedValueOnce({ domain: 'alice.t.me', peerKey })
+    await submitChat()
+    expect(activeTab()).toBe('Messages')
+    expect(useDirectMessageStore.getState().conversations[peerKey].domain).toBe('alice.t.me')
+    expect(mockElectron.chat.connect).not.toHaveBeenCalled()
+    await compose('team.ton')
+    mockElectron.chat.resolve.mockResolvedValueOnce({ domain: 'team.ton', roomKey: ROOM })
+    await submitChat()
+    expect(activeTab()).toBe('Room')
+    expect(mockElectron.chat.connect).toHaveBeenCalledExactlyOnceWith(ROOM, undefined)
+    expect(JSON.parse(localStorage.getItem('messenger.rooms.v1')!)).toMatchObject([{ room: ROOM, alias: 'team.ton' }])
+    expect(mockElectron.chat.dmSend).not.toHaveBeenCalled()
+  })
+
+  it.each(['dual.ton', ROOM])('waits for an explicit choice when %s can identify both targets', async (value) => {
+    localStorage.clear()
+    await act(async () => root?.render(<ChatPage />))
+    const peerKey = value === ROOM ? ROOM : 'c'.repeat(43)
+    await compose(value)
+    mockElectron.chat.resolve.mockResolvedValueOnce({
+      domain: value === ROOM ? undefined : value,
+      roomKey: ROOM,
+      peerKey,
+    })
+    await submitChat()
+    expect(mockElectron.chat.connect).not.toHaveBeenCalled()
+    expect(useDirectMessageStore.getState().conversations).toEqual({})
+    const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
+    await act(async () => buttons.find((b) => b.textContent === (value === ROOM ? 'Room' : 'Message'))!.click())
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    if (value === ROOM) expect(mockElectron.chat.connect).toHaveBeenCalledWith(ROOM, undefined)
+    else expect(useDirectMessageStore.getState().conversations[peerKey].domain).toBe(value)
+    expect(mockElectron.chat.resolve).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps missing names in the dialog and ignores stale answers', async () => {
+    localStorage.clear()
+    await act(async () => root?.render(<ChatPage />))
+    const input = await compose('old.ton')
+    let finish!: (result: unknown) => void
+    mockElectron.chat.resolve.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve
+      })
+    )
+    await submitChat()
+    await changeInput(input, 'empty.ton')
+    await act(async () => finish({ roomKey: ROOM }))
+    mockElectron.chat.resolve.mockResolvedValueOnce({ domain: 'empty.ton' })
+    await submitChat()
+    expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain('No room or user')
+    expect(mockElectron.chat.connect).not.toHaveBeenCalled()
+    expect(useDirectMessageStore.getState().conversations).toEqual({})
+  })
+
+  it('opens a DM only on explicit lookup, ignores stale replies and separates reassigned names', async () => {
+    localStorage.clear()
+    await act(async () => root?.render(<ChatPage />))
+    await act(async () =>
+      Array.from(container.querySelectorAll('button'))
+        .find((b) => b.textContent === 'Messages')!
+        .click()
+    )
+    const search = container.querySelector<HTMLInputElement>('[aria-label="Search chats"]')!
+    const submit = () =>
+      act(async () => {
+        search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      })
+    let late!: (value: unknown) => void
+    mockElectron.chat.dmResolve.mockReturnValueOnce(
+      new Promise((resolve) => {
+        late = resolve
+      })
+    )
+    await changeInput(search, 'old.ton')
+    expect(mockElectron.chat.dmResolve).not.toHaveBeenCalled()
+    await submit()
+    await changeInput(search, 'alice.ton')
+    await act(async () => late({ peerKey: ROOM, domain: 'old.ton' }))
+    expect(useDirectMessageStore.getState().conversations).toEqual({})
+    const open = async (domain: string, peerKey: string) => {
+      await changeInput(search, domain)
+      mockElectron.chat.dmResolve.mockResolvedValueOnce({ peerKey, domain })
+      await submit()
+    }
+    await open('alice.t.me', ROOM)
+    await open('alice.ton', ROOM)
+    expect(Object.keys(useDirectMessageStore.getState().conversations)).toEqual([ROOM])
+    const other = 'c'.repeat(43)
+    await open('alice.ton', other)
+    expect(useDirectMessageStore.getState().conversations[ROOM].domain).toBeUndefined()
+    expect(useDirectMessageStore.getState().conversations[other].domain).toBe('alice.ton')
+    expect(mockElectron.chat.dmSend).not.toHaveBeenCalled()
   })
 
   it('preserves received DMs when the Messenger view is unmounted', async () => {
