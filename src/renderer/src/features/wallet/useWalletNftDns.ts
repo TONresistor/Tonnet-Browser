@@ -3,7 +3,7 @@ import type { WalletNftDnsInfo, WalletNftDnsRequest } from '@shared/ipc-contract
 import { walletClient } from './client'
 
 export type DnsAction = WalletNftDnsRequest['action']
-type DnsStatus = '' | 'pending' | 'confirmed' | 'invalidRecipient' | 'invalid' | 'changed' | 'balance' | 'error'
+type DnsStatus = '' | 'pending' | 'invalidRecipient' | 'invalid' | 'changed' | 'balance' | 'error'
 
 function operationError(error: unknown, action: DnsAction): DnsStatus {
   const code = error && typeof error === 'object' && 'code' in error ? error.code : null
@@ -21,8 +21,8 @@ function operationError(error: unknown, action: DnsAction): DnsStatus {
   }
 }
 
-export function useWalletNftDns(address: string, onTransferred: () => void) {
-  const [recipient, setRecipient] = useState<string | null>(null)
+export function useWalletNftDns(address: string | undefined, onTransferred: () => void) {
+  const [transferring, setTransferring] = useState(false)
   const [saving, setSaving] = useState(false)
   const [status, setStatus] = useState<DnsStatus>('')
   const [info, setInfo] = useState<WalletNftDnsInfo | null>(null)
@@ -31,6 +31,7 @@ export function useWalletNftDns(address: string, onTransferred: () => void) {
   const [failed, setFailed] = useState(false)
 
   useEffect(() => {
+    if (!address) return
     let current = true
     setLoading(true)
     setFailed(false)
@@ -52,7 +53,7 @@ export function useWalletNftDns(address: string, onTransferred: () => void) {
 
   const editable = Boolean(info?.editable && !loading && !failed && !saving && status !== 'pending')
   const submit = async (action: DnsAction) => {
-    if (!info || !editable) return false
+    if (!address || !info || !editable) return false
     setSaving(true)
     setStatus('')
     try {
@@ -63,13 +64,13 @@ export function useWalletNftDns(address: string, onTransferred: () => void) {
         action,
       })
       if (result === 'cancelled') return false
-      setStatus(result)
-      setRecipient(null)
-      if (result === 'confirmed') {
-        if (action.op === 'transfer') onTransferred()
-        else setRefresh((v) => v + 1)
+      if (result === 'pending') {
+        setStatus('pending')
+        return false
       }
-      return result === 'confirmed'
+      if (action.op === 'transfer') onTransferred()
+      else setRefresh((v) => v + 1)
+      return true
     } catch (error) {
       setStatus(operationError(error, action))
       return false
@@ -79,9 +80,9 @@ export function useWalletNftDns(address: string, onTransferred: () => void) {
   }
 
   const toggleTransfer = (open: boolean) => {
-    setStatus('')
-    setRecipient(open ? '' : null)
+    if (status !== 'pending') setStatus('')
+    setTransferring(open)
   }
 
-  return { info, loading, failed, editable, saving, status, submit, recipient, setRecipient, toggleTransfer }
+  return { info, loading, failed, editable, saving, status, submit, transferring, toggleTransfer }
 }

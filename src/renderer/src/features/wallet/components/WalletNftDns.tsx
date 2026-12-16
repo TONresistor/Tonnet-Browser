@@ -1,16 +1,13 @@
-import { useId, useState, type ReactNode } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Trash2, Undo2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { WalletNftDnsInfo } from '@shared/ipc-contract/wallet'
-import { useWalletNftDns, type DnsAction } from '../useWalletNftDns'
+import type { useWalletNftDns, DnsAction } from '../useWalletNftDns'
 
 type RecordRow = WalletNftDnsInfo['records'][number]
 
 type Kind = Extract<DnsAction, { op: 'set' }>['kind']
-const fieldClass =
-  'w-full min-w-0 rounded-lg border border-border-subtle bg-background px-2.5 py-2 text-sm text-foreground focus:ring-1 focus:ring-ring'
-
 const pillClass =
   'flex h-9 min-w-0 items-center gap-2 rounded-full border border-border-subtle bg-muted pl-3.5 pr-1 focus-within:border-ring focus-within:ring-1 focus-within:ring-ring'
 const inputClass =
@@ -148,18 +145,9 @@ function RecordPill({ record, kind, editable, disabled, submit }: RecordPillProp
   )
 }
 
-export function WalletNftDns({
-  address,
-  onTransferred,
-  children,
-}: {
-  address: string
-  onTransferred: () => void
-  children: ReactNode
-}) {
+export function WalletNftDns({ dns }: { dns: ReturnType<typeof useWalletNftDns> }) {
   const { t } = useTranslation('wallet')
-  const { info, loading, failed, editable, saving, status, submit, recipient, setRecipient, toggleTransfer } =
-    useWalletNftDns(address, onTransferred)
+  const { info, loading, failed, editable, saving, status, submit } = dns
 
   const pill = (kind: RecordRow['kind'], record?: RecordRow) => (
     <RecordPill
@@ -167,7 +155,7 @@ export function WalletNftDns({
       kind={kind}
       record={record}
       editable={Boolean(info?.editable)}
-      disabled={!editable || recipient !== null}
+      disabled={!editable}
       submit={submit}
     />
   )
@@ -182,102 +170,54 @@ export function WalletNftDns({
     </div>
   )
   return (
-    <>
-      {info?.editable &&
-        (recipient === null ? (
-          <Button
-            type="button"
-            variant="secondary"
-            className="w-full"
-            size="sm"
-            disabled={!editable}
-            onClick={() => toggleTransfer(true)}
-          >
-            {t('nftDns.transfer')}
-          </Button>
-        ) : (
-          <form
-            className="space-y-2 rounded-card border border-border-subtle bg-card p-3"
-            onSubmit={(e) => {
-              e.preventDefault()
-              void submit({ op: 'transfer', recipient: recipient.trim() })
-            }}
-          >
-            <label className="text-xs text-heading">
-              {t('nftDns.destination')}
-              <input
-                type="text"
-                autoComplete="off"
-                spellCheck={false}
-                required
-                className={fieldClass}
-                value={recipient}
-                maxLength={80}
-                disabled={saving}
-                onChange={(e) => setRecipient(e.target.value)}
-              />
-            </label>
-            <div className="flex justify-end gap-2">
-              <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={() => toggleTransfer(false)}>
-                {t('common:buttons.cancel')}
-              </Button>
-              <Button type="submit" size="sm" disabled={!editable || !recipient.trim()}>
-                {t('nftDns.transfer')}
-              </Button>
-            </div>
-          </form>
-        ))}
-      {recipient !== null && feedback}
-      {children}
-      <section className="min-w-0 space-y-2" aria-label={t('nftDns.title')} aria-busy={loading}>
-        <h3 className="text-sm font-semibold text-heading">{t('nftDns.title')}</h3>
-        {failed && (
-          <div role="alert" className="text-xs text-destructive">
-            {t('nftDns.failed')}
-          </div>
-        )}
-        {info && (
-          <>
-            {info.kind === 'ton' && (
-              <div className="flex items-center justify-between gap-2 rounded-card border border-border-subtle bg-card px-3 py-2">
-                <div className="text-xs">
-                  <div className="text-muted-foreground">{t('nftDns.renewBy')}</div>
-                  <strong className="text-heading">
-                    {info.renewAt ? new Date(info.renewAt * 1000).toLocaleDateString() : t('nftDns.unavailable')}
-                  </strong>
-                  {info.renewAt && info.renewAt * 1000 - Date.now() <= 30 * 86400000 && (
-                    <div className="text-destructive">{t('nftDns.due')}</div>
-                  )}
-                </div>
-                {info.editable && info.renewAt && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    disabled={!editable || recipient !== null}
-                    onClick={() => void submit({ op: 'renew', expectedDate: info.renewAt! })}
-                  >
-                    {t('nftDns.renew')}
-                  </Button>
+    <section className="min-w-0 space-y-2" aria-label={t('nftDns.title')} aria-busy={loading}>
+      <h3 className="text-sm font-semibold text-heading">{t('nftDns.title')}</h3>
+      {failed && (
+        <div role="alert" className="text-xs text-destructive">
+          {t('nftDns.failed')}
+        </div>
+      )}
+      {info && (
+        <>
+          {info.kind === 'ton' && (
+            <div className="flex items-center justify-between gap-2 rounded-card border border-border-subtle bg-card px-3 py-2">
+              <div className="text-xs">
+                <div className="text-muted-foreground">{t('nftDns.renewBy')}</div>
+                <strong className="text-heading">
+                  {info.renewAt ? new Date(info.renewAt * 1000).toLocaleDateString() : t('nftDns.unavailable')}
+                </strong>
+                {info.renewAt && info.renewAt * 1000 - Date.now() <= 30 * 86400000 && (
+                  <div className="text-destructive">{t('nftDns.due')}</div>
                 )}
               </div>
-            )}
-            <div className="space-y-2.5 py-1">
-              {standard('wallet')}
-              {standard('adnl')}
-              {standard('storageBag')}
-              {standard('resolver')}
-              {standard('messenger')}
-              {info.records.filter((r) => r.kind === 'text' || r.kind === 'unknown').map((r) => pill(r.kind, r))}
-              {info.editable && pill('text')}
-              {!info.records.length && !info.editable && (
-                <div className="px-3 text-xs text-muted-foreground">{t('nftDns.empty')}</div>
+              {info.editable && info.renewAt && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={!editable}
+                  onClick={() => void submit({ op: 'renew', expectedDate: info.renewAt! })}
+                >
+                  {t('nftDns.renew')}
+                </Button>
               )}
             </div>
-            {recipient === null && feedback}
-          </>
-        )}
-      </section>
-    </>
+          )}
+          <div className="space-y-2.5 py-1">
+            {standard('wallet')}
+            {standard('adnl')}
+            {standard('storageBag')}
+            {standard('resolver')}
+            {standard('messenger')}
+            {info.records.filter((r) => r.kind === 'text' || r.kind === 'unknown').map((r) => pill(r.kind, r))}
+            {info.editable && pill('text')}
+            {!info.records.length && !info.editable && (
+              <div className="px-3 text-xs text-muted-foreground">{t('nftDns.empty')}</div>
+            )}
+          </div>
+          {feedback}
+        </>
+      )}
+    </section>
   )
 }

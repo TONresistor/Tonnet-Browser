@@ -6,6 +6,8 @@ import { Button } from '@/components/ui/button'
 import { AddressChip } from '@/components/ui/ios/AddressChip'
 import { cn } from '@/lib/utils'
 import { AssetThumbnail } from './WalletAssetList'
+import { useWalletNftDns } from '../useWalletNftDns'
+import { NftSendForm } from './SendForm'
 import { WalletNftDns } from './WalletNftDns'
 
 export function WalletNftDetail({
@@ -22,6 +24,13 @@ export function WalletNftDetail({
   compact?: boolean
 }) {
   const { t } = useTranslation('wallet')
+  const dns = useWalletNftDns(nft.dnsKind ? nft.address : undefined, onTransferred)
+  const { transferring, toggleTransfer } = dns
+  const back = () => {
+    if (transferring) {
+      if (!dns.saving) toggleTransfer(false)
+    } else onBack()
+  }
   const id = useId()
   const backButton = useRef<HTMLButtonElement>(null)
   const chainFields = [
@@ -32,9 +41,17 @@ export function WalletNftDetail({
       value: nft.onSale === undefined ? undefined : t(nft.onSale ? 'nfts.onSale' : 'nfts.notOnSale'),
     },
   ]
-  useLayoutEffect(() => backButton.current?.focus({ preventScroll: true }), [])
+  useLayoutEffect(() => backButton.current?.focus({ preventScroll: true }), [transferring])
   const backControl = (
-    <Button ref={backButton} type="button" variant="glass" size="sm" className="gap-1.5" onClick={onBack}>
+    <Button
+      ref={backButton}
+      type="button"
+      variant="glass"
+      size="sm"
+      className="gap-1.5"
+      onClick={back}
+      disabled={transferring && dns.saving}
+    >
       <ArrowLeft className="size-4" aria-hidden="true" />
       {t('send.back')}
     </Button>
@@ -91,7 +108,8 @@ export function WalletNftDetail({
 
   return (
     <section
-      aria-labelledby={id}
+      aria-labelledby={transferring ? undefined : id}
+      aria-label={transferring ? t('nftDns.transfer') : undefined}
       className={cn(
         'absolute inset-0 z-10 flex min-h-0 flex-col overflow-hidden',
         compact ? 'bg-[hsl(var(--elevation-1))]' : 'bg-background-secondary'
@@ -99,7 +117,7 @@ export function WalletNftDetail({
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.stopPropagation()
-          onBack()
+          back()
         }
       }}
     >
@@ -120,9 +138,28 @@ export function WalletNftDetail({
           )}
         </header>
       )}
-      <div className={cn('min-h-0 flex-1 overflow-auto', compact ? 'p-3' : 'p-4')}>
+      {transferring && dns.info && (
+        <div className={cn('min-h-0 flex-1 overflow-auto', compact ? 'p-4' : 'p-5')}>
+          <div className="mx-auto max-w-md space-y-4">
+            {!compact && backControl}
+            <NftSendForm
+              nft={nft}
+              name={dns.info.name}
+              disabled={!dns.editable}
+              saving={dns.saving}
+              onTransfer={(recipient) => void dns.submit({ op: 'transfer', recipient })}
+            />
+            {dns.status && (
+              <div role="status" className="text-xs text-muted-foreground">
+                {t('nftDns.' + dns.status)}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      <div hidden={transferring} className={cn('min-h-0 flex-1 overflow-auto', compact ? 'p-3' : 'p-4')}>
         <div className="mx-auto max-w-md space-y-4">
-          {!compact && backControl}
+          {!compact && !transferring && backControl}
           <div className="space-y-4">
             <div
               className={cn(
@@ -165,13 +202,20 @@ export function WalletNftDetail({
               )}
             </div>
           </div>
-          {nft.dnsKind ? (
-            <WalletNftDns key={nft.address} address={nft.address} onTransferred={onTransferred}>
-              {details}
-            </WalletNftDns>
-          ) : (
-            details
+          {dns.info?.editable && (
+            <Button
+              type="button"
+              variant="secondary"
+              className="w-full"
+              size="sm"
+              disabled={!dns.editable}
+              onClick={() => toggleTransfer(true)}
+            >
+              {t('nftDns.transfer')}
+            </Button>
           )}
+          {details}
+          {nft.dnsKind && <WalletNftDns key={nft.address} dns={dns} />}
         </div>
       </div>
     </section>
