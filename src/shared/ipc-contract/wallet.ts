@@ -438,11 +438,13 @@ export const walletGetJettonsContract = defineRequest({
   ]),
   errors: ['WALLET_JETTONS_FAILED', 'WALLET_LOCKED', 'WALLET_UNAVAILABLE', 'IDENTITY_CHANGED'],
 })
+const thumbnailKey = z.string().regex(/^[a-f0-9]{64}$/)
 const WalletNftSchema = z.object({
   address: z.string().min(1),
   name: z.string().optional(),
   collection: z.string().optional(),
   thumbnail: z.string().optional(),
+  thumbnailKey: thumbnailKey.optional(),
   description: z.string().optional(),
   dnsKind: z.enum(['ton', 'telegram']).optional(),
   collectionDescription: z.string().optional(),
@@ -527,16 +529,24 @@ export type WalletNftDnsRequest = z.infer<typeof walletChangeNftDnsContract.inpu
 export const walletGetNftsContract = defineRequest({
   ...mainBase,
   channel: WALLET_CONTRACT_CHANNELS.getNfts,
-  input: z.tuple([z.number().int().nonnegative().safe()]),
+  input: z.tuple([z.union([z.number().int().nonnegative().safe(), z.object({ wonForSession: nftSession }).strict()])]),
   output: z.discriminatedUnion('status', [
     z.object({ status: z.literal('disabled') }),
     z.object({
       status: z.literal('ready'),
+      session: nftSession,
       nfts: z.array(WalletNftSchema),
       nextOffset: z.number().int().positive().safe().nullable(),
     }),
   ]),
   errors: ['WALLET_NFTS_FAILED', 'WALLET_LOCKED', 'WALLET_UNAVAILABLE', 'IDENTITY_CHANGED'],
+})
+export const walletGetNftThumbnailContract = defineRequest({
+  ...mainBase,
+  channel: WALLET_CONTRACT_CHANNELS.getNftThumbnail,
+  input: z.tuple([thumbnailKey]),
+  output: z.string().startsWith('data:image/').nullable(),
+  errors: ['IDENTITY_CHANGED', 'WALLET_LOCKED'],
 })
 export const walletClearHistoryContract = defineRequest({
   ...mainBase,
@@ -882,6 +892,7 @@ export const WALLET_REQUEST_CONTRACTS = [
   walletChangeNftDnsContract,
   walletNftDnsContract,
   walletGetNftsContract,
+  walletGetNftThumbnailContract,
   walletClearHistoryContract,
   walletExportKeyContract,
   walletApprovePaymentContract,

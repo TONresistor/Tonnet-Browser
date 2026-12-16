@@ -176,6 +176,29 @@ describe('TonIndexerClient', () => {
     expect(Object.fromEntries(url.searchParams)).toEqual({ owner_address: jettonOwner, offset: '50', limit: '2' })
   })
 
+  it('reads domain metadata only for TON DNS collectibles', async () => {
+    const collection = 'EQC3dNlesgVD8YbAazcauIrXBPfiVhMMr5YYk2in0Mtsz0Bz'
+    const owned = { owner_address: jettonOwner, collection_address: collection }
+    const fetch = async () =>
+      Response.json({
+        nft_items: [
+          { ...owned, address: `0:${'33'.repeat(32)}`, content: { domain: 'alice.ton' } },
+          { ...owned, address: jettonMaster },
+          { owner_address: jettonOwner, address: `0:${'44'.repeat(32)}`, content: { domain: 'alice.ton' } },
+        ],
+        metadata: { [jettonMaster]: { token_info: [{ type: 'nft_items', extra: { domain: 'example.ton' } }] } },
+      })
+    const client = new TonIndexerClient(() => ({ enabled: true, endpoint: 'https://indexer.example/api/v3' }), {
+      fetch,
+    })
+    const { nfts } = await client.getNftItems({ ownerAddress: jettonOwner, limit: 10 })
+    expect(nfts.map(({ dnsKind, name }) => [dnsKind, name])).toEqual([
+      ['ton', 'alice.ton'],
+      ['ton', 'example.ton'],
+      [undefined, undefined],
+    ])
+  })
+
   it('includes only unclaimed auction wins for the selected wallet', async () => {
     const auction = {
       domain: 'alice.ton',

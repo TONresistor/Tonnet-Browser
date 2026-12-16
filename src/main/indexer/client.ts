@@ -2,6 +2,8 @@ import { Address } from '@ton/core'
 import { z } from 'zod'
 import type { WalletJetton, WalletNft, WalletTransaction } from '../../shared/ipc-contract/wallet'
 import { isAllowedTonIndexerEndpoint } from '../../shared/schemas'
+import { TON_DNS_ROOT_REGEX } from '../../shared/utils/ton'
+import { dnsCollection } from '../../wallet-engine'
 
 const DEFAULT_TIMEOUT_MS = 15_000
 const ANONYMOUS_REQUEST_INTERVAL_MS = 1_100
@@ -68,9 +70,10 @@ export const TonIndexerNftItemSchema = z
   })
   .passthrough()
 
+const TonDnsNameSchema = z.string().regex(TON_DNS_ROOT_REGEX)
 const WonAuctionSchema = z.object({
   nft_item_address: z.string(),
-  domain: z.string().regex(/^[a-z0-9][a-z0-9-]{2,124}[a-z0-9]\.ton$/),
+  domain: TonDnsNameSchema,
   max_bid_address: z.string(),
   auction_end_time: z.coerce.number().int().positive().safe(),
   finished: z.literal(true),
@@ -121,6 +124,7 @@ const TokenMetadataSchema = z.object({
           decimals: JettonDecimalsSchema,
           _image_small: z.string().optional(),
           _image_medium: z.string().optional(),
+          domain: TonDnsNameSchema.optional().catch(undefined),
           attributes: z.unknown().optional(),
         })
         .nullish()
@@ -233,8 +237,12 @@ function getNftMetadata(
   const collection = collectionAddress
     ? getTokenMetadata(metadata, Address.parse(collectionAddress), 'nft_collections')
     : undefined
+  const dnsKind = dnsCollection(collectionAddress ?? undefined)
+  const domain =
+    dnsKind === 'ton' ? (TonDnsNameSchema.safeParse(content?.domain).data ?? nft?.extra?.domain) : undefined
   return {
-    name: nft?.name ?? DisplayNameSchema.safeParse(content?.name).data,
+    dnsKind,
+    name: domain ?? nft?.name ?? DisplayNameSchema.safeParse(content?.name).data,
     description: nft?.description ?? DescriptionSchema.safeParse(content?.description).data,
     collectionDescription: collection?.description ?? DescriptionSchema.safeParse(collectionContent?.description).data,
     collection: collection?.name ?? DisplayNameSchema.safeParse(collectionContent?.name).data,

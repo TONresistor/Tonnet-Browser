@@ -290,6 +290,7 @@ function createMockRegistry(): ServiceRegistry {
       const emitter = new EventEmitter()
       return Object.assign(emitter, {
         getState: vi.fn(() => ({ isCreated: false })),
+        getSessionRevision: vi.fn(() => 1),
         getIdentitySnapshot: vi.fn(() => ({
           publicKey: '01'.repeat(32),
           addressRaw: `0:${'02'.repeat(32)}`,
@@ -1102,6 +1103,38 @@ describe('IPC Handlers', () => {
       )
       expect(mockRegistry.walletManager.send).not.toHaveBeenCalled()
     })
+  })
+
+  it('keeps DNS images local and limits deferred thumbnails and auctions to the requesting wallet', async () => {
+    const addressRaw = '0:' + '11'.repeat(32)
+    const previewUrl = 'https://proxy.toncenter.com/example.png'
+    const { walletManager, tonIndexerClient } = mockRegistry
+    vi.mocked(walletManager.getState).mockReturnValue({ ...walletManager.getState(), addressRaw })
+    vi.mocked(tonIndexerClient.isEnabled).mockReturnValue(true)
+    vi.mocked(tonIndexerClient.getNftItems).mockResolvedValue({
+      nfts: [
+        { address: '0:' + '22'.repeat(32), dnsKind: 'ton', name: 'alice.ton', previewUrl },
+        { address: '0:' + '33'.repeat(32), previewUrl },
+      ],
+      nextOffset: null,
+    })
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(new Uint8Array([1]), { headers: { 'content-type': 'image/png' } }))
+    try {
+      const list = mockHandlers.get(IPC_CHANNELS.WALLET_GET_NFTS)!
+      const thumbnail = mockHandlers.get(IPC_CHANNELS.WALLET_GET_NFT_THUMBNAIL)!
+      const { nfts, session } = await list(createMockEvent(), 0)
+      expect(nfts[0].thumbnailKey).toBeUndefined()
+      expect(fetch).not.toHaveBeenCalled()
+      expect(await thumbnail(createMockEvent(), nfts[1].thumbnailKey)).toBe('data:image/png;base64,AQ==')
+      vi.mocked(walletManager.getSessionRevision).mockReturnValue(session + 1)
+      const changed = { ok: false, error: { code: 'IDENTITY_CHANGED' } }
+      expect(await thumbnail(createMockEvent(), nfts[1].thumbnailKey)).toMatchObject(changed)
+      expect(await list(createMockEvent(), { wonForSession: session })).toMatchObject(changed)
+    } finally {
+      fetch.mockRestore()
+    }
   })
 
   describe('wallet history', () => {

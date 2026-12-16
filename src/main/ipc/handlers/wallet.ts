@@ -3,13 +3,14 @@
  */
 
 import type { WalletState, WalletTransaction } from '../../../shared/types'
+import { createHash } from 'node:crypto'
 import { Address } from '@ton/core'
 import { app, systemPreferences } from 'electron'
 import { IpcBoundaryError, toError, log } from './shared'
 import { emitContractToRenderer } from '../../events/renderer-events'
 import { getMainWindow } from '../../windows/main'
 import { WALLET_HISTORY_DEFAULT_LIMIT } from '../../wallet/constants'
-import { isTonDomain } from '../../../shared/utils/ton'
+import { isTonDomain, TON_DNS_ROOT_REGEX } from '../../../shared/utils/ton'
 import type { ServiceRegistry } from '../../services'
 import {
   walletBalanceUpdatedContract,
@@ -42,6 +43,7 @@ import {
   walletChangeNftDnsContract,
   walletNftDnsContract,
   walletGetNftsContract,
+  walletGetNftThumbnailContract,
   walletImportContract,
   walletDiscoverAccountsContract,
   walletPayForXhrContract,
@@ -84,7 +86,6 @@ import {
   WalletDecryptionError,
   WalletEngineError,
   WalletSystemStorageError,
-  dnsCollection,
   readNftDns,
   lookupTonName,
   prepareTonBid,
@@ -942,7 +943,25 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
     }
   })
 
-  secureContractHandle(walletGetNftsContract, async (offset) => {
+  const nftImages = new Map<string, { session: number; previewUrl?: string; thumbnailUrl?: string }>()
+  secureContractHandle(walletGetNftThumbnailContract, async (key) => {
+    const source = nftImages.get(key)
+    if (!source || !registry.tonIndexerClient.isEnabled()) return null
+    const check = () => {
+      if (walletManager.getSessionRevision() !== source.session)
+        ipcFailure('IDENTITY_CHANGED', 'Wallet session changed while loading a thumbnail')
+      if (walletManager.getState().isLocked) ipcFailure('WALLET_LOCKED', 'Unlock the wallet first')
+    }
+    check()
+    const preview = await loadAssetImage(source.previewUrl)
+    check()
+    if (preview || !source.thumbnailUrl || source.thumbnailUrl === source.previewUrl) return preview
+    const image = await loadAssetImage(source.thumbnailUrl)
+    check()
+    return image
+  })
+
+  secureContractHandle(walletGetNftsContract, async (query) => {
     const { tonIndexerClient } = registry
     const state = walletManager.getState()
     if (!state.addressRaw) ipcFailure('WALLET_UNAVAILABLE', 'Wallet is not initialized')
@@ -950,36 +969,40 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
     if (!tonIndexerClient.isEnabled()) return { status: 'disabled' as const }
 
     const session = walletManager.getSessionRevision()
-    const result = await tonIndexerClient
-      .getNftItems({ ownerAddress: state.addressRaw, offset, limit: 50 })
-      .catch((error) => {
-        ipcFailure('WALLET_NFTS_FAILED', 'Unable to load NFTs', false, error)
-      })
-    const assertCurrent = () => {
-      if (walletManager.getSessionRevision() !== session)
-        ipcFailure('IDENTITY_CHANGED', 'Wallet session changed while loading NFTs')
-    }
-    assertCurrent()
-    if (offset === 0) {
-      const won = await tonIndexerClient.getWonDnsAuctions(state.addressRaw).catch(() => [])
-      assertCurrent()
-      const owned = new Set(result.nfts.map((nft) => nft.address))
-      result.nfts.unshift(
-        ...won.filter((nft) => dnsCollection(nft.collectionAddress) === 'ton' && !owned.has(nft.address))
-      )
-    }
-    const nfts = await Promise.all(
-      result.nfts.map(async ({ thumbnailUrl, previewUrl, ...nft }) => ({
+    if (typeof query !== 'number' && query.wonForSession !== session)
+      ipcFailure('IDENTITY_CHANGED', 'Wallet session changed while loading NFTs')
+    const page =
+      typeof query === 'number'
+        ? tonIndexerClient.getNftItems({ ownerAddress: state.addressRaw, offset: query, limit: 50 })
+        : tonIndexerClient.getWonDnsAuctions(state.addressRaw).then((won) => ({
+            nfts: won.filter((nft) => nft.dnsKind === 'ton'),
+            nextOffset: null,
+          }))
+    const result = await page.catch((error) => {
+      ipcFailure('WALLET_NFTS_FAILED', 'Unable to load NFTs', false, error)
+    })
+    if (walletManager.getSessionRevision() !== session)
+      ipcFailure('IDENTITY_CHANGED', 'Wallet session changed while loading NFTs')
+    const nfts = result.nfts.map(({ thumbnailUrl, previewUrl, ...nft }) => {
+      let thumbnailKey: string | undefined
+      const local = nft.dnsKind === 'ton' && nft.name && TON_DNS_ROOT_REGEX.test(nft.name)
+      if (!local && (previewUrl || thumbnailUrl)) {
+        thumbnailKey = createHash('sha256')
+          .update(JSON.stringify([session, previewUrl, thumbnailUrl]))
+          .digest('hex')
+        nftImages.delete(thumbnailKey)
+        nftImages.set(thumbnailKey, { session, previewUrl, thumbnailUrl })
+        if (nftImages.size > 1000) nftImages.delete(nftImages.keys().next().value!)
+      }
+      return {
         ...nft,
+        thumbnailKey,
         address: formatWalletAddress(nft.address),
-        dnsKind: dnsCollection(nft.collectionAddress),
         collectionAddress: nft.collectionAddress ? formatWalletAddress(nft.collectionAddress) : undefined,
         ownerAddress: nft.ownerAddress ? formatWalletAddress(nft.ownerAddress) : undefined,
-        thumbnail: (await loadAssetImage(previewUrl)) ?? (await loadAssetImage(thumbnailUrl)) ?? undefined,
-      }))
-    )
-    assertCurrent()
-    return { status: 'ready' as const, nfts, nextOffset: result.nextOffset }
+      }
+    })
+    return { status: 'ready' as const, session, nfts, nextOffset: result.nextOffset }
   })
 
   secureContractHandle(walletClearHistoryContract, async () => {

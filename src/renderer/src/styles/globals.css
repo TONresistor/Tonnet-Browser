@@ -374,6 +374,82 @@
   margin-top: -4.5px;
 }
 
+@font-face {
+  font-family: 'TON DNS Mono';
+  src: url('/JetBrainsMono-ExtraBold.ttf') format('truetype');
+  font-weight: 800;
+  font-display: swap;
+}
+
+.ton-dns-artwork {
+  --tint: 136 212 255;
+  position: relative;
+  display: block;
+  container-type: inline-size;
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  color: black;
+  background:
+    radial-gradient(
+      ellipse 97.66% 97.66% at 17% 30.7%,
+      #009cff47,
+      #009cff44 10%,
+      #009cff3e 20%,
+      #009cff33 30%,
+      #009cff26 40%,
+      #009cff18 50%,
+      #009cff0d 60%,
+      #009cff06 70%,
+      #009cff02 80%,
+      transparent
+    ),
+    radial-gradient(
+        ellipse 97.66% 98.65% at 76.4% 73.7%,
+        rgb(var(--tint) / 41.5%),
+        rgb(var(--tint) / 40%) 10%,
+        rgb(var(--tint) / 36%) 20%,
+        rgb(var(--tint) / 29%) 30%,
+        rgb(var(--tint) / 21%) 40%,
+        rgb(var(--tint) / 12%) 50%,
+        rgb(var(--tint) / 5.6%) 60%,
+        rgb(var(--tint) / 2%) 70%,
+        rgb(var(--tint) / 0.6%) 80%,
+        transparent
+      )
+      white;
+}
+
+.ton-dns-artwork[data-tier='super'] {
+  --tint: 255 0 0;
+}
+
+.ton-dns-artwork[data-tier='rare'] {
+  --tint: 200 50 239;
+}
+
+.ton-dns-artwork[data-tier='medium'] {
+  --tint: 64 255 207;
+}
+
+.ton-dns-plate {
+  position: absolute;
+  inset: 37.99% 0 auto;
+  margin-inline: auto;
+  height: 22.46%;
+  border-radius: 7.03cqw;
+  background: white;
+  box-shadow:
+    0 0.78cqw 11.72cqw #00000012,
+    0 0.2cqw 0.88cqw #00000010;
+}
+
+.ton-dns-artwork text {
+  font-family: 'TON DNS Mono', monospace;
+  font-weight: 800;
+  fill: currentColor;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .dns-flip {
     display: block;

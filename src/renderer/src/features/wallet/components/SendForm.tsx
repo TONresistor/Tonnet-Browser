@@ -222,7 +222,7 @@ export function NftSendForm({
         <p className="text-sm font-medium text-foreground">{t('nftDns.asset')}</p>
         <div className="flex min-w-0 items-center gap-2 rounded-card border border-border bg-input px-2 py-1 shadow-sm">
           <div className="size-8 shrink-0 overflow-hidden rounded-lg">
-            <AssetThumbnail src={nft.thumbnail} nft />
+            <AssetThumbnail nft={nft} name={name} />
           </div>
           <div className="min-w-0">
             <p className="truncate text-sm font-medium leading-4 text-heading" title={name}>

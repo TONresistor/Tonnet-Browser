@@ -10,6 +10,8 @@ const walletMock = vi.hoisted(() => ({
   nftDns: vi.fn(),
   changeNftDns: vi.fn(),
   getNfts: vi.fn(),
+  getWonDnsAuctions: vi.fn(),
+  getNftThumbnail: vi.fn(),
   cancelCreation: vi.fn().mockResolvedValue(undefined),
   takeCreatedWalletBackup: vi.fn(),
 }))
@@ -47,6 +49,8 @@ vi.mock('@/features/wallet/client', () => ({
     nftDns: walletMock.nftDns,
     changeNftDns: walletMock.changeNftDns,
     getNfts: walletMock.getNfts,
+    getWonDnsAuctions: walletMock.getWonDnsAuctions,
+    getNftThumbnail: walletMock.getNftThumbnail,
   },
 }))
 
@@ -124,6 +128,8 @@ describe('wallet transaction navigation', () => {
     walletMock.nftDns.mockReset()
     walletMock.changeNftDns.mockReset()
     walletMock.getNfts.mockReset()
+    walletMock.getWonDnsAuctions.mockReset()
+    walletMock.getNftThumbnail.mockReset()
     walletMock.cancelCreation.mockClear()
     walletMock.takeCreatedWalletBackup.mockReset()
     walletMenu.show.mockClear()
@@ -380,9 +386,23 @@ describe('wallet transaction navigation', () => {
         nft: { ...nft, sender: transaction.address },
       } satisfies WalletTransaction,
     ]
+    const domain = { address: 'owned', name: 'alice.ton', dnsKind: 'ton' }
+    let resolveAuctions!: (value: unknown) => void
+    let resolveThumbnail!: (value: string) => void
+    walletMock.getWonDnsAuctions.mockReturnValue(
+      new Promise((resolve) => {
+        resolveAuctions = resolve
+      })
+    )
+    walletMock.getNftThumbnail.mockReturnValue(
+      new Promise<string>((resolve) => {
+        resolveThumbnail = resolve
+      })
+    )
     walletMock.getNfts.mockResolvedValue({
       status: 'ready',
-      nfts: [{ ...nft, thumbnail: 'data:image/png;base64,AQID' }],
+      session: 7,
+      nfts: [{ ...nft, thumbnailKey: 'image' }, domain],
       nextOffset: null,
     })
     await act(async () => root.render(<WalletPage />))
@@ -397,10 +417,41 @@ describe('wallet transaction navigation', () => {
     expect(tabs).toHaveLength(3)
     await act(async () => tabs[2].click())
     expect(walletMock.getNfts).toHaveBeenCalledWith(0)
-    const item = container.querySelector('[role="tabpanel"]:not([hidden]) li')
-    expect(item?.querySelector('button > :first-child')?.tagName).toBe('IMG')
+    const panel = container.querySelector('[role="tabpanel"]:not([hidden])')!
+    const item = panel.querySelector('li')
+    expect(walletMock.getWonDnsAuctions).toHaveBeenCalledWith(7)
+    expect(walletMock.getNftThumbnail).toHaveBeenCalledWith('image')
+    expect(panel.querySelector('.ton-dns-artwork text')?.textContent).toBe('alice.ton')
+    expect(item?.querySelector('img')).toBeNull()
     expect(item?.textContent).toContain(nft.name)
     expect(item?.textContent).toContain(nft.collection)
+    await act(async () => resolveThumbnail('data:image/png;base64,AQID'))
+    expect(item?.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,AQID')
+    await act(async () =>
+      resolveAuctions({ status: 'ready', session: 7, nfts: [domain, { ...domain, address: 'won', name: 'other.ton' }] })
+    )
+    expect(panel.querySelectorAll('li')).toHaveLength(3)
+    expect(panel.textContent).toContain('other.ton')
+  })
+
+  it('renders local artwork by label length only for TON DNS NFTs', async () => {
+    const { AssetThumbnail } = await import('../WalletAssetList')
+    const names = ['abcd.ton', 'alice.ton', 'abcdefgh.ton', 'abcdefghijk.ton', 'a'.repeat(126) + '.ton']
+    await act(async () =>
+      root.render(
+        <>
+          {names.map((name) => (
+            <AssetThumbnail key={name} nft={{ address: 'item', name, dnsKind: 'ton' }} />
+          ))}
+          <AssetThumbnail nft={{ address: 'other', name: 'alice.ton' }} />
+        </>
+      )
+    )
+    const cards = Array.from(container.querySelectorAll('.ton-dns-artwork'))
+    expect(cards.map((card) => card.getAttribute('data-tier'))).toEqual(['super', 'rare', 'medium', 'normal', 'normal'])
+    expect(cards[0].querySelector('text')?.textContent).toBe('abcd.ton')
+    expect(cards[4].querySelector('text')?.textContent).toMatch(/^a+\.\.\.a+\.ton$/)
+    expect(container.querySelector('img')).toBeNull()
   })
 
   it('allows transfer and DNS edits alongside the optional claim for a won domain', async () => {
@@ -418,6 +469,7 @@ describe('wallet transaction navigation', () => {
     })
     walletMock.changeNftDns.mockResolvedValueOnce('confirmed')
     await act(async () => root.render(<WalletNftDetail nft={nft} onBack={vi.fn()} onTransferred={refresh} />))
+    expect(container.querySelector('.ton-dns-artwork text')?.textContent).toBe(nft.name)
     const transfer = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'nftDns.transfer')
     expect(transfer?.disabled).toBe(false)
     expect(container.querySelector<HTMLInputElement>('input[placeholder="nftDns.hints.wallet"]')?.readOnly).toBe(false)
@@ -431,6 +483,15 @@ describe('wallet transaction navigation', () => {
       action: { op: 'claim', name: 'alice.ton' },
     })
     expect(refresh).toHaveBeenCalledOnce()
+  })
+
+  it('uses the verified domain for both the artwork and the owned NFT title', async () => {
+    const { WalletNftDetail } = await import('../WalletNftDetail')
+    const nft = { address: 'item', dnsKind: 'ton' as const, name: 'wrong.ton' }
+    walletMock.nftDns.mockResolvedValue({ name: 'alice.ton', kind: 'ton', records: [], claimable: false })
+    await act(async () => root.render(<WalletNftDetail nft={nft} onBack={vi.fn()} onTransferred={vi.fn()} />))
+    expect(container.querySelector('h2')?.textContent).toBe('alice.ton')
+    expect(container.querySelector('.ton-dns-artwork text')?.textContent).toBe('alice.ton')
   })
 
   it.each(['ton', 'telegram'] as const)(

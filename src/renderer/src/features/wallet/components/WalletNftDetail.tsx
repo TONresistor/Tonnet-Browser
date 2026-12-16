@@ -25,6 +25,7 @@ export function WalletNftDetail({
 }) {
   const { t } = useTranslation('wallet')
   const dns = useWalletNftDns(nft.dnsKind ? nft.address : undefined, onTransferred)
+  const name = dns.info?.name ?? nft.name
   const { transferring, toggleTransfer } = dns
   const back = () => {
     if (transferring) {
@@ -169,7 +170,7 @@ export function WalletNftDetail({
                 compact ? 'max-w-56' : 'max-w-80'
               )}
             >
-              <AssetThumbnail src={nft.thumbnail} nft />
+              <AssetThumbnail nft={nft} name={name} />
             </div>
             <div className="min-w-0 space-y-2 text-center">
               <div>
@@ -178,7 +179,7 @@ export function WalletNftDetail({
                   className={cn('break-words font-semibold text-heading', compact ? 'text-lg' : 'text-2xl')}
                   dir="auto"
                 >
-                  {dns.info?.claimable ? dns.info.name : (nft.name ?? t('tabs.nfts'))}
+                  {name ?? t('tabs.nfts')}
                 </h2>
                 {(nft.collection || nft.collectionAddress) && (
                   <div className="flex min-w-0 items-center justify-center gap-1 text-sm text-muted-foreground">

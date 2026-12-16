@@ -76,6 +76,8 @@ export const walletClient = {
     window.electron.wallet.changeNftDns(request),
   nftDns: (address: string) => window.electron.wallet.nftDns(address),
   getNfts: (offset: number) => window.electron.wallet.getNfts(offset),
+  getWonDnsAuctions: (session: number) => window.electron.wallet.getNfts({ wonForSession: session }),
+  getNftThumbnail: (key: string) => window.electron.wallet.getNftThumbnail(key),
   clearHistory: () => window.electron.wallet.clearHistory(),
   approvePayment: (paymentId: string) => window.electron.wallet.approvePayment(paymentId),
   rejectPayment: (paymentId: string) => window.electron.wallet.rejectPayment(paymentId),

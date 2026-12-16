@@ -5,6 +5,7 @@
 
 /** Label regex for a .ton domain (ASCII labels, each <=63 chars). */
 export const TON_DOMAIN_REGEX = /^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+ton$/
+export const TON_DNS_ROOT_REGEX = /^[a-z0-9][a-z0-9-]{2,124}[a-z0-9]\.ton$/
 
 /** True if the string is a valid .ton domain (ASCII-only, label regex, <=126 chars). */
 export function isTonDomain(s: string): boolean {

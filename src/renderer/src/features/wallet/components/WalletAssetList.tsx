@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Coins, ImageIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { WalletJetton, WalletNft } from '@shared/ipc-contract/wallet'
+import { TON_DNS_ROOT_REGEX } from '@shared/utils/ton'
 import { Button } from '@/components/ui/button'
 import { truncateAddress } from '@/lib/format'
 import { formatJettonBalance } from '@/lib/ton-utils'
@@ -14,7 +15,90 @@ function assetAddress(item: WalletJetton | WalletNft): string {
   return 'master' in item ? item.master : item.address
 }
 
-export function AssetThumbnail({ src, nft = false }: { src?: string; nft?: boolean }) {
+function TonDnsArtwork({ domain }: { domain: string }) {
+  const length = domain.length - '.ton'.length
+  const tier = length <= 4 ? 'super' : length <= 7 ? 'rare' : length <= 10 ? 'medium' : 'normal'
+  const advance = 0.6
+  const maxWidth = 784
+  let size = 92
+  let text = domain
+  while (size > 40 && text.length * size * advance > maxWidth) size -= 4
+  while (text.length * size * advance > maxWidth) {
+    const middle = Math.floor(text.length / 2)
+    text = text.slice(0, middle - 5) + '...' + text.slice(middle + 5)
+  }
+  const width = Math.floor(text.length * size * advance)
+
+  return (
+    <span className="ton-dns-artwork" data-tier={tier} aria-hidden="true" dir="ltr">
+      <span className="ton-dns-plate" style={{ width: `${((width + 120) / 1024) * 100}%` }} />
+      <svg viewBox="0 0 1024 1024" className="relative block w-full">
+        <path
+          fill="currentColor"
+          fillRule="evenodd"
+          d="M134 64a70 70 0 1 0 0 140a70 70 0 1 0 0-140Z
+             M114.5 110h39a9 9 0 0 1 7.8 13.5l-24.5 42a3.25 3.25 0 0 1-5.6 0l-24.5-42a9 9 0 0 1 7.8-13.5Z
+             M131 116h-16.5a2.75 2.75 0 0 0-2.4 4.1L131 152Z
+             M137 116h16.5a2.75 2.75 0 0 1 2.4 4.1L137 152Z"
+        />
+        <text
+          x="512"
+          y={512 + (size * 5) / 18}
+          textAnchor="middle"
+          fontSize={size}
+          textLength={width}
+          lengthAdjust="spacingAndGlyphs"
+          textRendering="geometricPrecision"
+        >
+          {text}
+        </text>
+      </svg>
+    </span>
+  )
+}
+
+function NftThumbnail({ nft }: { nft: WalletNft }) {
+  const [src, setSrc] = useState<string | null>(null)
+  const image = useRef<HTMLImageElement>(null)
+  useEffect(() => {
+    if (image.current || !nft.thumbnailKey) return
+    let current = true
+    void walletClient
+      .getNftThumbnail(nft.thumbnailKey)
+      .then((result) => {
+        if (current) setSrc(result)
+      })
+      .catch(() => undefined)
+    return () => {
+      current = false
+    }
+  }, [nft])
+  return src ? (
+    <img
+      ref={image}
+      src={src}
+      alt=""
+      className="aspect-square w-full bg-muted object-contain"
+      onError={() => setSrc(null)}
+    />
+  ) : (
+    <span className="grid aspect-square w-full place-items-center bg-muted text-muted-foreground">
+      <ImageIcon className="size-7" aria-hidden="true" />
+    </span>
+  )
+}
+
+export function AssetThumbnail({
+  nft,
+  src = nft?.thumbnail,
+  name = nft?.name,
+}: {
+  nft?: WalletNft
+  src?: string
+  name?: string
+}) {
+  if (nft?.dnsKind === 'ton' && name && TON_DNS_ROOT_REGEX.test(name)) return <TonDnsArtwork domain={name} />
+  if (nft?.thumbnailKey) return <NftThumbnail key={nft.thumbnailKey} nft={nft} />
   const Icon = nft ? ImageIcon : Coins
   const shape = nft ? 'aspect-square w-full' : 'size-8 shrink-0 rounded-full'
   return src ? (
@@ -51,11 +135,14 @@ export function WalletAssetList({
 }) {
   const { t } = useTranslation('wallet')
   const [snapshot, setSnapshot] = useState<AssetSnapshot | null>(null)
+  const [won, setWon] = useState<WalletNft[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'disabled' | 'error'>('loading')
   const cache = useRef<AssetSnapshot | null>(null)
   const pendingPages = useRef(new Map<number, Promise<AssetPage>>())
   const loadMore = useRef<(() => void) | null>(null)
-  const items = snapshot?.items ?? []
+  const owned = snapshot?.items ?? []
+  const addresses = won.length ? new Set(owned.map(assetAddress)) : null
+  const items = addresses ? [...won.filter((item) => !addresses.has(item.address)), ...owned] : owned
   const nextOffset = snapshot?.nextOffset ?? null
 
   useEffect(() => {
@@ -90,6 +177,7 @@ export function WalletAssetList({
       )
       const pagesToRead = mode === 'append' ? 1 : (previous?.pageCount ?? 1)
       let pageCount = mode === 'append' ? (previous?.pageCount ?? 0) : 0
+      let nftSession: number | undefined
 
       try {
         for (let page = 0; page < pagesToRead && offset !== null; page++) {
@@ -98,9 +186,11 @@ export function WalletAssetList({
           if (result.status === 'disabled') {
             cache.current = null
             setSnapshot(null)
+            setWon([])
             setStatus('disabled')
             return
           }
+          if (offset === 0 && 'nfts' in result) nftSession = result.session
           for (const item of 'jettons' in result ? result.jettons : result.nfts) assets.set(assetAddress(item), item)
           offset = result.nextOffset
           pageCount++
@@ -108,6 +198,12 @@ export function WalletAssetList({
         const updated = { items: [...assets.values()], nextOffset: offset, pageCount }
         cache.current = updated
         setSnapshot(updated)
+        if (nftSession !== undefined) {
+          if (updated.items.length) setStatus('ready')
+          const auctions = await walletClient.getWonDnsAuctions(nftSession).catch(() => null)
+          if (!current) return
+          setWon(auctions?.status === 'ready' ? auctions.nfts : [])
+        }
         setStatus('ready')
       } catch {
         if (current && (!previous || mode === 'append')) setStatus('error')
@@ -167,7 +263,7 @@ export function WalletAssetList({
                   className="block w-full text-left transition-colors hover:bg-elevation-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                   onClick={(event) => onSelectNft?.(item, event.currentTarget)}
                 >
-                  <AssetThumbnail src={item.thumbnail} nft />
+                  <AssetThumbnail nft={item} />
                   <div className="px-2.5 py-2">
                     <p className="truncate text-sm font-medium" dir="auto" title={item.address}>
                       {item.name ?? truncateAddress(item.address, 8, 6)}
