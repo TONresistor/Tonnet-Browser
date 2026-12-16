@@ -391,8 +391,14 @@ describe('wallet transaction navigation', () => {
   it.each(['ton', 'telegram'] as const)(
     'manages %s records in the existing NFT view and preserves them on cancellation',
     async (kind) => {
-      const { WalletNftDetail } = await import('../TransactionList')
-      const nft = { address: 'item', dnsKind: kind }
+      const { WalletNftDetail } = await import('../WalletNftDetail')
+      const nft = {
+        address: 'item',
+        description: 'Name description',
+        dnsKind: kind,
+        ownerAddress: 'owner',
+        onSale: false,
+      }
       const key = 'a'.repeat(64)
       walletMock.nftDns.mockResolvedValue({
         name: 'alice',
@@ -401,7 +407,12 @@ describe('wallet transaction navigation', () => {
         revision: 'rev',
         editable: true,
         renewAt: kind === 'ton' ? 1900000000 : null,
-        records: [{ key, kind: 'wallet', value: 'before' }],
+        records: [
+          { key, kind: 'wallet', value: 'before' },
+          { key: 'b'.repeat(64), kind: 'resolver', value: 'resolver-address' },
+          { key: 'c'.repeat(64), kind: 'text', value: 'custom-value' },
+          { key: 'd'.repeat(64), kind: 'unknown', value: 'raw-value' },
+        ],
       })
       walletMock.changeNftDns.mockResolvedValueOnce('cancelled')
       await act(async () =>
@@ -411,17 +422,71 @@ describe('wallet transaction navigation', () => {
       )
       const button = (label: string) =>
         Array.from(container.querySelectorAll('button')).find((b) => b.textContent === label)
+      const records = container.querySelector('section[aria-label="nftDns.title"]')!
+      expect(records.previousElementSibling?.textContent).toContain('nfts.saleStatus')
+      expect(records.querySelector('details')).toBeNull()
+      const fields = Array.from(records.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input,textarea'))
+      expect(fields.map((field) => field.value)).toEqual(
+        expect.arrayContaining(['before', 'resolver-address', 'custom-value', 'raw-value'])
+      )
+      expect(fields.find((field) => field.value === 'raw-value')?.readOnly).toBe(true)
+      const wallet = records.querySelector<HTMLInputElement>('input[placeholder="nftDns.hints.wallet"]')!
+      const save = wallet.form!.querySelector<HTMLButtonElement>('button[type="submit"]')!
+      expect(save.disabled).toBe(true)
+      expect(button('common:buttons.edit')).toBeUndefined()
       expect(Boolean(button('nftDns.renew'))).toBe(kind === 'ton')
-      expect(button('nftDns.transfer')).toBeDefined()
-      await act(async () => button('common:buttons.edit')!.click())
-      await act(async () => button('common:buttons.delete')!.click())
+      const transfer = button('nftDns.transfer')!
+      expect(transfer.previousElementSibling?.textContent).toContain(nft.description)
+      expect(transfer.nextElementSibling).toBe(records.previousElementSibling)
+      expect(records.textContent).not.toContain('alice')
+      expect(records.querySelector('[aria-label="nftDns.refresh"]')).toBeNull()
+      await act(async () => transfer.click())
+      expect(button('nftDns.transfer')!.form?.previousElementSibling?.textContent).toContain(nft.description)
+      await act(async () => button('common:buttons.cancel')!.click())
+      await act(async () =>
+        wallet.form!.querySelector<HTMLButtonElement>('button[aria-label="nftDns.remove"]')!.click()
+      )
       expect(walletMock.changeNftDns).toHaveBeenCalledWith({
         address: 'item',
         action: { op: 'delete', key },
         revision: 'rev',
         session: 1,
       })
-      expect(container.querySelector('textarea')?.value).toBe('before')
+      expect(wallet.value).toBe('before')
+      walletMock.changeNftDns.mockResolvedValueOnce('cancelled')
+      const change = async (field: HTMLInputElement, value: string) =>
+        act(async () => {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value)
+          field.dispatchEvent(new Event('input', { bubbles: true }))
+        })
+      await change(wallet, 'after')
+      expect(save.disabled).toBe(false)
+      await act(async () => save.click())
+      expect(walletMock.changeNftDns).toHaveBeenLastCalledWith(
+        expect.objectContaining({ action: { op: 'set', kind: 'wallet', key, value: 'after' } })
+      )
+      expect(wallet.value).toBe('after')
+      const hosting = records.querySelector<HTMLInputElement>('input[type="checkbox"]')!
+      const storage = records.querySelector<HTMLInputElement>('input[placeholder="nftDns.hints.storageBag"]')!
+      await change(storage, 'cd'.repeat(32))
+      expect(hosting.checked).toBe(false)
+      await act(async () => hosting.click())
+      const site = records.querySelector<HTMLInputElement>('input[placeholder="nftDns.hints.siteStorage"]')!
+      await change(site, 'ab'.repeat(32))
+      walletMock.changeNftDns.mockResolvedValueOnce('cancelled')
+      await act(async () => site.form!.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
+      expect(walletMock.changeNftDns).toHaveBeenLastCalledWith(
+        expect.objectContaining({ action: { op: 'set', kind: 'siteStorage', value: 'ab'.repeat(32) } })
+      )
+      expect(storage.value).toBe('cd'.repeat(32))
+      walletMock.changeNftDns.mockResolvedValueOnce('cancelled')
+      await act(async () => storage.form!.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
+      expect(walletMock.changeNftDns).toHaveBeenLastCalledWith(
+        expect.objectContaining({ action: { op: 'set', kind: 'storageBag', value: 'cd'.repeat(32) } })
+      )
+      expect(hosting.checked).toBe(true)
+      expect(site.value).toBe('ab'.repeat(32))
+      expect(wallet.value).toBe('after')
       expect(walletMock.nftDns).toHaveBeenCalledTimes(1)
     }
   )
