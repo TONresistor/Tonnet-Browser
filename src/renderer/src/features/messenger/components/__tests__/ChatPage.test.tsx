@@ -453,36 +453,46 @@ describe('ChatPage', () => {
   })
 
   it.each([
-    { draft: 'Next message', rejectSend: true, expected: 'Next message' },
-    { draft: 'Still typing', rejectSend: false, expected: 'Still typing' },
-    { draft: '', rejectSend: true, expected: 'First message' },
-  ])('restores a failed DM only when the draft is empty ($draft)', async ({ draft, rejectSend, expected }) => {
-    const peerKey = 'B'.repeat(43)
-    useDirectMessageStore.getState().open({ tier: 'identity', name: 'Bob' }, peerKey)
-    let failSend!: () => void
-    mockElectron.chat.dmSend.mockReturnValueOnce(
-      new Promise((resolve, reject) => {
-        failSend = () => (rejectSend ? reject(new Error('Relay unavailable')) : resolve({ sent: false }))
-      })
-    )
-    await act(async () => root?.render(<ChatPage />))
-    await act(async () =>
-      Array.from(container.querySelectorAll('button'))
-        .find((b) => b.textContent === 'Messages')!
-        .click()
-    )
-    await act(async () => container.querySelector<HTMLElement>('[role="option"]')!.click())
-    const input = container.querySelector<HTMLInputElement>('[aria-label="message"]')!
-    await changeInput(input, 'First message')
-    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click())
-    expect(mockElectron.chat.dmSend).toHaveBeenCalledWith(peerKey, 'First message')
-    expect(input.value).toBe('')
-    if (draft) await changeInput(input, draft)
-    await act(async () => failSend())
-
-    expect(input.value).toBe(expected)
-    expect(container.textContent).toContain(rejectSend ? 'Relay unavailable' : 'Message was not sent.')
-  })
+    { draft: 'Next message', rejectSend: true },
+    { draft: '', rejectSend: false },
+  ])(
+    'shows outgoing DMs immediately and retries in place without replacing the draft ($draft)',
+    async ({ draft, rejectSend }) => {
+      const peerKey = 'B'.repeat(43)
+      useDirectMessageStore.getState().open({ tier: 'identity', name: 'Bob' }, peerKey)
+      let failSend!: () => void
+      mockElectron.chat.dmSend.mockReturnValueOnce(
+        new Promise((resolve, reject) => {
+          failSend = () => (rejectSend ? reject(new Error('Relay unavailable')) : resolve({ sent: false }))
+        })
+      )
+      await act(async () => root?.render(<ChatPage />))
+      await act(async () =>
+        Array.from(container.querySelectorAll('button'))
+          .find((b) => b.textContent === 'Messages')!
+          .click()
+      )
+      await act(async () => container.querySelector<HTMLElement>('[role="option"]')!.click())
+      const input = container.querySelector<HTMLInputElement>('[aria-label="message"]')!
+      await changeInput(input, 'First message')
+      await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click())
+      expect(mockElectron.chat.dmSend).toHaveBeenCalledWith(peerKey, 'First message')
+      expect(input.value).toBe('')
+      expect(container.querySelector('[aria-label="Sending"]')).toBeTruthy()
+      expect(container.querySelector('.whitespace-pre-wrap')?.textContent).toBe('First message')
+      if (draft) await changeInput(input, draft)
+      await act(async () => failSend())
+      expect(input.value).toBe(draft)
+      const retry = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === 'Retry')
+      mockElectron.chat.dmSend.mockResolvedValueOnce({ sent: true, id: 'D'.repeat(43), ts: Date.now() })
+      await act(async () => retry!.click())
+      expect(mockElectron.chat.dmSend).toHaveBeenCalledTimes(2)
+      expect(mockElectron.chat.dmSend).toHaveBeenLastCalledWith(peerKey, 'First message')
+      expect(container.querySelector('[aria-label="Sent to relay"]')).toBeTruthy()
+      expect(container.querySelectorAll('.whitespace-pre-wrap')).toHaveLength(1)
+      expect(input.value).toBe(draft)
+    }
+  )
 
   const compose = async (value: string) => {
     await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="New Chat"]')!.click())

@@ -4,6 +4,8 @@ import type { IpcEventMap } from '@shared/ipc-events'
 
 export interface DmMessage {
   id: string
+  localId?: string
+  status?: 'sending' | 'failed' | 'uncertain'
   text: string
   ts: number
   self: boolean
@@ -20,7 +22,8 @@ interface DirectMessageState {
   identityKey: string | null
   conversations: Record<string, DmConversation>
   receive: (message: IpcEventMap['chat:dm'][0]) => void
-  appendSelf: (peerKey: string, message: DmMessage) => void
+  beginSend: (peerKey: string, text: string, retryId?: string) => string | null
+  finishSend: (peerKey: string, localId: string, result: { id: string; ts?: number } | 'failed' | 'uncertain') => void
   open: (identity: ChatIdentityInfo, peerKey: string) => string
   remove: (peerKey: string) => void
   setIdentity: (identityKey: string) => void
@@ -30,10 +33,25 @@ function withMessage(conversation: DmConversation, message: DmMessage): DmConver
   if (message.id && conversation.messages.some((item) => item.id === message.id)) {
     return conversation
   }
+  if (message.self && !message.status) {
+    const candidates = conversation.messages.filter(
+      (item) => (item.status === 'sending' || item.status === 'uncertain') && item.text === message.text
+    )
+    if (candidates.length > 1) return conversation
+    if (candidates.length === 1) {
+      const pending = candidates[0]
+      return {
+        ...conversation,
+        messages: conversation.messages.map((item) =>
+          item === pending ? { ...message, localId: pending.localId } : item
+        ),
+      }
+    }
+  }
   return { ...conversation, messages: [...conversation.messages, message].slice(-500) }
 }
 
-export const useDirectMessageStore = create<DirectMessageState>()((set) => ({
+export const useDirectMessageStore = create<DirectMessageState>()((set, get) => ({
   identityKey: null,
   conversations: {},
   receive: (message) =>
@@ -53,12 +71,37 @@ export const useDirectMessageStore = create<DirectMessageState>()((set) => ({
       })
       return next === current ? state : { conversations: { ...state.conversations, [peerKey]: next } }
     }),
-  appendSelf: (peerKey, message) =>
+  beginSend: (peerKey, text, retryId) => {
+    const { conversations } = get()
+    const current = conversations[peerKey]
+    if (!current || !text) return null
+    const id = retryId ?? crypto.randomUUID()
+    const message: DmMessage = { id, localId: id, text, ts: Date.now(), self: true, status: 'sending' }
+    let next: DmConversation
+    if (retryId) {
+      const messages = current.messages.slice()
+      const index = messages.findIndex((item) => item.id === retryId && item.status === 'failed' && item.text === text)
+      if (index < 0) return null
+      messages[index] = { ...messages[index], status: 'sending' }
+      next = { ...current, messages }
+    } else {
+      next = withMessage(current, message)
+    }
+    set({ conversations: { ...conversations, [peerKey]: next } })
+    return id
+  },
+  finishSend: (peerKey, localId, result) =>
     set((state) => {
       const current = state.conversations[peerKey]
       if (!current) return state
-      const next = withMessage(current, message)
-      return next === current ? state : { conversations: { ...state.conversations, [peerKey]: next } }
+      const index = current.messages.findIndex((item) => item.id === localId && item.status === 'sending')
+      if (index < 0) return state
+      const messages = current.messages.slice()
+      const pending = messages[index]
+      if (typeof result === 'string') messages[index] = { ...pending, status: result }
+      else if (messages.some((item) => item.id === result.id)) messages.splice(index, 1)
+      else messages[index] = { ...pending, id: result.id, ts: result.ts ?? pending.ts, status: undefined }
+      return { conversations: { ...state.conversations, [peerKey]: { ...current, messages } } }
     }),
   open: (identity, peerKey) => {
     set((state) => {

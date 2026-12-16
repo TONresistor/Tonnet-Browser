@@ -40,6 +40,11 @@
     "storage": "Storage",
     "settings": "Settings"
   },
+  "dm": {
+    "sending": "Envoi en cours",
+    "sent": "Envoyé au relais",
+    "uncertain": "Envoi non confirmé"
+  },
   "error": {
     "title": "Une erreur est survenue",
     "description": "L'application a rencontré une erreur inattendue. Essayez de recharger pour récupérer.",

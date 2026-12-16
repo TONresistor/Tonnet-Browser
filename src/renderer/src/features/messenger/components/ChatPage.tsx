@@ -20,7 +20,7 @@ import { messengerClient } from '../client'
 function ChatPage(): React.JSX.Element {
   const { rooms, remove, canonicalize, updateName } = useFollowedRooms()
   const { previews, update: updatePreview } = useRoomPreviews()
-  const { conversations, appendSelf, open: openDm, remove: removeDm } = useDmConversations()
+  const { conversations, beginSend, finishSend, open: openDm, remove: removeDm } = useDmConversations()
 
   const [room, setRoom] = useState<string>('')
   const [node, setNode] = useState<string>('')
@@ -41,12 +41,9 @@ function ChatPage(): React.JSX.Element {
 
   const [activeDm, setActiveDm] = useState<string>('')
   const [dmInput, setDmInput] = useState('')
-  const [dmError, setDmError] = useState<string | null>(null)
 
   const roomRef = useRef(room)
   roomRef.current = room
-  const activeDmRef = useRef(activeDm)
-  activeDmRef.current = activeDm
   const identityRef = useRef(identity)
   identityRef.current = identity
   const connectedKeyRef = useRef<string | null>(null)
@@ -245,16 +242,10 @@ function ChatPage(): React.JSX.Element {
     (message: ChatTimelineMessage) => {
       if (message.self) return
       const peerKey = openDm(message.identity, message.actorKey)
-      setDmError(null)
       setActiveDm(peerKey)
     },
     [openDm]
   )
-
-  const handleSelectDm = useCallback((peerKey: string) => {
-    setDmError(null)
-    setActiveDm(peerKey)
-  }, [])
 
   const handleRemoveDm = useCallback(
     (peerKey: string) => {
@@ -264,27 +255,23 @@ function ChatPage(): React.JSX.Element {
     [removeDm]
   )
 
-  const sendDm = useCallback(async () => {
-    const text = dmInput.trim()
-    const convo = conversations[activeDm]
-    if (!text || !convo) return
-    setDmInput('')
-    setDmError(null)
+  const sendDm = async (text: string, retryId?: string) => {
+    if (!identity?.identityKey) return
+    const localId = beginSend(activeDm, text, retryId)
+    if (!localId) return
+    if (!retryId) setDmInput('')
     try {
-      const res = await messengerClient.sendDirectMessage(convo.peerKey, text)
-      if (res.identity) setIdentity(res.identity)
-      if (!res.sent) throw new Error('Message was not sent.')
-      appendSelf(activeDm, { id: res.id ?? '', text, ts: res.ts ?? Date.now(), self: true })
+      const res = await messengerClient.sendDirectMessage(activeDm, text)
+      if (res.identity && res.identity.identityKey === identityRef.current?.identityKey) setIdentity(res.identity)
+      finishSend(activeDm, localId, !res.sent ? 'failed' : res.id ? { id: res.id, ts: res.ts } : 'uncertain')
     } catch (e) {
-      if (activeDmRef.current !== activeDm) return
-      setDmInput((current) => current || text)
-      setDmError(e instanceof Error ? e.message : String(e))
+      const code = e && typeof e === 'object' && 'code' in e ? e.code : null
+      finishSend(activeDm, localId, code === 'CHAT_TIMEOUT' || code === 'CHAT_SEND_UNCERTAIN' ? 'uncertain' : 'failed')
     }
-  }, [dmInput, conversations, activeDm, appendSelf])
+  }
 
   useEffect(() => {
     setDmInput('')
-    setDmError(null)
   }, [activeDm, identity?.identityKey])
 
   const dmList = useMemo(() => {
@@ -487,9 +474,9 @@ function ChatPage(): React.JSX.Element {
               peerKey
             )
           }
-          handleSelectDm(peerKey)
+          setActiveDm(peerKey)
         }}
-        onSelectDm={handleSelectDm}
+        onSelectDm={setActiveDm}
         onRemoveDm={handleRemoveDm}
         onAdd={handleAdd}
       />
@@ -498,10 +485,10 @@ function ChatPage(): React.JSX.Element {
         <DmView
           conversation={conversations[activeDm]}
           connected={Boolean(identity?.identityKey)}
-          error={dmError}
           input={dmInput}
           onInput={setDmInput}
-          onSend={sendDm}
+          onSend={() => void sendDm(dmInput.trim())}
+          onRetry={(message) => void sendDm(message.text, message.id)}
           onBack={() => setActiveDm('')}
         />
       ) : (

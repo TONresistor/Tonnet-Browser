@@ -47,6 +47,11 @@
     "description": "The application encountered an unexpected error. Try reloading to recover.",
     "reload": "Reload Application"
   },
+  "dm": {
+    "sending": "Sending",
+    "sent": "Sent to relay",
+    "uncertain": "Send unconfirmed"
+  },
   "dmSearch": {
     "placeholder": "Search by name or public key",
     "open": "Open conversation",

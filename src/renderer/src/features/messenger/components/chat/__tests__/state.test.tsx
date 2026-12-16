@@ -41,8 +41,13 @@ describe('Messenger local state', () => {
       act(() => {
         direct.open(identity, peer)
       })
+      let localId!: string
+      act(() => {
+        localId = direct.beginSend(peer, message.text)!
+      })
+      expect(direct.conversations[peer].messages[0].status).toBe('sending')
       const notify = () => direct.receive({ ...message, direction: 'sent', identity: { ...identity, name: 'alice' } })
-      const reply = () => direct.appendSelf(peer, { id: message.id, text: message.text, ts: message.ts, self: true })
+      const reply = () => direct.finishSend(peer, localId, { id: message.id, ts: message.ts })
       act(() => {
         if (order === 'notification-first') {
           notify()
@@ -54,12 +59,27 @@ describe('Messenger local state', () => {
       })
       expect(direct.conversations[peer].name).toBe('bob')
       expect(direct.conversations[peer].messages).toEqual([
-        { id: message.id, text: 'hello', ts: message.ts, self: true },
+        { localId, id: message.id, text: 'hello', ts: message.ts, self: true },
       ])
       act(() => direct.receive({ ...message, id: 'E'.repeat(43), direction: 'received' }))
       expect(direct.conversations[peer].messages[1].self).toBe(false)
     }
   )
+
+  it('keeps repeated DMs separate and accepts a late relay confirmation', () => {
+    const state = useDmConversations.getState()
+    state.open(identity, peer)
+    const first = state.beginSend(peer, message.text)!
+    const second = state.beginSend(peer, message.text)!
+    const notify = () => state.receive({ ...message, direction: 'sent' })
+    notify()
+    state.finishSend(peer, second, { id: 'E'.repeat(43) })
+    state.finishSend(peer, first, 'uncertain')
+    notify()
+    const sent = useDmConversations.getState().conversations[peer].messages
+    expect(sent.map((item) => item.id)).toEqual([message.id, 'E'.repeat(43)])
+    expect(sent.every((item) => !item.status)).toBe(true)
+  })
 
   it('imports valid legacy favourites into a separate key without changing the legacy list', async () => {
     const legacy = JSON.stringify([{ room: 'tonnet:groupchat' }, { room }, { room: 'groupchat.ton' }])

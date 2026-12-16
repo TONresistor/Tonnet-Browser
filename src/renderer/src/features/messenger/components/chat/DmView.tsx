@@ -1,27 +1,31 @@
 import { memo, useEffect, useRef } from 'react'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, Check, CircleAlert, Clock3 } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
 import { IdentityBadge } from './IdentityBadge'
 import { SendIcon } from './SendIcon'
 import { avatarColor, initial } from './util'
-import type { DmConversation } from './useDmConversations'
+import type { DmConversation, DmMessage } from './useDmConversations'
 
 interface DmViewProps {
   conversation: DmConversation
   connected: boolean
-  error: string | null
   input: string
   onInput: (v: string) => void
   onSend: () => void
+  onRetry: (message: DmMessage) => void
   onBack: () => void
 }
 
-function DmView({ conversation, connected, error, input, onInput, onSend, onBack }: DmViewProps): React.JSX.Element {
+function DmView({ conversation, connected, input, onInput, onSend, onRetry, onBack }: DmViewProps): React.JSX.Element {
+  const { t } = useTranslation('common')
   const listRef = useRef<HTMLDivElement>(null)
+  const last = conversation.messages.at(-1)
+  const lastKey = last?.localId ?? last?.id
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight })
-  }, [conversation.messages])
+  }, [conversation.peerKey, lastKey])
 
   return (
     <div className="relative flex min-w-0 flex-1 flex-col">
@@ -64,18 +68,12 @@ function DmView({ conversation, connected, error, input, onInput, onSend, onBack
         </div>
       </div>
 
-      {error && (
-        <div className="mx-3 mt-2 rounded-card border border-destructive/20 bg-destructive/10 px-4 py-2 text-sm text-destructive">
-          {error}
-        </div>
-      )}
-
       <div ref={listRef} className="flex-1 space-y-2 overflow-y-auto px-4 py-4">
         {conversation.messages.length === 0 && (
           <div className="mt-10 text-center text-sm text-muted-foreground">End-to-end encrypted. No message yet.</div>
         )}
         {conversation.messages.map((m) => (
-          <div key={m.id || m.ts} className={cn('flex flex-col', m.self ? 'items-end' : 'items-start')}>
+          <div key={m.localId ?? m.id} className={cn('flex flex-col', m.self ? 'items-end' : 'items-start')}>
             <div
               className={cn(
                 'max-w-[75%] rounded-2xl px-3 py-2 text-sm',
@@ -86,7 +84,29 @@ function DmView({ conversation, connected, error, input, onInput, onSend, onBack
             >
               <div className="whitespace-pre-wrap break-words">{m.text}</div>
             </div>
-            <div className="mt-0.5 text-[10px] text-muted-foreground">{new Date(m.ts).toLocaleTimeString()}</div>
+            <div className="mt-0.5 flex items-center gap-1 text-[10px] text-muted-foreground">
+              {new Date(m.ts).toLocaleTimeString()}
+              {m.self &&
+                (m.status === 'sending' ? (
+                  <Clock3 className="size-3" role="img" aria-label={t('dm.sending')} />
+                ) : m.status === 'failed' ? (
+                  <button
+                    type="button"
+                    className="flex items-center gap-1 rounded text-xs font-medium text-destructive hover:underline"
+                    disabled={!connected}
+                    onClick={() => onRetry(m)}
+                  >
+                    <CircleAlert className="size-3" aria-hidden="true" />
+                    {t('buttons.retry')}
+                  </button>
+                ) : m.status === 'uncertain' ? (
+                  <span role="status" className="text-xs">
+                    {t('dm.uncertain')}
+                  </span>
+                ) : (
+                  <Check className="size-3.5 text-primary" role="img" aria-label={t('dm.sent')} />
+                ))}
+            </div>
           </div>
         ))}
       </div>
@@ -96,7 +116,7 @@ function DmView({ conversation, connected, error, input, onInput, onSend, onBack
           value={input}
           onChange={(e) => onInput(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault()
               onSend()
             }
