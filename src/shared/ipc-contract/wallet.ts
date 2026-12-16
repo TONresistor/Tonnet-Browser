@@ -473,6 +473,7 @@ export const walletNftDnsContract = defineRequest({
     kind: z.enum(['ton', 'telegram']),
     session: nftSession,
     revision: dnsRevision,
+    claimable: z.boolean().optional(),
     editable: z.boolean(),
     records: z.array(nftDnsRecord),
   }),
@@ -497,6 +498,7 @@ const nftDnsAction = z.discriminatedUnion('op', [
       encrypted: z.boolean().optional(),
     })
     .strict(),
+  z.object({ op: z.literal('claim'), name: z.string().max(130) }).strict(),
   z.object({ op: z.literal('renew'), expectedDate: z.number().int().positive().safe() }).strict(),
   z.object({ op: z.literal('delete'), key: dnsKey }).strict(),
 ])

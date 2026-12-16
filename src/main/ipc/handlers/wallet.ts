@@ -845,11 +845,17 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
     if (!state.addressRaw || state.isLocked) ipcFailure('WALLET_LOCKED', 'Unlock the wallet first')
     const bridge = tonBridgeProviders.wallet.getBridge()
     if (!bridge) ipcFailure('BRIDGE_DISCONNECTED', 'TON is not connected')
-    const { available, owner, ...info } = await readNftDns(bridge, address).catch((error) =>
+    const { available, owner, winner, ...info } = await readNftDns(bridge, address).catch((error) =>
       ipcFailure('WALLET_DNS_FAILED', 'Unable to read DNS records', true, error)
     )
     if (session !== walletManager.getSessionRevision()) ipcFailure('IDENTITY_CHANGED', 'Wallet session changed')
-    return { ...info, session, editable: available && owner === state.addressRaw && Boolean(state.backupVerified) }
+    const claimable = winner === state.addressRaw && Boolean(state.backupVerified)
+    return {
+      ...info,
+      session,
+      claimable,
+      editable: claimable || (available && owner === state.addressRaw && Boolean(state.backupVerified)),
+    }
   })
 
   secureContractHandle(walletChangeNftDnsContract, async ({ address, session, revision, action }) => {
@@ -885,7 +891,11 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
       )
       checkSession()
       const operation = await walletManager.sendTransfer(
-        { operationId, context: 'nft-dns', messages: [{ ...plan.message, bounce: true }] },
+        {
+          operationId,
+          context: action.op === 'claim' ? 'dns-claim' : 'nft-dns',
+          messages: [{ ...plan.message, bounce: true }],
+        },
         async (review) => {
           checkSession()
           const decision = await requestWalletTransferApproval(
@@ -950,6 +960,14 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
         ipcFailure('IDENTITY_CHANGED', 'Wallet session changed while loading NFTs')
     }
     assertCurrent()
+    if (offset === 0) {
+      const won = await tonIndexerClient.getWonDnsAuctions(state.addressRaw).catch(() => [])
+      assertCurrent()
+      const owned = new Set(result.nfts.map((nft) => nft.address))
+      result.nfts.unshift(
+        ...won.filter((nft) => dnsCollection(nft.collectionAddress) === 'ton' && !owned.has(nft.address))
+      )
+    }
     const nfts = await Promise.all(
       result.nfts.map(async ({ thumbnailUrl, previewUrl, ...nft }) => ({
         ...nft,

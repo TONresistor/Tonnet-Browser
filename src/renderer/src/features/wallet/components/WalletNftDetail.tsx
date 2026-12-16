@@ -178,7 +178,7 @@ export function WalletNftDetail({
                   className={cn('break-words font-semibold text-heading', compact ? 'text-lg' : 'text-2xl')}
                   dir="auto"
                 >
-                  {nft.name ?? t('tabs.nfts')}
+                  {dns.info?.claimable ? dns.info.name : (nft.name ?? t('tabs.nfts'))}
                 </h2>
                 {(nft.collection || nft.collectionAddress) && (
                   <div className="flex min-w-0 items-center justify-center gap-1 text-sm text-muted-foreground">
@@ -204,6 +204,16 @@ export function WalletNftDetail({
               )}
             </div>
           </div>
+          {dns.info?.claimable && (
+            <Button
+              type="button"
+              className="w-full"
+              disabled={!dns.claimable}
+              onClick={() => void dns.submit({ op: 'claim', name: dns.info!.name })}
+            >
+              {t(dns.saving ? 'nftDns.saving' : 'nftDns.claim')}
+            </Button>
+          )}
           {dns.info?.editable && (
             <Button
               type="button"

@@ -61,9 +61,11 @@ export function useWalletNftDns(address: string | undefined, onTransferred: () =
     }
   }, [address, refresh])
 
-  const editable = Boolean(info?.editable && !loading && !failed && !saving && status !== 'pending')
+  const ready = !loading && !failed && !saving && status !== 'pending'
+  const editable = Boolean(info?.editable && ready)
+  const claimable = Boolean(info?.claimable && ready)
   const submit = async (action: DnsAction) => {
-    if (!address || !info || !editable) return false
+    if (!address || !info || !(action.op === 'claim' ? claimable : editable)) return false
     setSaving(true)
     setStatus('')
     try {
@@ -78,7 +80,7 @@ export function useWalletNftDns(address: string | undefined, onTransferred: () =
         setStatus('pending')
         return false
       }
-      if (action.op === 'transfer') onTransferred()
+      if (action.op === 'transfer' || action.op === 'claim') onTransferred()
       else setRefresh((v) => v + 1)
       return true
     } catch (error) {
@@ -94,5 +96,5 @@ export function useWalletNftDns(address: string | undefined, onTransferred: () =
     setTransferring(open)
   }
 
-  return { info, loading, failed, editable, saving, status, submit, transferring, toggleTransfer }
+  return { info, loading, failed, editable, claimable, saving, status, submit, transferring, toggleTransfer }
 }

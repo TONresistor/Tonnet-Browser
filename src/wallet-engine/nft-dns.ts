@@ -5,7 +5,7 @@ import { parseMainnetAddress } from './address-utils'
 import type { WalletTransaction } from './schemas'
 import { decodeCommentBody, encodeCommentBody, normalizeComment } from './comment'
 import { WalletEngineError } from './errors'
-import { resolveStructuredTransfers, stack, stackAddress, stackInteger } from './structured-transfers'
+import { buildAssetTransferMessage, stack, stackAddress, stackInteger } from './structured-transfers'
 
 const collections = {
   ton: 'EQC3dNlesgVD8YbAazcauIrXBPfiVhMMr5YYk2in0Mtsz0Bz',
@@ -122,10 +122,22 @@ export async function readNftDns(bridge: Reader, address: string) {
     sale[0] === null &&
     sale.slice(1).every((v) => stackInteger(v) === 0n)
   const ownerAddress = asCell(owner).beginParse().loadMaybeAddress()
+  const winner =
+    ton &&
+    !ownerAddress &&
+    sale?.length === 3 &&
+    sale[0] !== null &&
+    stackInteger(sale[1]) > 0n &&
+    stackInteger(sale[2]) > 0n &&
+    stackInteger(sale[2]) < BigInt(Math.floor(Date.now() / 1000)) &&
+    stackInteger(index) === domainIndex(domain)
+      ? stackAddress(sale[0]).toRawString()
+      : null
   return {
     kind,
     renewAt,
     name: domain + (ton ? '.ton' : '.t.me'),
+    winner,
     owner: ownerAddress?.toRawString() ?? null,
     available: auctionInactive,
     revision: dictionary?.hash().toString('hex') ?? 'empty',
@@ -141,6 +153,7 @@ type RecordAction =
 type DnsAction =
   | RecordAction
   | { op: 'transfer'; recipient: string; comment?: string; encrypted?: boolean }
+  | { op: 'claim'; name: string }
   | { op: 'renew'; expectedDate: number }
 
 export interface DnsReview {
@@ -239,7 +252,7 @@ function recordChange(info: Info, action: RecordAction) {
 }
 
 export async function prepareDnsAction(
-  bridge: Reader,
+  bridge: Reader & Partial<DnsBridge>,
   address: string,
   owner: string,
   revision: string,
@@ -248,16 +261,85 @@ export async function prepareDnsAction(
   encrypt?: (recipient: string, comment: string) => Promise<Cell>
 ) {
   const target = parseMainnetAddress(address).toString()
-  const check = async () => {
+  const sender = parseMainnetAddress(owner)
+  const raw = sender.toRawString()
+  const read = async () => {
     assertCurrent()
     const info = await readNftDns(bridge, target)
     assertCurrent()
-    if (info.owner !== owner || !info.available || info.revision !== revision)
+    const won = info.winner === raw
+    if (
+      info.revision !== revision ||
+      (!won && (!info.available || info.owner !== raw)) ||
+      (action.op === 'claim' && (!won || info.name !== action.name)) ||
+      (action.op === 'renew' && (won || info.renewAt !== action.expectedDate))
+    )
       throw new WalletEngineError('DNS_CHANGED', 'Name changed or unavailable')
-    return info
+    let shortfall = 0n
+    if (won && (action.op === 'claim' || action.op === 'transfer')) {
+      if (!bridge.getAccountInformation) invalid()
+      const account = await bridge.getAccountInformation(target)
+      assertCurrent()
+      if (account.status !== 'active') throw new WalletEngineError('DNS_CHANGED', 'Domain is not active')
+      const balance = BigInt(account.balance)
+      if (balance < 0n) invalid()
+      if (balance < 1_000_000_000n) shortfall = 1_000_000_000n - balance
+    }
+    return { info, shortfall }
   }
-  const info = await check()
+  const { info, shortfall } = await read()
+  const plan = await buildDnsAction(info, target, sender, action, assertCurrent, encrypt)
+  const message = { ...plan.message, amount: (BigInt(plan.message.amount) + shortfall).toString() }
+  if (info.winner) {
+    if (!bridge.emulateTransaction) invalid()
+    const simulation = await simulateDnsMessage(
+      { emulateTransaction: bridge.emulateTransaction.bind(bridge) },
+      sender,
+      target,
+      message.amount,
+      Cell.fromBase64(message.payload)
+    )
+    assertCurrent()
+    if (!simulation.success) throw new WalletEngineError('DNS_CHANGED', 'Auction finalization simulation failed')
+  }
+  return {
+    ...plan,
+    message,
+    check: async () => {
+      const next = await read()
+      if (next.info.winner !== info.winner || next.info.name !== info.name || next.shortfall !== shortfall)
+        throw new WalletEngineError('DNS_CHANGED', 'Domain or auction changed')
+    },
+  }
+}
+
+async function buildDnsAction(
+  info: Info,
+  target: string,
+  sender: Address,
+  action: DnsAction,
+  assertCurrent: () => void,
+  encrypt?: (recipient: string, comment: string) => Promise<Cell>
+) {
   const name = info.name
+  const owner = sender.toRawString()
+  if (action.op === 'claim') {
+    const body = beginCell()
+      .storeUint(0x5fcc3d14, 32)
+      .storeBuffer(randomBytes(8))
+      .storeAddress(sender)
+      .storeAddress(null)
+      .storeMaybeRef(null)
+      .storeCoins(0)
+      .storeBit(false)
+      .endCell()
+    const review: DnsReview = { operation: 'claim', name, value: sender.toString({ bounceable: false }) }
+    return {
+      review,
+      message: { address: target, amount: '3000000', payload: body.toBoc().toString('base64') },
+      confirmed: (next: Info) => next.owner === owner && next.available && next.revision === info.revision,
+    }
+  }
   if (action.op === 'transfer') {
     let recipient: Address
     try {
@@ -277,35 +359,24 @@ export async function prepareDnsAction(
         assertCurrent()
       } else payload = encodeCommentBody(comment)
     }
-    const [message] = await resolveStructuredTransfers(
-      [{ type: 'nft', nftAddress: target, newOwner, forwardPayload: payload?.toBoc().toString('base64') }],
-      owner,
-      bridge,
-      assertCurrent
+    const message = buildAssetTransferMessage(
+      { type: 'nft', nftAddress: target, newOwner, forwardPayload: payload?.toBoc().toString('base64') },
+      sender,
+      parseMainnetAddress(target)
     )
     const review: DnsReview = { name, operation: 'transfer', value: newOwner }
-    return { review, check, message, confirmed: (next: Info) => next.owner === recipient.toRawString() }
+    return { review, message, confirmed: (next: Info) => next.owner === recipient.toRawString() }
   }
   if (action.op === 'renew') {
     const zero = '0'.repeat(64)
-    if (
-      info.kind !== 'ton' ||
-      !info.renewAt ||
-      action.expectedDate !== info.renewAt ||
-      info.records.some((r) => r.key === zero)
-    )
-      invalid()
+    if (info.kind !== 'ton' || !info.renewAt || info.records.some((r) => r.key === zero)) invalid()
     const review: DnsReview = { name, operation: 'renew' }
     return {
       review,
-      check: async () => {
-        const current = await check()
-        if (current.renewAt !== action.expectedDate) throw new WalletEngineError('DNS_CHANGED', 'Renewal date changed')
-      },
       message: { address: target, amount: '15000000', payload: changeRecord(zero) },
       confirmed: (next: Info) =>
         next.owner === owner &&
-        next.revision === revision &&
+        next.revision === info.revision &&
         next.renewAt !== null &&
         next.renewAt > action.expectedDate,
     }
@@ -314,7 +385,6 @@ export async function prepareDnsAction(
   const review: DnsReview = { name, operation: action.op, field, value }
   return {
     review,
-    check,
     message: { address: target, amount: '50000000', payload: changeRecord(key, cell) },
     confirmed: (next: Info) =>
       next.owner === owner &&
@@ -341,7 +411,13 @@ function auctionLabel(domain: string) {
   return domain.slice(0, -4)
 }
 
-async function simulateBid(bridge: DnsBridge, source: Address, destination: string, amount: string, body: Cell) {
+async function simulateDnsMessage(
+  bridge: Pick<DnsBridge, 'emulateTransaction'>,
+  source: Address,
+  destination: string,
+  amount: string,
+  body: Cell
+) {
   const msg = beginCell()
     .store(
       storeMessage({
@@ -365,8 +441,12 @@ async function simulateBid(bridge: DnsBridge, source: Address, destination: stri
   return bridge.emulateTransaction(destination, msg.toBoc().toString('base64'))
 }
 
+function domainIndex(label: string) {
+  return BigInt('0x' + beginCell().storeBuffer(Buffer.from(label)).endCell().hash().toString('hex'))
+}
+
 async function domainItem(bridge: Reader, label: string) {
-  const index = BigInt('0x' + beginCell().storeBuffer(Buffer.from(label)).endCell().hash().toString('hex'))
+  const index = domainIndex(label)
   const [target] = stack(await bridge.runMethod(collections.ton, 'get_nft_address_by_index', [index.toString()]))
   const item = stackAddress(target).toString()
   return { item, index }
@@ -442,7 +522,13 @@ export async function lookupTonName(bridge: DnsBridge, domain: string): Promise<
   if (status === 'uninit') {
     const price = [100, 50, 40, 30, 20, 10, 5][label.length - 4] ?? 1
     const minimum = String(BigInt(price) * 1_000_000_000n)
-    const check = await simulateBid(bridge, Address.parse(item), collections.ton, minimum, encodeCommentBody(label))
+    const check = await simulateDnsMessage(
+      bridge,
+      Address.parse(item),
+      collections.ton,
+      minimum,
+      encodeCommentBody(label)
+    )
     if (check.exit_code === 205) return { state: 'reserved', item }
     if (!check.success) throw new Error('Could not verify registration')
     return { state: 'available', item, minimum, duration: 3600 }
@@ -507,7 +593,7 @@ export async function prepareTonBid(
   const listing = await verify()
   const address = listing.state === 'available' ? collections.ton : listing.item
   const body = encodeCommentBody(label)
-  const check = await simulateBid(bridge, parseMainnetAddress(owner), address, amount, body)
+  const check = await simulateDnsMessage(bridge, parseMainnetAddress(owner), address, amount, body)
   if (!check.success) throw new WalletEngineError('DNS_CHANGED', 'Bid rejected')
   return {
     message: { address, amount, payload: body.toBoc().toString('base64'), bounce: true },

@@ -170,54 +170,56 @@ export function WalletNftDns({ dns }: { dns: ReturnType<typeof useWalletNftDns> 
     </div>
   )
   return (
-    <section className="min-w-0 space-y-2" aria-label={t('nftDns.title')} aria-busy={loading}>
-      <h3 className="text-sm font-semibold text-heading">{t('nftDns.title')}</h3>
-      {failed && (
-        <div role="alert" className="text-xs text-destructive">
-          {t('nftDns.failed')}
-        </div>
-      )}
-      {info && (
-        <>
-          {info.kind === 'ton' && (
-            <div className="flex items-center justify-between gap-2 rounded-card border border-border-subtle bg-card px-3 py-2">
-              <div className="text-xs">
-                <div className="text-muted-foreground">{t('nftDns.renewBy')}</div>
-                <strong className="text-heading">
-                  {info.renewAt ? new Date(info.renewAt * 1000).toLocaleDateString() : t('nftDns.unavailable')}
-                </strong>
-                {info.renewAt && info.renewAt * 1000 - Date.now() <= 30 * 86400000 && (
-                  <div className="text-destructive">{t('nftDns.due')}</div>
-                )}
-              </div>
-              {info.editable && info.renewAt && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  disabled={!editable}
-                  onClick={() => void submit({ op: 'renew', expectedDate: info.renewAt! })}
-                >
-                  {t('nftDns.renew')}
-                </Button>
-              )}
-            </div>
-          )}
-          <div className="space-y-2.5 py-1">
-            {standard('wallet')}
-            {standard('adnl')}
-            {standard('storageBag')}
-            {standard('resolver')}
-            {standard('messenger')}
-            {info.records.filter((r) => r.kind === 'text' || r.kind === 'unknown').map((r) => pill(r.kind, r))}
-            {info.editable && pill('text')}
-            {!info.records.length && !info.editable && (
-              <div className="px-3 text-xs text-muted-foreground">{t('nftDns.empty')}</div>
+    <>
+      {info?.kind === 'ton' && !info.claimable && (
+        <div className="flex items-center justify-between gap-2 rounded-card border border-border-subtle bg-card px-3 py-2">
+          <div className="text-xs">
+            <div className="text-muted-foreground">{t('nftDns.renewBy')}</div>
+            <strong className="text-heading">
+              {info.renewAt ? new Date(info.renewAt * 1000).toLocaleDateString() : t('nftDns.unavailable')}
+            </strong>
+            {info.renewAt && info.renewAt * 1000 - Date.now() <= 30 * 86400000 && (
+              <div className="text-destructive">{t('nftDns.due')}</div>
             )}
           </div>
-          {feedback}
-        </>
+          {info.editable && info.renewAt && (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={!editable}
+              onClick={() => void submit({ op: 'renew', expectedDate: info.renewAt! })}
+            >
+              {t('nftDns.renew')}
+            </Button>
+          )}
+        </div>
       )}
-    </section>
+      <section className="min-w-0 space-y-2" aria-label={t('nftDns.title')} aria-busy={loading}>
+        <h3 className="text-sm font-semibold text-heading">{t('nftDns.title')}</h3>
+        {failed && (
+          <div role="alert" className="text-xs text-destructive">
+            {t('nftDns.failed')}
+          </div>
+        )}
+        {info && (
+          <>
+            <div className="space-y-2.5 py-1">
+              {standard('wallet')}
+              {standard('adnl')}
+              {standard('storageBag')}
+              {standard('resolver')}
+              {standard('messenger')}
+              {info.records.filter((r) => r.kind === 'text' || r.kind === 'unknown').map((r) => pill(r.kind, r))}
+              {info.editable && pill('text')}
+              {!info.records.length && !info.editable && (
+                <div className="px-3 text-xs text-muted-foreground">{t('nftDns.empty')}</div>
+              )}
+            </div>
+            {feedback}
+          </>
+        )}
+      </section>
+    </>
   )
 }

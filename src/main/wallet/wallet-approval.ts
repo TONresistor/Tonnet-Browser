@@ -110,7 +110,8 @@ export function requestWalletTransferApproval(
             ...(dns?.value !== undefined
               ? [
                   {
-                    label: dns.operation === 'transfer' ? sendCopy.recipient : dnsCopy.value,
+                    label:
+                      dns.operation === 'transfer' || dns.operation === 'claim' ? sendCopy.recipient : dnsCopy.value,
                     value: dns.value,
                     stacked: true,
                   },

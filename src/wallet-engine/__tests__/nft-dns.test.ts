@@ -282,6 +282,72 @@ describe('TON DNS auction', () => {
     expect((await resolveAuctionRefunds(f, [receipt], [refund]))[0].dnsAuctionDomain).toBe('alice.ton')
     expect(f.runMethod).not.toHaveBeenCalled()
   })
+  it('allows only the verified winner to claim, edit or transfer after the auction ends', async () => {
+    const f = fixture()
+    const index = BigInt('0x' + beginCell().storeStringTail('alice').endCell().hash().toString('hex'))
+    const empty = boc(beginCell().storeAddress(null).endCell())
+    let end = Math.floor(Date.now() / 1000) + 100
+    let claimed = false
+    const bridge = {
+      getAccountInformation: async () => ({ status: 'active' as const, balance: '999000000' }),
+      emulateTransaction: vi.fn().mockResolvedValue({ success: true }),
+      runMethod: async (address: string, method: string, params?: unknown[]) => {
+        if (method === 'get_nft_data')
+          return {
+            exit_code: 0,
+            stack: ['-1', String(index), addr(Address.parse(ton)), claimed ? addr(f.state.owner) : empty],
+          }
+        if (method === 'get_auction_info' && !claimed)
+          return { exit_code: 0, stack: [addr(owner), '1000000000', String(end)] }
+        return f.runMethod(address, method, params)
+      },
+    }
+    const prepareAs = (account: Address, action: Change) =>
+      prepareDnsAction(bridge, item.toString(), account.toRawString(), 'empty', action, () => {})
+    const recipient = Address.parseRaw('0:' + '77'.repeat(32))
+    const claim: Change = { op: 'claim', name: 'alice.ton' }
+    const edit: Change = { op: 'set', kind: 'wallet', value: owner.toString() }
+    const transfer: Change = { op: 'transfer', recipient: recipient.toString(), comment: 'hello' }
+    for (const action of [claim, edit, transfer])
+      await expect(prepareAs(owner, action)).rejects.toMatchObject({ code: 'DNS_CHANGED' })
+    end -= 200
+    for (const action of [claim, edit, transfer])
+      await expect(prepareAs(item, action)).rejects.toMatchObject({ code: 'DNS_CHANGED' })
+    expect(bridge.emulateTransaction).not.toHaveBeenCalled()
+    bridge.emulateTransaction.mockResolvedValueOnce({ success: false })
+    await expect(prepareAs(owner, edit)).rejects.toMatchObject({ code: 'DNS_CHANGED' })
+    const update = await prepareAs(owner, edit)
+    const send = await prepareAs(owner, transfer)
+    await update.check()
+    await send.check()
+    expect(send.message.amount).toBe('51000001')
+    const sent = Cell.fromBase64(send.message.payload).beginParse()
+    expect(sent.loadUint(32)).toBe(0x5fcc3d14)
+    sent.skip(64)
+    expect(sent.loadAddress().equals(recipient)).toBe(true)
+    expect(sent.loadAddress().equals(owner)).toBe(true)
+    const plan = await prepareAs(owner, claim)
+    expect(plan.message.amount).toBe('4000000')
+    const body = Cell.fromBase64(plan.message.payload!).beginParse()
+    expect(body.loadUint(32)).toBe(0x5fcc3d14)
+    body.skip(64)
+    expect(body.loadAddress().equals(owner)).toBe(true)
+    expect(body.loadMaybeAddress()).toBeNull()
+    expect(body.loadMaybeRef()).toBeNull()
+    expect(body.loadCoins()).toBe(0n)
+    expect(body.loadBit()).toBe(false)
+    body.endParse()
+    expect(plan.confirmed(await readNftDns(bridge, item.toString()))).toBe(false)
+    claimed = true
+    await expect(plan.check()).rejects.toMatchObject({ code: 'DNS_CHANGED' })
+    await expect(send.check()).rejects.toMatchObject({ code: 'DNS_CHANGED' })
+    expect(plan.confirmed(await readNftDns(bridge, item.toString()))).toBe(true)
+    expect(applyRecord(f, update.message.payload)).toBe(hash('wallet'))
+    expect(update.confirmed(await readNftDns(bridge, item.toString()))).toBe(true)
+    f.state.owner = recipient
+    expect(send.confirmed(await readNftDns(bridge, item.toString()))).toBe(true)
+  })
+
   it('distinguishes unregistered names from reserved ones and checks bids against the latest state', async () => {
     const label = '13121312'
     const name = label + '.ton'

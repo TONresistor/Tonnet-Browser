@@ -442,6 +442,7 @@
     "copyAddress": "Copy address"
   },
   "nftDns": {
+    "claim": "Claim Domain",
     "title": "DNS Records",
     "wallet": "Wallet address",
     "messenger": "Messenger",

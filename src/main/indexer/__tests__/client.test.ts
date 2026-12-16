@@ -176,6 +176,35 @@ describe('TonIndexerClient', () => {
     expect(Object.fromEntries(url.searchParams)).toEqual({ owner_address: jettonOwner, offset: '50', limit: '2' })
   })
 
+  it('includes only unclaimed auction wins for the selected wallet', async () => {
+    const auction = {
+      domain: 'alice.ton',
+      nft_item_address: jettonMaster,
+      max_bid_address: jettonOwner,
+      finished: true,
+      auction_end_time: '100',
+      nft_item: { address: jettonMaster, collection_address: jettonMaster, init: true, owner_address: null },
+    }
+    const fetch = vi.fn(async (url: URL | string) => {
+      expect(new URL(url).searchParams.get('state')).toBe('won')
+      return Response.json({
+        auctions: [
+          auction,
+          auction,
+          { ...auction, finished: false, domain: 'pending.ton' },
+          { ...auction, max_bid_address: jettonMaster, domain: 'other.ton' },
+          { ...auction, nft_item: { ...auction.nft_item, owner_address: jettonOwner }, domain: 'claimed.ton' },
+        ],
+      })
+    })
+    const client = new TonIndexerClient(() => ({ enabled: true, endpoint: 'https://indexer.example/api/v3' }), {
+      fetch,
+    })
+    await expect(client.getWonDnsAuctions(jettonOwner)).resolves.toMatchObject([
+      { address: jettonMaster, name: 'alice.ton' },
+    ])
+  })
+
   it('records one NFT receipt per NFT and distinguishes ownership notifications from excess GRAM', async () => {
     const item = `0:${'33'.repeat(32)}`
     const silentItem = `0:${'44'.repeat(32)}`
