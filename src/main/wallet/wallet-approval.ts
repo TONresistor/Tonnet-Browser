@@ -121,7 +121,7 @@ export function requestWalletTransferApproval(
               label: swapCopy?.fee ?? reserveKeysCopy?.fee ?? sendCopy.fee,
               value: `~${formatGram(transfer.estimatedFee)} GRAM`,
             },
-            ...(dns || transfer.swap || transfer.reserveKeys
+            ...((dns && !transfer.comment) || transfer.swap || transfer.reserveKeys
               ? []
               : [
                   {

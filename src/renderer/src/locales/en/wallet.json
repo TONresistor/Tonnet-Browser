@@ -157,6 +157,7 @@
     "error": "Could not load NFTs. Refresh to retry.",
     "empty": "No NFTs found.",
     "more": "Load more",
+    "sent": "NFT transfer",
     "received": "NFT received"
   },
   "send": {
@@ -468,6 +469,7 @@
     "due": "Renewal due",
     "transfer": "Transfer",
     "asset": "NFT",
+    "encryptionUnavailable": "Could not encrypt the comment for this wallet. Nothing was sent.",
     "invalidRecipient": "Enter a different mainnet wallet address.",
     "hosting": "Hosting in TON Storage",
     "remove": "Delete {{record}}",

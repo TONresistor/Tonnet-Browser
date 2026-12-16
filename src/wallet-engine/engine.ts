@@ -14,7 +14,7 @@ import type { SecureStorage, VaultPersistence, JournalStore } from './ports'
 import { OperationJournal, intentFingerprint, type WalletOperation } from './journal'
 import { WalletTransfers, type TransferIntent, type TransferAuthorization } from './transactions'
 import { createTonTransferMessage } from './transfer-message'
-import { encodeCommentBody } from './comment'
+import { encodeCommentBody, readNftTransfer } from './comment'
 import { parseMainnetAddress } from './address-utils'
 import {
   createEncryptedCommentBody,
@@ -1451,6 +1451,8 @@ export class WalletEngine extends EventEmitter {
       lt: op.transactionLt,
       comment: op.comment,
       commentEncrypted: op.commentEncrypted,
+      ...(op.context === 'nft-dns' &&
+        readNftTransfer('send', op.account.slice('mainnet:'.length), op.messages[0]?.address, op.messages[0]?.payload)),
       operationId: op.id,
       operationState: op.phase,
       execution: op.execution,

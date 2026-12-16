@@ -140,6 +140,65 @@ function useRecipientField(disabled: boolean) {
   return { to, setTo, toValid, address, recipientField }
 }
 
+function useTransferComment(disabled: boolean) {
+  const { t } = useTranslation('wallet')
+  const [comment, setComment] = useState('')
+  const [encryptedComment, setEncryptedComment] = useState(false)
+  const trimmedComment = comment.trim()
+  const commentBytes = utf8ByteLength(trimmedComment)
+  const commentTooLong = commentBytes > WALLET_MAX_COMMENT_BYTES
+  const resetComment = () => {
+    setComment('')
+    setEncryptedComment(false)
+  }
+  const commentField = (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-3">
+        <label className="text-sm font-medium text-foreground" htmlFor="send-comment">
+          {t('send.commentLabel')}
+        </label>
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-muted-foreground">{t('send.encryptedLabel')}</span>
+          <Toggle
+            disabled={disabled}
+            checked={encryptedComment}
+            onChange={setEncryptedComment}
+            ariaLabel={t('send.encryptedAria')}
+          />
+        </div>
+      </div>
+      <textarea
+        id="send-comment"
+        disabled={disabled}
+        value={comment}
+        onChange={(e) => setComment(e.target.value)}
+        placeholder={t('send.commentPlaceholder')}
+        rows={2}
+        spellCheck={false}
+        autoComplete="off"
+        className={cn(
+          'w-full resize-none rounded-lg border border-input bg-transparent px-3 py-2 text-sm text-foreground',
+          'shadow-sm transition-colors placeholder:text-muted-foreground',
+          'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+          commentTooLong && 'border-destructive focus-visible:ring-destructive'
+        )}
+        aria-invalid={commentTooLong || undefined}
+      />
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs text-muted-foreground">
+          {t(encryptedComment ? 'send.encryptedNote' : 'send.commentNote')}
+        </p>
+        <span
+          className={cn('text-xs tabular-nums shrink-0', commentTooLong ? 'text-destructive' : 'text-muted-foreground')}
+        >
+          {commentBytes}/{WALLET_MAX_COMMENT_BYTES}
+        </span>
+      </div>
+    </div>
+  )
+  return { commentField, trimmedComment, encryptedComment, commentTooLong, resetComment }
+}
+
 export function NftSendForm({
   nft,
   name,
@@ -151,10 +210,11 @@ export function NftSendForm({
   name: string
   disabled: boolean
   saving: boolean
-  onTransfer: (address: string) => void
+  onTransfer: (address: string, comment?: string, encrypted?: boolean) => void
 }) {
   const { t } = useTranslation('wallet')
   const { address, recipientField } = useRecipientField(disabled)
+  const { commentField, trimmedComment, encryptedComment, commentTooLong } = useTransferComment(disabled)
   return (
     <div className="flex flex-col gap-4">
       {recipientField}
@@ -176,7 +236,13 @@ export function NftSendForm({
           </div>
         </div>
       </div>
-      <Button type="button" disabled={disabled || !address} onClick={() => onTransfer(address)} className="w-full">
+      {commentField}
+      <Button
+        type="button"
+        disabled={disabled || !address || commentTooLong}
+        onClick={() => onTransfer(address, trimmedComment || undefined, Boolean(trimmedComment && encryptedComment))}
+        className="w-full"
+      >
         {saving ? (
           <LoaderCircle className="h-4 w-4 mr-1.5 animate-spin" aria-hidden="true" />
         ) : (
@@ -221,17 +287,11 @@ export const SendForm = memo(function SendForm({ onSend, isSending, error, balan
       current = false
     }
   }, [])
-  const [comment, setComment] = useState('')
-  const [encryptedComment, setEncryptedComment] = useState(false)
+  const { commentField, trimmedComment, encryptedComment, commentTooLong, resetComment } = useTransferComment(isSending)
   const [confirming, setConfirming] = useState(false)
   const [success, setSuccess] = useState(false)
   const amountValid = amountUnits > 0n
   const exceedsBalance = amountUnits > assetBalance
-  // Count and gate on the trimmed value — that is what actually gets sent and
-  // validated downstream, so leading/trailing whitespace never blocks a valid memo.
-  const trimmedComment = comment.trim()
-  const commentBytes = utf8ByteLength(trimmedComment)
-  const commentTooLong = commentBytes > WALLET_MAX_COMMENT_BYTES
   const canProceed = toValid && amountValid && !exceedsBalance && !commentTooLong
 
   const handleMax = () => {
@@ -279,8 +339,7 @@ export const SendForm = memo(function SendForm({ onSend, isSending, error, balan
       setTo('')
       setAmount('')
       setSelectedMaster('')
-      setComment('')
-      setEncryptedComment(false)
+      resetComment()
       setTimeout(() => setSuccess(false), UI_NOTIFICATION_TIMEOUT_MS)
     } catch {
       setConfirming(false)
@@ -418,46 +477,7 @@ export const SendForm = memo(function SendForm({ onSend, isSending, error, balan
         </p>
       </div>
 
-      <div className="space-y-2">
-        <div className="flex items-center justify-between gap-3">
-          <label className="text-sm font-medium text-foreground" htmlFor="send-comment">
-            {t('send.commentLabel')}
-          </label>
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-muted-foreground">{t('send.encryptedLabel')}</span>
-            <Toggle checked={encryptedComment} onChange={setEncryptedComment} ariaLabel={t('send.encryptedAria')} />
-          </div>
-        </div>
-        <textarea
-          id="send-comment"
-          value={comment}
-          onChange={(e) => setComment(e.target.value)}
-          placeholder={t('send.commentPlaceholder')}
-          rows={2}
-          spellCheck={false}
-          autoComplete="off"
-          className={cn(
-            'w-full resize-none rounded-lg border border-input bg-transparent px-3 py-2 text-sm text-foreground',
-            'shadow-sm transition-colors placeholder:text-muted-foreground',
-            'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
-            commentTooLong && 'border-destructive focus-visible:ring-destructive'
-          )}
-          aria-invalid={commentTooLong || undefined}
-        />
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-xs text-muted-foreground">
-            {t(encryptedComment ? 'send.encryptedNote' : 'send.commentNote')}
-          </p>
-          <span
-            className={cn(
-              'text-xs tabular-nums shrink-0',
-              commentTooLong ? 'text-destructive' : 'text-muted-foreground'
-            )}
-          >
-            {commentBytes}/{WALLET_MAX_COMMENT_BYTES}
-          </span>
-        </div>
-      </div>
+      {commentField}
 
       {error && <p className="text-sm text-destructive">{error}</p>}
 

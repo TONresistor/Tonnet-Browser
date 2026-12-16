@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { Address, beginCell, Cell, Dictionary } from '@ton/core'
 import type { WalletBridgePort } from './bridge-port'
 import { parseMainnetAddress } from './address-utils'
+import { encodeCommentBody, normalizeComment } from './comment'
 import { WalletEngineError } from './errors'
 import { resolveStructuredTransfers, stack, stackAddress, stackInteger } from './structured-transfers'
 
@@ -136,7 +137,10 @@ type RecordAction =
   | { op: 'set'; kind: Exclude<RecordKind, 'unknown'>; value: string; key?: string; category?: string }
   | { op: 'delete'; key: string }
 
-type DnsAction = RecordAction | { op: 'transfer'; recipient: string } | { op: 'renew'; expectedDate: number }
+type DnsAction =
+  | RecordAction
+  | { op: 'transfer'; recipient: string; comment?: string; encrypted?: boolean }
+  | { op: 'renew'; expectedDate: number }
 
 export interface DnsReview {
   name: string
@@ -239,7 +243,8 @@ export async function prepareDnsAction(
   owner: string,
   revision: string,
   action: DnsAction,
-  assertCurrent: () => void
+  assertCurrent: () => void,
+  encrypt?: (recipient: string, comment: string) => Promise<Cell>
 ) {
   const target = parseMainnetAddress(address).toString()
   const check = async () => {
@@ -262,8 +267,17 @@ export async function prepareDnsAction(
     if (recipient.workChain !== 0 || recipient.toRawString() === owner || recipient.equals(parseMainnetAddress(target)))
       invalid()
     const newOwner = recipient.toString({ bounceable: false })
+    const comment = normalizeComment(action.comment)
+    let payload: Cell | undefined
+    if (comment) {
+      if (action.encrypted) {
+        if (!encrypt) throw new WalletEngineError('ENCRYPTED_COMMENT_UNAVAILABLE', 'Cannot encrypt comment')
+        payload = await encrypt(newOwner, comment)
+        assertCurrent()
+      } else payload = encodeCommentBody(comment)
+    }
     const [message] = await resolveStructuredTransfers(
-      [{ type: 'nft', nftAddress: target, newOwner }],
+      [{ type: 'nft', nftAddress: target, newOwner, forwardPayload: payload?.toBoc().toString('base64') }],
       owner,
       bridge,
       assertCurrent

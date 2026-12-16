@@ -89,7 +89,7 @@ export const TransactionList = memo(function TransactionList({
               <div className="flex items-center justify-between gap-2">
                 <span className="truncate text-[15px] font-medium text-foreground">
                   {nft
-                    ? t('nfts.received')
+                    ? t(isReceive ? 'nfts.received' : 'nfts.sent')
                     : published
                       ? t('reserveKeys.title')
                       : tx.reserveKeyRegistration

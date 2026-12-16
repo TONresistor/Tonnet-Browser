@@ -271,16 +271,18 @@ const WalletSendJettonSchema = z.object({
 })
 export type WalletSendJetton = z.infer<typeof WalletSendJettonSchema>
 
+const transferComment = z
+  .string()
+  .refine((value) => new TextEncoder().encode(value).length <= WALLET_MAX_COMMENT_BYTES)
+  .optional()
+
 export const walletSendContract = defineRequest({
   ...mainBase,
   channel: WALLET_CONTRACT_CHANNELS.send,
   input: z.tuple([
     z.string().min(1).max(1_024),
     z.string().regex(/^\d+$/),
-    z
-      .string()
-      .refine((value) => new TextEncoder().encode(value).length <= WALLET_MAX_COMMENT_BYTES)
-      .optional(),
+    transferComment,
     z.boolean().optional(),
     z.string().uuid().optional(),
     WalletSendJettonSchema.optional(),
@@ -486,13 +488,21 @@ const nftDnsAction = z.discriminatedUnion('op', [
       value: z.string().max(8192),
     })
     .strict(),
-  z.object({ op: z.literal('transfer'), recipient: nftAddress }).strict(),
+  z
+    .object({
+      op: z.literal('transfer'),
+      recipient: nftAddress,
+      comment: transferComment,
+      encrypted: z.boolean().optional(),
+    })
+    .strict(),
   z.object({ op: z.literal('renew'), expectedDate: z.number().int().positive().safe() }).strict(),
   z.object({ op: z.literal('delete'), key: dnsKey }).strict(),
 ])
 export const walletChangeNftDnsContract = defineRequest({
   ...mainBase,
   channel: WALLET_CONTRACT_CHANNELS.changeNftDns,
+  redaction: 'secret',
   input: z.tuple([
     z.object({ address: nftAddress, session: nftSession, revision: dnsRevision, action: nftDnsAction }).strict(),
   ]),
@@ -500,6 +510,7 @@ export const walletChangeNftDnsContract = defineRequest({
   errors: [
     'WALLET_DNS_FAILED',
     'INVALID_DNS_RECORD',
+    'ENCRYPTED_COMMENT_UNAVAILABLE',
     'DNS_CHANGED',
     'IDENTITY_CHANGED',
     'WALLET_LOCKED',

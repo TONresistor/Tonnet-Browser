@@ -460,6 +460,17 @@ describe('wallet transaction navigation', () => {
       expect(walletMock.changeNftDns).toHaveBeenLastCalledWith(
         expect.objectContaining({ action: { op: 'transfer', recipient: target } })
       )
+      const memo = container.querySelector<HTMLTextAreaElement>('#send-comment')!
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(memo, 'hello')
+        memo.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      await act(async () => container.querySelector<HTMLButtonElement>('[role="switch"]')!.click())
+      walletMock.changeNftDns.mockResolvedValueOnce('cancelled')
+      await act(async () => review.click())
+      expect(walletMock.changeNftDns).toHaveBeenLastCalledWith(
+        expect.objectContaining({ action: { op: 'transfer', recipient: target, comment: 'hello', encrypted: true } })
+      )
       expect(recipient.value).toBe(target)
       await act(async () => button('send.back')!.click())
       expect(records.closest('[hidden]')).toBeNull()

@@ -3,11 +3,21 @@ import type { WalletNftDnsInfo, WalletNftDnsRequest } from '@shared/ipc-contract
 import { walletClient } from './client'
 
 export type DnsAction = WalletNftDnsRequest['action']
-type DnsStatus = '' | 'pending' | 'invalidRecipient' | 'invalid' | 'changed' | 'balance' | 'error'
+type DnsStatus =
+  | 'encryptionUnavailable'
+  | ''
+  | 'pending'
+  | 'invalidRecipient'
+  | 'invalid'
+  | 'changed'
+  | 'balance'
+  | 'error'
 
 function operationError(error: unknown, action: DnsAction): DnsStatus {
   const code = error && typeof error === 'object' && 'code' in error ? error.code : null
   switch (code) {
+    case 'ENCRYPTED_COMMENT_UNAVAILABLE':
+      return 'encryptionUnavailable'
     case 'INVALID_DNS_RECORD':
       return action.op === 'transfer' ? 'invalidRecipient' : 'invalid'
     case 'DNS_CHANGED':

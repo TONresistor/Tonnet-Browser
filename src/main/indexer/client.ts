@@ -166,7 +166,13 @@ const NftTransferActionSchema = z.object({
       hash: z.string(),
       now: z.number().int().nonnegative(),
       total_fees: DecimalStringSchema.optional(),
-      in_msg: z.object({ source: z.string().nullish(), opcode: z.string().nullish() }).nullish(),
+      in_msg: z
+        .object({
+          source: z.string().nullish(),
+          opcode: z.string().nullish(),
+          message_content: TonIndexerMessageContentSchema.nullish(),
+        })
+        .nullish(),
     })
   ),
   details: z.object({
@@ -489,6 +495,7 @@ export class TonIndexerClient {
         {
           hash: transfer.hash,
           timestamp: transfer.now * 1000,
+          body: notification?.in_msg?.message_content?.body,
           fee: notification?.total_fees,
           nft: {
             address: item.toRawString(),

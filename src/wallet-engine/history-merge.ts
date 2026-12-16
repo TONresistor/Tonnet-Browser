@@ -46,6 +46,11 @@ export function carryLocalMetadata(local: WalletTransaction, onChain: WalletTran
   if (local.hash && local.hash === onChain.hash) {
     if (local.type === 'send' && local.jetton && !onChain.jetton) onChain.address = local.address
     onChain.jetton ??= local.jetton
+    if (local.nft || onChain.nft) {
+      if (local.type === 'send' && local.nft && !onChain.nft) onChain.address = local.address
+      onChain.encryptedComment ??= local.encryptedComment
+      if (!onChain.encryptedComment) onChain.comment ??= local.comment
+    }
     onChain.nft ??= local.nft
   }
   if (local.operationId && local.operationState && !onChain.operationState) {

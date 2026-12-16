@@ -147,7 +147,9 @@ export function WalletNftDetail({
               name={dns.info.name}
               disabled={!dns.editable}
               saving={dns.saving}
-              onTransfer={(recipient) => void dns.submit({ op: 'transfer', recipient })}
+              onTransfer={(recipient, comment, encrypted) =>
+                void dns.submit({ op: 'transfer', recipient, ...(comment && { comment, encrypted }) })
+              }
             />
             {dns.status && (
               <div role="status" className="text-xs text-muted-foreground">

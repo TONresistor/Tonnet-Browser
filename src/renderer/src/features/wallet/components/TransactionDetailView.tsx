@@ -83,7 +83,11 @@ export function TransactionDetailView({
   const amountPrefix = isReceive ? '+' : '-'
   const jetton = transaction.jetton
   const nft = transaction.nft
-  const title = hashes ? t('reserveKeys.activity') : nft ? t('nfts.received') : t(`history.types.${transaction.type}`)
+  const title = hashes
+    ? t('reserveKeys.activity')
+    : nft
+      ? t(isReceive ? 'nfts.received' : 'nfts.sent')
+      : t(`history.types.${transaction.type}`)
   const from = isReceive ? (nft?.sender ?? jetton?.sender ?? transaction.address) : selfAddress
   const to = isReceive ? selfAddress : transaction.address
 
@@ -111,7 +115,7 @@ export function TransactionDetailView({
         ) : nft ? (
           <div className="min-w-0 max-w-full text-center">
             <p className="break-words text-xl font-semibold text-foreground" dir="auto">
-              {nft.name ?? t('tabs.nfts')}
+              {nft.name ?? nft.address}
             </p>
             {nft.collection && (
               <p className="break-words text-sm text-muted-foreground" dir="auto">

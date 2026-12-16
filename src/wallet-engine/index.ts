@@ -47,6 +47,7 @@ export { rawToFriendly, parseTransferTarget, parseMainnetAddress } from './addre
 export {
   normalizeComment,
   encodeCommentBody,
+  readNftTransfer,
   decodeCommentBody,
   commentByteLength,
   isCommentWithinLimit,

@@ -797,7 +797,23 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
     const operationId = crypto.randomUUID()
     const approvalId = 'wallet-nft-' + operationId
     try {
-      const plan = await prepareDnsAction(bridge, address, state.addressRaw, revision, action, checkSession)
+      const plan = await prepareDnsAction(
+        bridge,
+        address,
+        state.addressRaw,
+        revision,
+        action,
+        checkSession,
+        async (to, comment) => {
+          checkSession()
+          const identity = walletManager.getIdentitySnapshot()
+          if (!identity) ipcFailure('IDENTITY_CHANGED', errors.identityChanged)
+          return walletManager.prepareEncryptedComment(to, comment, identity).catch((error) => {
+            checkSession()
+            ipcFailure('ENCRYPTED_COMMENT_UNAVAILABLE', errors.encryptedUnavailable, false, error)
+          })
+        }
+      )
       checkSession()
       const operation = await walletManager.sendTransfer(
         { operationId, context: 'nft-dns', messages: [{ ...plan.message, bounce: true }] },
@@ -811,6 +827,7 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
               amount: plan.message.amount,
               estimatedFee: review.estimatedFee,
               readOnly: true,
+              ...(action.op === 'transfer' && { comment: action.comment?.trim(), commentEncrypted: action.encrypted }),
               dns: plan.review,
             },
             approvalId

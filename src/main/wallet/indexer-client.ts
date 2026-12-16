@@ -1,5 +1,5 @@
 import { Address } from '@ton/core'
-import { isReserveKeyMessage, readEncryptedTransferComment } from '../../wallet-engine'
+import { isReserveKeyMessage, readEncryptedTransferComment, readNftTransfer } from '../../wallet-engine'
 import { createLogger } from '../../shared/logger'
 import type { WalletTransaction } from '../../shared/types'
 import type { TonIndexerClient, TonIndexerMessage, TonIndexerTransaction } from '../indexer/client'
@@ -60,8 +60,14 @@ function mapTransaction(tx: TonIndexerTransaction, wallet: string): WalletTransa
   }
 
   const message = type === 'send' ? outgoing : inMsg
+  const nft = readNftTransfer(
+    type,
+    message?.source || (outgoing ? wallet : undefined),
+    message?.destination,
+    message?.message_content?.body
+  )
   const encryptedComment = readEncryptedTransferComment(message?.source, message?.message_content?.body, type)
-  if (amount === '0' && !encryptedComment) return null
+  if (amount === '0' && !encryptedComment && !nft) return null
 
   const rawTime = Number(tx.now)
   if (!rawTime || !Number.isFinite(rawTime)) return null
@@ -79,6 +85,7 @@ function mapTransaction(tx: TonIndexerTransaction, wallet: string): WalletTransa
     fee: tx.total_fees,
     comment: encryptedComment ? undefined : comment || undefined,
     ...((registration || (!outgoing && inMsg && isRegistration(inMsg))) && { reserveKeyRegistration: true }),
+    ...nft,
     ...(encryptedComment && { commentEncrypted: true, encryptedComment }),
   }
 }
@@ -162,7 +169,11 @@ export async function enrichReceivedAssets(
     const receipt = byHash.get(key)
     if (!receipt) return tx
     matched.add(key)
-    return { ...tx, nft: receipt.nft }
+    const forwarded =
+      !tx.comment && !tx.encryptedComment
+        ? readNftTransfer('receive', receipt.nft.address, address, receipt.body)
+        : undefined
+    return { ...tx, ...forwarded, nft: receipt.nft }
   })
   if (includeUnmatched) {
     for (const [hash, receipt] of byHash) {
@@ -176,6 +187,7 @@ export async function enrichReceivedAssets(
         status: 'confirmed',
         timestamp: receipt.timestamp,
         fee: receipt.fee,
+        ...readNftTransfer('receive', receipt.nft.address, address, receipt.body),
         nft: receipt.nft,
       })
     }

@@ -1,4 +1,7 @@
 import { Address, beginCell, Cell, Dictionary } from '@ton/core'
+import { keyPairFromSeed } from '@ton/crypto'
+import { createEncryptedCommentBody, decryptEncryptedComment } from '../encrypted-comment'
+import { WalletQueryService } from '../query-service'
 import { createHash } from 'node:crypto'
 import { describe, it, expect, vi } from 'vitest'
 import { readNftDns, prepareDnsAction } from '../nft-dns'
@@ -191,4 +194,63 @@ it('distinguishes a failed lookup from an empty dictionary and checks the signin
     throw new Error('wallet switched')
   })
   await expect(plan.check()).rejects.toThrow('wallet switched')
+})
+
+it.each([false, true])('reads forwarded NFT comments from both wallets (encrypted=%s)', async (encrypted) => {
+  const f = fixture()
+  const alice = keyPairFromSeed(Buffer.alloc(32, 7))
+  const bob = keyPairFromSeed(Buffer.alloc(32, 8))
+  const recipient = Address.parseRaw('0:' + '77'.repeat(32))
+  const comment = 'Bonjour TON 🌍'.repeat(12)
+  const action = { op: 'transfer' as const, recipient: recipient.toString(), comment, encrypted }
+  if (encrypted) await expect(prepare(f, action)).rejects.toMatchObject({ code: 'ENCRYPTED_COMMENT_UNAVAILABLE' })
+  const plan = await prepareDnsAction(
+    f,
+    item.toString(),
+    owner.toRawString(),
+    'empty',
+    action,
+    () => {},
+    async (to, text) => {
+      expect(Address.parse(to).equals(recipient)).toBe(true)
+      return createEncryptedCommentBody({
+        senderAddress: owner,
+        senderSecretKey: alice.secretKey,
+        recipientPublicKey: bob.publicKey,
+        comment: text,
+      })
+    }
+  )
+  const transfer = Cell.fromBase64(plan.message.payload!).beginParse()
+  transfer.skip(32 + 64)
+  transfer.loadAddress()
+  transfer.loadAddress()
+  transfer.loadMaybeRef()
+  expect(transfer.loadCoins()).toBeGreaterThan(0n)
+  const notification = beginCell()
+    .storeUint(0x05138d91, 32)
+    .storeUint(0, 64)
+    .storeAddress(owner)
+    .storeSlice(transfer)
+    .endCell()
+  const history = new WalletQueryService(() => null)
+  const tx = { hash: 'tx', lt: '1', now: 1 }
+  const sent = history.convertRawTransaction({
+    ...tx,
+    out_msgs: [{ source: owner.toString(), destination: item.toString(), value: '1', body: plan.message.payload }],
+  })!
+  const received = history.convertRawTransaction({
+    ...tx,
+    in_msg: { source: item.toString(), destination: recipient.toString(), value: '1', body: boc(notification) },
+  })!
+  expect(sent.address).toBe(recipient.toString({ bounceable: false }))
+  for (const [entry, keys] of [
+    [sent, alice],
+    [received, bob],
+  ] as const) {
+    if (encrypted) {
+      expect(entry.comment).toBeUndefined()
+      await expect(decryptEncryptedComment(entry.encryptedComment!, keys.secretKey)).resolves.toBe(comment)
+    } else expect(entry.comment).toBe(comment)
+  }
 })

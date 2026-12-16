@@ -8,6 +8,8 @@
  */
 
 import { beginCell, Cell } from '@ton/core'
+import { isEncryptedCommentBody } from './encrypted-comment'
+import type { WalletTransaction } from './schemas'
 import { WALLET_MAX_COMMENT_BYTES } from './constants'
 
 /** Build a standard text-comment message body (op=0 + snake string). */
@@ -49,4 +51,36 @@ export function normalizeComment(comment?: string): string | undefined {
   if (!trimmed) return undefined
   if (!isCommentWithinLimit(trimmed)) throw new Error('Comment exceeds maximum length')
   return trimmed
+}
+
+export function readNftTransfer(
+  direction: 'send' | 'receive',
+  source: string | null | undefined,
+  destination: string | null | undefined,
+  body: string | null | undefined
+): Partial<WalletTransaction> | undefined {
+  if (!body || body.length > 8192 || !source) return
+  try {
+    const slice = Cell.fromBase64(body).beginParse()
+    const outgoing = direction === 'send'
+    if (slice.loadUint(32) !== (outgoing ? 0x5fcc3d14 : 0x05138d91)) return
+    slice.skip(64)
+    const owner = slice.loadAddress().toString({ bounceable: false })
+    const sender = outgoing ? source : owner
+    if (outgoing) {
+      slice.loadMaybeAddress()
+      slice.loadMaybeRef()
+      slice.loadCoins()
+    }
+    const payload = slice.loadBit() ? slice.loadRef() : slice.asCell()
+    const encoded = payload.toBoc().toString('base64')
+    const result: Partial<WalletTransaction> =
+      outgoing && destination ? { address: owner, nft: { address: destination, sender } } : {}
+    if (isEncryptedCommentBody(encoded))
+      return { ...result, comment: undefined, commentEncrypted: true, encryptedComment: { sender, body: encoded } }
+    const comment = decodeCommentBody(encoded)
+    return { ...result, comment }
+  } catch {
+    return undefined
+  }
 }
