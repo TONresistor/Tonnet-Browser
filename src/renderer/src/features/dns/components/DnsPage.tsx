@@ -10,6 +10,7 @@ import { UI_COPY_FEEDBACK_MS, TON_WALLET_PAGE } from '@shared/constants'
 import { useTranslation } from 'react-i18next'
 import type { DnsResolveResult } from '@shared/types'
 import { useAddBrowserTab } from '@/features/browser/navigation'
+import { useWalletAddress } from '@/features/wallet/public'
 import { dnsClient } from '@/features/dns/client'
 import { processNavigationInput } from '@/lib/url-utils'
 import { InsetGroup } from '@/components/ui/ios/InsetGroup'
@@ -142,7 +143,19 @@ function Countdown({ end, duration, reload }: { end?: number; duration?: number;
   )
 }
 
-function DomainCard({ domain, listing, reload }: { domain: string; listing: DnsListing; reload: () => void }) {
+function DomainCard({
+  domain,
+  listing,
+  reload,
+  leading,
+  loading,
+}: {
+  domain: string
+  listing: DnsListing
+  reload: () => void
+  leading: boolean
+  loading: boolean
+}) {
   const { t, i18n } = useTranslation('dns')
   const addTab = useAddBrowserTab()
   const { state, owner, bidder, highest, minimum, end, duration } = listing
@@ -151,10 +164,17 @@ function DomainCard({ domain, listing, reload }: { domain: string; listing: DnsL
   const [busy, setBusy] = useState(false)
   const active = state === 'auction'
   const available = state === 'available'
+  useEffect(() => {
+    if (!active || busy || loading) return
+    const interval = window.setInterval(() => {
+      if (!document.hidden) reload()
+    }, 10000)
+    return () => window.clearInterval(interval)
+  }, [active, busy, loading, reload])
   const price = amount && /^\d{1,10}(?:\.\d{1,9})?$/.test(amount) ? tonToNano(amount) : '0'
   const valid = minimum && BigInt(price) >= BigInt(minimum) && price.length <= 19
   const submit = async () => {
-    if (!minimum || (state !== 'auction' && state !== 'available') || busy) return
+    if (leading || !minimum || (!active && !available) || busy) return
     if (amount === null) {
       setAmount(grams(minimum))
       return
@@ -206,7 +226,7 @@ function DomainCard({ domain, listing, reload }: { domain: string; listing: DnsL
       >
         {(owner || bidder) && (
           <div className="flex items-center justify-between gap-2">
-            <span>{t(owner ? 'owner' : active ? 'bidder' : 'winner')}</span>
+            <span>{t(owner ? 'owner' : 'bidder')}</span>
             <AddressChip
               address={owner ?? bidder!}
               startChars={8}
@@ -221,13 +241,18 @@ function DomainCard({ domain, listing, reload }: { domain: string; listing: DnsL
             <BidPrice nano={highest} />
           </div>
         )}
-        {minimum && (
+        {minimum && !leading && (
           <div className="flex items-center justify-between gap-3">
             <span>{t('minimum')}</span>
             <BidPrice nano={minimum} />
           </div>
         )}
-        {(minimum || state === 'reserved') && (
+        {leading && (
+          <p role="status" className="border-t border-border pt-3 text-center text-sm font-semibold text-success">
+            {t('leading')}
+          </p>
+        )}
+        {((minimum && !leading) || state === 'reserved') && (
           <p
             className={cn(
               'font-normal text-muted-foreground',
@@ -248,7 +273,7 @@ function DomainCard({ domain, listing, reload }: { domain: string; listing: DnsL
         </div>
       )}
       {state === 'expired' && <p className="text-center text-muted-foreground">{t('expired', { date: deadline })}</p>}
-      {minimum && (
+      {minimum && !leading && (
         <div className="space-y-3">
           {amount !== null && (
             <label className="block space-y-1 text-sm font-medium">
@@ -288,12 +313,12 @@ function DomainCard({ domain, listing, reload }: { domain: string; listing: DnsL
           )}
         </div>
       )}
-      {status && (
+      {status && !leading && (
         <p role="status" className="text-center text-sm text-muted-foreground">
           {t('result.' + status)}
         </p>
       )}
-      {status === 'wallet' && (
+      {!leading && status === 'wallet' && (
         <ActionButton className="w-full" onClick={() => addTab(TON_WALLET_PAGE)}>
           {t('openWallet')}
         </ActionButton>
@@ -305,6 +330,7 @@ function DomainCard({ domain, listing, reload }: { domain: string; listing: DnsL
 function DnsPage() {
   const { t } = useTranslation('dns')
   const addTab = useAddBrowserTab()
+  const activeWallet = useWalletAddress()
   const [query, setQuery] = useState('')
   const [compact, setCompact] = useState(false)
   const [domain, setDomain] = useState('')
@@ -440,7 +466,16 @@ function DnsPage() {
         )}
       </header>
       <div hidden={!compact} className="mx-auto w-full max-w-[488px] space-y-7 px-5 pb-7 pt-8 sm:pt-14">
-        {listing && <DomainCard key={domain + listing.state} domain={domain} listing={listing} reload={reload} />}
+        {listing && (
+          <DomainCard
+            key={[domain, listing.state, listing.bidder, activeWallet].join(':')}
+            domain={domain}
+            listing={listing}
+            reload={reload}
+            leading={listing.state === 'auction' && !!activeWallet && listing.bidder === activeWallet}
+            loading={loading}
+          />
+        )}
         {failed && compact && (
           <p role="alert" className="text-center text-sm text-destructive">
             {t('error')}

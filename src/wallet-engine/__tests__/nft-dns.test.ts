@@ -286,7 +286,8 @@ describe('TON DNS auction', () => {
     const label = '13121312'
     const name = label + '.ton'
     const index = BigInt('0x' + beginCell().storeStringTail(label).endCell().hash().toString('hex')).toString()
-    const end = Math.floor(Date.now() / 1000) + 900
+    let end = Math.floor(Date.now() / 1000) + 900
+    let leader = owner
     let active = false
     let highest = '20000000000'
     const bridge = {
@@ -301,7 +302,7 @@ describe('TON DNS auction', () => {
         if (method === 'get_nft_data') return result(['-1', index, addr(Address.parse(ton)), addr(owner)])
         if (method === 'get_last_fill_up_time') return result([String(end - 960)])
         if (method === 'get_auction_info')
-          return highest === '0' ? result([null, '0', '0']) : result([addr(owner), highest, String(end)])
+          return highest === '0' ? result([null, '0', '0']) : result([addr(leader), highest, String(end)])
         throw new Error(method)
       },
     }
@@ -323,11 +324,26 @@ describe('TON DNS auction', () => {
     await expect(prepareTonBid(bridge, name, highest, owner.toString(), ongoing)).rejects.toMatchObject({
       code: 'DNS_CHANGED',
     })
-    const raise = await prepareTonBid(bridge, name, ongoing.minimum, owner.toString(), ongoing)
+    await expect(prepareTonBid(bridge, name, ongoing.minimum, owner.toRawString(), ongoing)).rejects.toMatchObject({
+      code: 'DNS_CHANGED',
+    })
+    const other = Address.parseRaw('0:' + '44'.repeat(32))
+    const raise = await prepareTonBid(bridge, name, ongoing.minimum, other.toString(), ongoing)
     expect(raise.message.address).toBe(item.toString())
     expect(auctionHistoryFields('send', raise.message.address, raise.message.payload, true)).toEqual({
       dnsAuctionDomain: name,
     })
+    leader = other
+    await expect(raise.recheck()).rejects.toMatchObject({ code: 'DNS_CHANGED' })
+    end = Math.floor(Date.now() / 1000) - 1
+    const won = await lookupTonName(bridge, name)
+    expect(won).toMatchObject({
+      state: 'taken',
+      owner: other.toString({ bounceable: false }),
+      end: end - 960 + 31622400,
+    })
+    expect(won.minimum).toBeUndefined()
+    expect(won.highest).toBeUndefined()
     highest = '0'
     expect(await lookupTonName(bridge, name)).toMatchObject({
       state: 'taken',

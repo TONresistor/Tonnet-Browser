@@ -326,7 +326,7 @@ export async function prepareDnsAction(
 
 type DnsBridge = Pick<WalletBridgePort, 'runMethod' | 'getAccountInformation' | 'emulateTransaction'>
 type Listing = {
-  state: 'available' | 'taken' | 'auction' | 'ended' | 'expired' | 'reserved'
+  state: 'available' | 'taken' | 'auction' | 'expired' | 'reserved'
   item: string
   owner?: string
   minimum?: string
@@ -462,7 +462,7 @@ export async function lookupTonName(bridge: DnsBridge, domain: string): Promise<
   const end = Number(stackInteger(until))
   const now = Math.floor(Date.now() / 1000)
   if (!Number.isSafeInteger(end) || end < 0) throw new Error('Invalid auction time')
-  if (end > 0) {
+  if (end > 0 && now <= end) {
     const highest = stackInteger(amount)
     if (highest <= 0n) throw new Error('Invalid bid')
     const auction = {
@@ -471,14 +471,13 @@ export async function lookupTonName(bridge: DnsBridge, domain: string): Promise<
       highest: highest.toString(),
       end,
     }
-    if (end <= now) return { ...auction, state: 'ended' }
     return { ...auction, state: 'auction', minimum: ((highest * 105n) / 100n).toString() }
   }
   const expires = Number(stackInteger(last)) + 31622400
   if (!Number.isSafeInteger(expires) || expires <= 31622400) throw new Error('Invalid renewal date')
   return {
     state: expires < now ? 'expired' : 'taken',
-    owner: stackAddress(owner).toString({ bounceable: false }),
+    owner: stackAddress(end > 0 ? bidder : owner).toString({ bounceable: false }),
     item,
     end: expires,
   }
@@ -495,6 +494,7 @@ export async function prepareTonBid(
   const verify = async () => {
     const listing = await lookupTonName(bridge, domain)
     if (
+      (listing.bidder && parseMainnetAddress(listing.bidder).equals(parseMainnetAddress(owner))) ||
       listing.state !== expected.state ||
       listing.minimum !== expected.minimum ||
       listing.end !== expected.end ||

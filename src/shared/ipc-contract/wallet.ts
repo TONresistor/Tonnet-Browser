@@ -753,7 +753,7 @@ export const dnsLookupContract = defineRequest({
   channel: WALLET_CONTRACT_CHANNELS.dnsLookup,
   input: z.tuple([auctionDomain]),
   output: z.object({
-    state: z.enum(['available', 'auction', 'taken', 'ended', 'expired', 'reserved']),
+    state: z.enum(['available', 'auction', 'taken', 'expired', 'reserved']),
     item: z.string(),
     owner: z.string().optional(),
     minimum: bidAmount.optional(),
