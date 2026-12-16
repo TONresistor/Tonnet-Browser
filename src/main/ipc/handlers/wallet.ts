@@ -37,6 +37,8 @@ import {
   walletGetBalanceContract,
   walletGetHistoryContract,
   walletGetJettonsContract,
+  dnsLookupContract,
+  dnsBidContract,
   walletChangeNftDnsContract,
   walletNftDnsContract,
   walletGetNftsContract,
@@ -84,6 +86,8 @@ import {
   WalletSystemStorageError,
   dnsCollection,
   readNftDns,
+  lookupTonName,
+  prepareTonBid,
   prepareDnsAction,
 } from '../../../wallet-engine'
 
@@ -768,6 +772,71 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
     )
     assertCurrent()
     return { status: 'ready' as const, jettons, nextOffset: result.nextOffset }
+  })
+
+  secureContractHandle(dnsLookupContract, async (domain) => {
+    const bridge = tonBridgeProviders.wallet.getBridge()
+    if (!bridge) ipcFailure('BRIDGE_DISCONNECTED', 'TON is not connected')
+    return lookupTonName(bridge, domain).catch((error) =>
+      ipcFailure('DNS_RESOLUTION_FAILED', 'Could not verify domain', true, error)
+    )
+  })
+
+  secureContractHandle(dnsBidContract, async (bid) => {
+    const bridge = tonBridgeProviders.wallet.getBridge()
+    if (!bridge) ipcFailure('BRIDGE_DISCONNECTED', 'TON is not connected')
+    const state = walletManager.getState()
+    if (!state.addressRaw || state.isLocked || state.needsPasswordSetup || !state.backupVerified)
+      return 'wallet' as const
+    const session = walletManager.getSessionRevision()
+    const current = () =>
+      session === walletManager.getSessionRevision() && tonBridgeProviders.wallet.getBridge() === bridge
+    const operationId = crypto.randomUUID()
+    const approvalId = 'dns-bid-' + operationId
+    try {
+      const plan = await prepareTonBid(bridge, bid.domain, bid.amount, state.addressRaw, bid)
+      if (!current()) return 'changed' as const
+      const operation = await walletManager.sendTransfer(
+        {
+          operationId,
+          context: 'dns-bid',
+          messages: [plan.message],
+          ...(bid.end && { validUntil: bid.end }),
+        },
+        async (review) => {
+          if (!current()) return false
+          const decision = await requestWalletTransferApproval(
+            overlayManager,
+            {
+              bid: bid.domain,
+              source: formatWalletAddress(review.identity.addressRaw),
+              address: plan.message.address,
+              amount: bid.amount,
+              estimatedFee: review.estimatedFee,
+              readOnly: true,
+            },
+            approvalId
+          )
+          if (decision.action !== 'approve' || !current()) return false
+          await plan.recheck()
+          return current()
+        }
+      )
+      if (operation.phase === 'expired' || operation.execution === 'failed' || operation.execution === 'partial')
+        return 'failed' as const
+      return operation.phase === 'included' ? ('submitted' as const) : ('pending' as const)
+    } catch (error) {
+      if (walletManager.getOperation(operationId)) return 'pending' as const
+      if (error instanceof WalletEngineError) {
+        if (error.code === 'USER_CANCELLED') return 'cancelled' as const
+        if (error.code === 'INSUFFICIENT_BALANCE') return 'balance' as const
+        if (error.code === 'DNS_CHANGED' || error.code === 'TRANSFER_EXPIRED') return 'changed' as const
+        if (error.code === 'TRANSACTION_PENDING') return 'pending' as const
+      }
+      ipcFailure('DNS_BID_FAILED', 'Unable to prepare the bid', false, error)
+    } finally {
+      overlayManager.hide(approvalId)
+    }
   })
 
   secureContractHandle(walletNftDnsContract, async (address) => {

@@ -59,4 +59,4 @@ export type {
   TonConnectOutMessage,
   TonConnectAccount,
 } from './signing-types'
-export { dnsCollection, readNftDns, prepareDnsAction, type DnsReview } from './nft-dns'
+export { lookupTonName, prepareTonBid, dnsCollection, readNftDns, prepareDnsAction, type DnsReview } from './nft-dns'

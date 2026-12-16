@@ -13,6 +13,9 @@ import type { BridgeConfig } from '../shared/bridge-config'
 import type { bookmarksLoadContract, bookmarksSaveContract, BookmarksData } from '../shared/ipc-contract/bookmarks'
 import type { IpcRequestContract, RequestArgs, RequestResult } from '../shared/ipc-contract/definition'
 import type {
+  dnsLookupContract,
+  dnsBidContract,
+  DnsBid,
   dnsResolveContract,
   walletApprovePaymentContract,
   walletClearHistoryContract,
@@ -502,6 +505,8 @@ const electronAPI = {
 
   // DNS
   dns: {
+    lookup: (domain: string) => invokeChannel<typeof dnsLookupContract>(IPC_CHANNELS.DNS_LOOKUP, domain),
+    bid: (bid: DnsBid) => invokeChannel<typeof dnsBidContract>(IPC_CHANNELS.DNS_BID, bid),
     resolve: (domain: string) => invokeChannel<typeof dnsResolveContract>(IPC_CHANNELS.DNS_RESOLVE, domain),
   },
 

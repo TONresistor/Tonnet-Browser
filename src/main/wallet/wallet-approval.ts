@@ -34,6 +34,7 @@ export function requestWalletTransferApproval(
     estimatedFee: string
     readOnly?: boolean
     swap?: { sell: string; minimum: string; slippage: string; route: string; expiresAt: number }
+    bid?: string
     dns?: DnsReview
     reserveKeys?: { mlHash: string; slhHash: string }
     jetton?: { master: string; decimals: number; symbol?: string }
@@ -69,8 +70,13 @@ export function requestWalletTransferApproval(
           type: 'approval',
           iconTon: !transfer.jetton,
           wide: Boolean(reserveKeysCopy || dns),
-          title: dns ? dnsCopy[dns.operation] : (swapCopy?.title ?? reserveKeysCopy?.title ?? sendCopy.title),
+          title: transfer.bid
+            ? dnsCopy.bid
+            : dns
+              ? dnsCopy[dns.operation]
+              : (swapCopy?.title ?? reserveKeysCopy?.title ?? sendCopy.title),
           subtitle:
+            transfer.bid ??
             dns?.name ??
             transfer.swap?.route ??
             reserveKeysCopy?.subtitle ??
@@ -121,7 +127,7 @@ export function requestWalletTransferApproval(
               label: swapCopy?.fee ?? reserveKeysCopy?.fee ?? sendCopy.fee,
               value: `~${formatGram(transfer.estimatedFee)} GRAM`,
             },
-            ...((dns && !transfer.comment) || transfer.swap || transfer.reserveKeys
+            ...(transfer.bid || (dns && !transfer.comment) || transfer.swap || transfer.reserveKeys
               ? []
               : [
                   {
@@ -157,7 +163,11 @@ export function requestWalletTransferApproval(
             { id: 'deny', label: swapCopy?.cancel ?? reserveKeysCopy?.cancel ?? sendCopy.cancel },
             {
               id: 'approve',
-              label: dns ? dnsCopy.approve : (swapCopy?.approve ?? reserveKeysCopy?.confirm ?? sendCopy.send),
+              label: transfer.bid
+                ? dnsCopy.confirmBid
+                : dns
+                  ? dnsCopy.approve
+                  : (swapCopy?.approve ?? reserveKeysCopy?.confirm ?? sendCopy.send),
               primary: true,
             },
           ],

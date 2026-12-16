@@ -4,7 +4,7 @@ import { createEncryptedCommentBody, decryptEncryptedComment } from '../encrypte
 import { WalletQueryService } from '../query-service'
 import { createHash } from 'node:crypto'
 import { describe, it, expect, vi } from 'vitest'
-import { readNftDns, prepareDnsAction } from '../nft-dns'
+import { readNftDns, prepareDnsAction, lookupTonName, prepareTonBid } from '../nft-dns'
 
 const ton = 'EQC3dNlesgVD8YbAazcauIrXBPfiVhMMr5YYk2in0Mtsz0Bz'
 const telegram = 'EQCA14o1-VWhS2efqoh_9M1b_A9DtKTuoqfmkn83AbJzwnPi'
@@ -253,4 +253,55 @@ it.each([false, true])('reads forwarded NFT comments from both wallets (encrypte
       await expect(decryptEncryptedComment(entry.encryptedComment!, keys.secretKey)).resolves.toBe(comment)
     } else expect(entry.comment).toBe(comment)
   }
+})
+
+describe('TON DNS auction', () => {
+  it('distinguishes unregistered names from reserved ones and checks bids against the latest state', async () => {
+    const label = '13121312'
+    const name = label + '.ton'
+    const index = BigInt('0x' + beginCell().storeStringTail(label).endCell().hash().toString('hex')).toString()
+    const end = Math.floor(Date.now() / 1000) + 900
+    let active = false
+    let highest = '20000000000'
+    const bridge = {
+      getAccountInformation: async () => ({ status: active ? ('active' as const) : ('uninit' as const), balance: '0' }),
+      emulateTransaction: vi.fn().mockResolvedValue({ success: true, exit_code: 0 }),
+      runMethod: async (_address: string, method: string, params?: unknown[]) => {
+        const result = (stack: unknown[]) => ({ exit_code: 0, stack })
+        if (method === 'get_nft_address_by_index') {
+          expect(params).toEqual([index])
+          return result([addr(item)])
+        }
+        if (method === 'get_nft_data') return result(['-1', index, addr(Address.parse(ton)), addr(owner)])
+        if (method === 'get_last_fill_up_time') return result([String(end - 960)])
+        if (method === 'get_auction_info')
+          return highest === '0' ? result([null, '0', '0']) : result([addr(owner), highest, String(end)])
+        throw new Error(method)
+      },
+    }
+    bridge.emulateTransaction.mockResolvedValueOnce({ success: false, exit_code: 205 })
+    expect((await lookupTonName(bridge, name)).state).toBe('reserved')
+    const first = { state: 'available' as const, minimum: highest }
+    expect(await lookupTonName(bridge, name)).toMatchObject({ ...first, duration: 3600 })
+    const plan = await prepareTonBid(bridge, name, highest, owner.toString(), first)
+    expect(plan.message.address).toBe(ton)
+    const body = Cell.fromBase64(plan.message.payload).beginParse()
+    expect(body.loadUint(32)).toBe(0)
+    expect(body.loadStringTail()).toBe(label)
+    active = true
+    await expect(plan.recheck()).rejects.toMatchObject({ code: 'DNS_CHANGED' })
+    const ongoing = { state: 'auction' as const, minimum: '21000000000', end }
+    expect(await lookupTonName(bridge, name)).toMatchObject(ongoing)
+    await expect(prepareTonBid(bridge, name, highest, owner.toString(), ongoing)).rejects.toMatchObject({
+      code: 'DNS_CHANGED',
+    })
+    const raise = await prepareTonBid(bridge, name, ongoing.minimum, owner.toString(), ongoing)
+    expect(raise.message.address).toBe(item.toString())
+    highest = '0'
+    expect(await lookupTonName(bridge, name)).toMatchObject({
+      state: 'taken',
+      owner: owner.toString({ bounceable: false }),
+    })
+    await expect(lookupTonName(bridge, 'sub.alice.ton')).rejects.toThrow()
+  })
 })

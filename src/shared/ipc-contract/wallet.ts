@@ -741,6 +741,48 @@ export const walletSensitiveDisplayContract = defineRequest({
   errors: ['SENSITIVE_DISPLAY_FAILED'],
   redaction: 'sensitive',
 })
+const auctionDomain = z
+  .string()
+  .max(130)
+  .regex(/^[a-z0-9][a-z0-9-]{2,124}[a-z0-9]\.ton$/)
+const bidAmount = z.string().regex(/^[1-9][0-9]{0,18}$/)
+const auctionTime = z.number().int().positive().safe()
+export const dnsLookupContract = defineRequest({
+  ...mainBase,
+  channel: WALLET_CONTRACT_CHANNELS.dnsLookup,
+  input: z.tuple([auctionDomain]),
+  output: z.object({
+    state: z.enum(['available', 'auction', 'taken', 'ended', 'expired', 'reserved']),
+    item: z.string(),
+    owner: z.string().optional(),
+    minimum: bidAmount.optional(),
+    highest: z.string().optional(),
+    bidder: z.string().optional(),
+    end: auctionTime.optional(),
+    duration: auctionTime.optional(),
+  }),
+  errors: ['BRIDGE_DISCONNECTED', 'DNS_RESOLUTION_FAILED'],
+})
+export type DnsListing = z.infer<typeof dnsLookupContract.output>
+export const dnsBidContract = defineRequest({
+  ...mainBase,
+  channel: WALLET_CONTRACT_CHANNELS.dnsBid,
+  input: z.tuple([
+    z
+      .object({
+        domain: auctionDomain,
+        amount: bidAmount,
+        state: z.enum(['available', 'auction']),
+        minimum: bidAmount,
+        end: auctionTime.optional(),
+      })
+      .strict(),
+  ]),
+  output: z.enum(['submitted', 'pending', 'cancelled', 'changed', 'wallet', 'balance', 'failed']),
+  errors: ['BRIDGE_DISCONNECTED', 'DNS_BID_FAILED'],
+})
+export type DnsBid = z.infer<typeof dnsBidContract.input>[0]
+
 export const dnsResolveContract = defineRequest({
   ...mainBase,
   channel: WALLET_CONTRACT_CHANNELS.dnsResolve,
@@ -856,5 +898,7 @@ export const WALLET_REQUEST_CONTRACTS = [
   walletChangePasswordContract,
   walletPageOpenContract,
   walletSensitiveDisplayContract,
+  dnsLookupContract,
+  dnsBidContract,
   dnsResolveContract,
 ] as const

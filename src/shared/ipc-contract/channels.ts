@@ -45,6 +45,8 @@ export const WALLET_CONTRACT_CHANNELS = {
   changePassword: 'wallet:change-password',
   pageOpen: 'wallet:page-open',
   sensitiveDisplay: 'wallet:sensitive-display',
+  dnsLookup: 'dns:lookup',
+  dnsBid: 'dns:bid',
   dnsResolve: 'dns:resolve',
   balanceUpdated: 'wallet:balance-updated',
   stateChanged: 'wallet:state-changed',

@@ -516,6 +516,8 @@ export function getWalletTransferMessages(language: string): WalletTransferMessa
 export function getDnsApprovalMessages(language: string) {
   return language === 'fr'
     ? {
+        bid: 'Enchère TON DNS',
+        confirmBid: 'Enchérir',
         transfer: 'Transférer le nom',
         renew: 'Renouveler le domaine',
         set: 'Modifier le record DNS',
@@ -526,6 +528,8 @@ export function getDnsApprovalMessages(language: string) {
         approve: 'Confirmer',
       }
     : {
+        bid: 'TON DNS bid',
+        confirmBid: 'Place bid',
         transfer: 'Transfer ownership',
         renew: 'Renew domain',
         set: 'Update DNS record',

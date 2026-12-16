@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { Address, beginCell, Cell, Dictionary } from '@ton/core'
+import { Address, beginCell, Cell, Dictionary, storeMessage } from '@ton/core'
 import type { WalletBridgePort } from './bridge-port'
 import { parseMainnetAddress } from './address-utils'
 import { encodeCommentBody, normalizeComment } from './comment'
@@ -320,5 +320,131 @@ export async function prepareDnsAction(
       (cell
         ? next.records.some((r) => r.key === key && r.value === value && action.op === 'set' && r.kind === action.kind)
         : !next.records.some((r) => r.key === key)),
+  }
+}
+
+type DnsBridge = Pick<WalletBridgePort, 'runMethod' | 'getAccountInformation' | 'emulateTransaction'>
+type Listing = {
+  state: 'available' | 'taken' | 'auction' | 'ended' | 'expired' | 'reserved'
+  item: string
+  owner?: string
+  minimum?: string
+  highest?: string
+  bidder?: string
+  end?: number
+  duration?: number
+}
+
+function auctionLabel(domain: string) {
+  if (!/^[a-z0-9][a-z0-9-]{2,124}[a-z0-9]\.ton$/.test(domain)) throw new Error('Invalid .ton name')
+  return domain.slice(0, -4)
+}
+
+async function simulateBid(bridge: DnsBridge, source: Address, destination: string, amount: string, body: Cell) {
+  const msg = beginCell()
+    .store(
+      storeMessage({
+        info: {
+          type: 'internal',
+          ihrDisabled: true,
+          bounce: true,
+          bounced: false,
+          src: source,
+          dest: Address.parse(destination),
+          value: { coins: BigInt(amount) },
+          ihrFee: 0n,
+          forwardFee: 0n,
+          createdLt: 0n,
+          createdAt: Math.floor(Date.now() / 1000),
+        },
+        body,
+      })
+    )
+    .endCell()
+  return bridge.emulateTransaction(destination, msg.toBoc().toString('base64'))
+}
+
+export async function lookupTonName(bridge: DnsBridge, domain: string): Promise<Listing> {
+  const label = auctionLabel(domain)
+  const index = BigInt('0x' + beginCell().storeBuffer(Buffer.from(label)).endCell().hash().toString('hex'))
+  const [target] = stack(await bridge.runMethod(collections.ton, 'get_nft_address_by_index', [index.toString()]))
+  const item = stackAddress(target).toString()
+  const { status } = await bridge.getAccountInformation(item)
+  if (status === 'frozen') return { state: 'reserved', item }
+  if (status === 'uninit') {
+    const price = [100, 50, 40, 30, 20, 10, 5][label.length - 4] ?? 1
+    const minimum = String(BigInt(price) * 1_000_000_000n)
+    const check = await simulateBid(bridge, Address.parse(item), collections.ton, minimum, encodeCommentBody(label))
+    if (check.exit_code === 205) return { state: 'reserved', item }
+    if (!check.success) throw new Error('Could not verify registration')
+    return { state: 'available', item, minimum, duration: 3600 }
+  }
+  const run = async (method: string) => stack(await bridge.runMethod(item, method))
+  const [[init, id, collection, owner], [bidder, amount, until], [last]] = await Promise.all([
+    run('get_nft_data'),
+    run('get_auction_info'),
+    run('get_last_fill_up_time'),
+  ])
+  if (
+    stackInteger(init) !== -1n ||
+    stackInteger(id) !== index ||
+    stackAddress(collection).toString() !== collections.ton
+  )
+    throw new Error('Invalid domain contract')
+  const end = Number(stackInteger(until))
+  const now = Math.floor(Date.now() / 1000)
+  if (!Number.isSafeInteger(end) || end < 0) throw new Error('Invalid auction time')
+  if (end > 0) {
+    const highest = stackInteger(amount)
+    if (highest <= 0n) throw new Error('Invalid bid')
+    const auction = {
+      item,
+      bidder: stackAddress(bidder).toString({ bounceable: false }),
+      highest: highest.toString(),
+      end,
+    }
+    if (end <= now) return { ...auction, state: 'ended' }
+    return { ...auction, state: 'auction', minimum: ((highest * 105n) / 100n).toString() }
+  }
+  const expires = Number(stackInteger(last)) + 31622400
+  if (!Number.isSafeInteger(expires) || expires <= 31622400) throw new Error('Invalid renewal date')
+  return {
+    state: expires < now ? 'expired' : 'taken',
+    owner: stackAddress(owner).toString({ bounceable: false }),
+    item,
+    end: expires,
+  }
+}
+
+export async function prepareTonBid(
+  bridge: DnsBridge,
+  domain: string,
+  amount: string,
+  owner: string,
+  expected: { state: 'available' | 'auction'; minimum: string; end?: number }
+) {
+  const label = auctionLabel(domain)
+  const verify = async () => {
+    const listing = await lookupTonName(bridge, domain)
+    if (
+      listing.state !== expected.state ||
+      listing.minimum !== expected.minimum ||
+      listing.end !== expected.end ||
+      BigInt(amount) < BigInt(expected.minimum) ||
+      (listing.end !== undefined && listing.end <= Date.now() / 1000 + 5)
+    )
+      throw new WalletEngineError('DNS_CHANGED', 'Auction changed')
+    return listing
+  }
+  const listing = await verify()
+  const address = listing.state === 'available' ? collections.ton : listing.item
+  const body = encodeCommentBody(label)
+  const check = await simulateBid(bridge, parseMainnetAddress(owner), address, amount, body)
+  if (!check.success) throw new WalletEngineError('DNS_CHANGED', 'Bid rejected')
+  return {
+    message: { address, amount, payload: body.toBoc().toString('base64'), bounce: true },
+    recheck: async () => {
+      if ((await verify()).item !== listing.item) throw new WalletEngineError('DNS_CHANGED', 'Domain changed')
+    },
   }
 }
