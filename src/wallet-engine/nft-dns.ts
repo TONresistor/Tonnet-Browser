@@ -2,7 +2,8 @@ import { createHash, randomBytes } from 'node:crypto'
 import { Address, beginCell, Cell, Dictionary, storeMessage } from '@ton/core'
 import type { WalletBridgePort } from './bridge-port'
 import { parseMainnetAddress } from './address-utils'
-import { encodeCommentBody, normalizeComment } from './comment'
+import type { WalletTransaction } from './schemas'
+import { decodeCommentBody, encodeCommentBody, normalizeComment } from './comment'
 import { WalletEngineError } from './errors'
 import { resolveStructuredTransfers, stack, stackAddress, stackInteger } from './structured-transfers'
 
@@ -364,11 +365,78 @@ async function simulateBid(bridge: DnsBridge, source: Address, destination: stri
   return bridge.emulateTransaction(destination, msg.toBoc().toString('base64'))
 }
 
-export async function lookupTonName(bridge: DnsBridge, domain: string): Promise<Listing> {
-  const label = auctionLabel(domain)
+async function domainItem(bridge: Reader, label: string) {
   const index = BigInt('0x' + beginCell().storeBuffer(Buffer.from(label)).endCell().hash().toString('hex'))
   const [target] = stack(await bridge.runMethod(collections.ton, 'get_nft_address_by_index', [index.toString()]))
   const item = stackAddress(target).toString()
+  return { item, index }
+}
+
+export function auctionHistoryFields(
+  direction: 'send' | 'receive',
+  address?: string | null,
+  body?: string | null,
+  localBid = false
+) {
+  if (!address || !body || body.length > 1024) return {}
+  try {
+    if (direction === 'receive') {
+      const slice = Cell.fromBase64(body).beginParse()
+      if (slice.remainingBits === 96 && slice.remainingRefs === 0 && slice.loadUint(32) === 0x557cea20)
+        return { dnsRefundCandidate: true }
+    } else if (localBid || dnsCollection(address) === 'ton') {
+      const label = decodeCommentBody(body)
+      if (label && /^[a-z0-9][a-z0-9-]{2,124}[a-z0-9]$/.test(label)) return { dnsAuctionDomain: label + '.ton' }
+    }
+  } catch {
+    return {}
+  }
+  return {}
+}
+
+async function refundDomain(bridge: Reader, address: string) {
+  try {
+    const source = parseMainnetAddress(address).toString()
+    const [value] = stack(await bridge.runMethod(source, 'get_domain'))
+    const label = asCell(value).beginParse().loadStringTail()
+    const domain = label + '.ton'
+    const { item } = await domainItem(bridge, auctionLabel(domain))
+    return item === source ? domain : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export async function resolveAuctionRefunds(
+  bridge: Reader | null,
+  history: WalletTransaction[],
+  cached: WalletTransaction[]
+) {
+  if (!bridge || !history.some((tx) => tx.dnsRefundCandidate)) return history
+  const known = new Map(
+    cached
+      .filter((tx) => tx.type === 'receive' && tx.hash && tx.dnsAuctionDomain)
+      .map((tx) => [tx.hash, tx.dnsAuctionDomain])
+  )
+  const lookups = new Map<string, Promise<string | undefined>>()
+  return Promise.all(
+    history.map(async (tx) => {
+      if (tx.type !== 'receive' || !tx.dnsRefundCandidate) return tx
+      const entry = { ...tx }
+      delete entry.dnsRefundCandidate
+      const previous = tx.hash && known.get(tx.hash)
+      if (previous) return { ...entry, dnsAuctionDomain: previous }
+      const lookup = lookups.get(tx.address) ?? refundDomain(bridge, tx.address)
+      lookups.set(tx.address, lookup)
+      const domain = await lookup
+      return domain ? { ...entry, dnsAuctionDomain: domain } : entry
+    })
+  )
+}
+
+export async function lookupTonName(bridge: DnsBridge, domain: string): Promise<Listing> {
+  const label = auctionLabel(domain)
+  const { item, index } = await domainItem(bridge, label)
   const { status } = await bridge.getAccountInformation(item)
   if (status === 'frozen') return { state: 'reserved', item }
   if (status === 'uninit') {

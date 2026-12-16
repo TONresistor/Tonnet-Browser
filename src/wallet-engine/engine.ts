@@ -14,6 +14,7 @@ import type { SecureStorage, VaultPersistence, JournalStore } from './ports'
 import { OperationJournal, intentFingerprint, type WalletOperation } from './journal'
 import { WalletTransfers, type TransferIntent, type TransferAuthorization } from './transactions'
 import { createTonTransferMessage } from './transfer-message'
+import { auctionHistoryFields, resolveAuctionRefunds } from './nft-dns'
 import { encodeCommentBody, readNftTransfer } from './comment'
 import { parseMainnetAddress } from './address-utils'
 import {
@@ -708,7 +709,8 @@ export class WalletEngine extends EventEmitter {
     history: WalletTransaction[],
     includeUnmatched: boolean
   ): Promise<WalletTransaction[]> {
-    return (await this.options.enrichHistory?.(address, history, includeUnmatched).catch(() => history)) ?? history
+    const enriched = await resolveAuctionRefunds(this.getBridge(), history, this.history.snapshot())
+    return (await this.options.enrichHistory?.(address, enriched, includeUnmatched).catch(() => enriched)) ?? enriched
   }
 
   getTonConnectAccount(): TonConnectAccount | null {
@@ -1451,6 +1453,8 @@ export class WalletEngine extends EventEmitter {
       lt: op.transactionLt,
       comment: op.comment,
       commentEncrypted: op.commentEncrypted,
+      ...(op.context === 'dns-bid' &&
+        auctionHistoryFields('send', op.messages[0]?.address, op.messages[0]?.payload, true)),
       ...(op.context === 'nft-dns' &&
         readNftTransfer('send', op.account.slice('mainnet:'.length), op.messages[0]?.address, op.messages[0]?.payload)),
       operationId: op.id,

@@ -4,7 +4,14 @@ import { createEncryptedCommentBody, decryptEncryptedComment } from '../encrypte
 import { WalletQueryService } from '../query-service'
 import { createHash } from 'node:crypto'
 import { describe, it, expect, vi } from 'vitest'
-import { readNftDns, prepareDnsAction, lookupTonName, prepareTonBid } from '../nft-dns'
+import {
+  auctionHistoryFields,
+  resolveAuctionRefunds,
+  readNftDns,
+  prepareDnsAction,
+  lookupTonName,
+  prepareTonBid,
+} from '../nft-dns'
 
 const ton = 'EQC3dNlesgVD8YbAazcauIrXBPfiVhMMr5YYk2in0Mtsz0Bz'
 const telegram = 'EQCA14o1-VWhS2efqoh_9M1b_A9DtKTuoqfmkn83AbJzwnPi'
@@ -256,6 +263,25 @@ it.each([false, true])('reads forwarded NFT comments from both wallets (encrypte
 })
 
 describe('TON DNS auction', () => {
+  it('labels outbid refunds only for the canonical domain contract', async () => {
+    const f = fixture()
+    const query = new WalletQueryService(() => null)
+    const body = boc(beginCell().storeUint(0x557cea20, 32).storeUint(17, 64).endCell())
+    const receipt = query.convertRawTransaction({
+      hash: 'refund',
+      lt: '10',
+      now: 123,
+      in_msg: { source: item.toString(), destination: owner.toString(), value: '1000000000', body },
+    })!
+    const [refund] = await resolveAuctionRefunds(f, [receipt], [])
+    expect(refund).toMatchObject({ dnsAuctionDomain: 'alice.ton', type: 'receive', amount: '1000000000' })
+    expect(
+      (await resolveAuctionRefunds(f, [{ ...receipt, address: owner.toString() }], []))[0].dnsAuctionDomain
+    ).toBeUndefined()
+    f.runMethod.mockClear()
+    expect((await resolveAuctionRefunds(f, [receipt], [refund]))[0].dnsAuctionDomain).toBe('alice.ton')
+    expect(f.runMethod).not.toHaveBeenCalled()
+  })
   it('distinguishes unregistered names from reserved ones and checks bids against the latest state', async () => {
     const label = '13121312'
     const name = label + '.ton'
@@ -285,6 +311,8 @@ describe('TON DNS auction', () => {
     expect(await lookupTonName(bridge, name)).toMatchObject({ ...first, duration: 3600 })
     const plan = await prepareTonBid(bridge, name, highest, owner.toString(), first)
     expect(plan.message.address).toBe(ton)
+    expect(auctionHistoryFields('send', ton, plan.message.payload)).toEqual({ dnsAuctionDomain: name })
+    expect(auctionHistoryFields('send', owner.toString(), plan.message.payload)).toEqual({})
     const body = Cell.fromBase64(plan.message.payload).beginParse()
     expect(body.loadUint(32)).toBe(0)
     expect(body.loadStringTail()).toBe(label)
@@ -297,6 +325,9 @@ describe('TON DNS auction', () => {
     })
     const raise = await prepareTonBid(bridge, name, ongoing.minimum, owner.toString(), ongoing)
     expect(raise.message.address).toBe(item.toString())
+    expect(auctionHistoryFields('send', raise.message.address, raise.message.payload, true)).toEqual({
+      dnsAuctionDomain: name,
+    })
     highest = '0'
     expect(await lookupTonName(bridge, name)).toMatchObject({
       state: 'taken',

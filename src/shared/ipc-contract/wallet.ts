@@ -26,6 +26,7 @@ export const WalletTransactionSchema = z.object({
   execution: z.enum(['succeeded', 'failed', 'partial', 'unknown']).optional(),
   operationId: z.string().optional(),
   operationState: z.string().optional(),
+  dnsAuctionDomain: z.string().max(130).optional(),
   reserveKeyRegistration: z.boolean().optional(),
   reserveKeyHashes: z
     .object({ mlHash: z.string().regex(/^[a-f0-9]{128}$/), slhHash: z.string().regex(/^[a-f0-9]{128}$/) })

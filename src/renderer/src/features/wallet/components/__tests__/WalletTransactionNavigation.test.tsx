@@ -350,6 +350,21 @@ describe('wallet transaction navigation', () => {
     expect(container.textContent).toContain('history.types.send')
   })
 
+  it('shows the DNS name and bid or refund label in history', async () => {
+    const { TransactionList } = await import('../TransactionList')
+    const bid = { ...transaction, dnsAuctionDomain: 'alice.ton' }
+    await act(async () =>
+      root.render(<TransactionList compact transactions={[bid, { ...bid, id: 'refund', type: 'receive' }]} />)
+    )
+    const rows = container.querySelectorAll('button')
+    expect(rows[0].querySelector('[title="history.auction"]')?.textContent).toBe('history.dnsBid')
+    expect(rows[1].querySelector('[title="history.auctionRefund"]')?.textContent).toBe('history.dnsRefund')
+    for (const row of rows) {
+      expect(row.textContent).toContain('alice.ton')
+      expect(row.querySelector('svg[viewBox="0 0 28 28"]')).toBeTruthy()
+    }
+  })
+
   it('shows an NFT receipt in Transactions and a thumbnail and collection in NFTs', async () => {
     const { WalletPage } = await import('../WalletPage')
     const nft = {

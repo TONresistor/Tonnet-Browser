@@ -6,6 +6,7 @@ import { decodeCommentBody, readNftTransfer } from './comment'
 import { readEncryptedTransferComment } from './encrypted-comment'
 import { parseMainnetAddress } from './address-utils'
 import type { BridgeTransaction } from './network-types'
+import { auctionHistoryFields } from './nft-dns'
 import { isReserveKeyMessage } from './reserve-keys'
 
 export interface WalletQueryBridge {
@@ -172,6 +173,11 @@ export class WalletQueryService {
       ...((registration || (!isSend && wallet && inbound && isReserveKeyMessage(wallet, inbound))) && {
         reserveKeyRegistration: true,
       }),
+      ...auctionHistoryFields(
+        isSend ? 'send' : 'receive',
+        isSend ? message?.destination : message?.source,
+        message?.body
+      ),
       ...nft,
       ...(encryptedComment && { commentEncrypted: true, encryptedComment }),
     }

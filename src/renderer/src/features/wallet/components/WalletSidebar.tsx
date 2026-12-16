@@ -217,7 +217,11 @@ function WalletSidebarContent({ onClose }: WalletSidebarProps) {
               ) : showingSwap ? (
                 swapTitle
               ) : selectedTransaction ? (
-                t(`history.types.${selectedTransaction.type}`)
+                selectedTransaction.dnsAuctionDomain ? (
+                  t(selectedTransaction.type === 'receive' ? 'history.auctionRefund' : 'history.auction')
+                ) : (
+                  t(`history.types.${selectedTransaction.type}`)
+                )
               ) : (
                 t('page.title')
               )}

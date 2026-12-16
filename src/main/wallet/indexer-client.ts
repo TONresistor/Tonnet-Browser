@@ -1,5 +1,10 @@
 import { Address } from '@ton/core'
-import { isReserveKeyMessage, readEncryptedTransferComment, readNftTransfer } from '../../wallet-engine'
+import {
+  auctionHistoryFields,
+  isReserveKeyMessage,
+  readEncryptedTransferComment,
+  readNftTransfer,
+} from '../../wallet-engine'
 import { createLogger } from '../../shared/logger'
 import type { WalletTransaction } from '../../shared/types'
 import type { TonIndexerClient, TonIndexerMessage, TonIndexerTransaction } from '../indexer/client'
@@ -85,6 +90,7 @@ function mapTransaction(tx: TonIndexerTransaction, wallet: string): WalletTransa
     fee: tx.total_fees,
     comment: encryptedComment ? undefined : comment || undefined,
     ...((registration || (!outgoing && inMsg && isRegistration(inMsg))) && { reserveKeyRegistration: true }),
+    ...auctionHistoryFields(type, counterparty, message?.message_content?.body),
     ...nft,
     ...(encryptedComment && { commentEncrypted: true, encryptedComment }),
   }

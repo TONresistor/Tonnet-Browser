@@ -201,6 +201,11 @@
     "copyAria": "Copy wallet address to clipboard"
   },
   "history": {
+    "auction": "DNS Auction",
+    "auctionRefund": "DNS Auction Refund",
+    "dnsBid": "DNS Bid",
+    "dnsRefund": "DNS Refund",
+    "domain": "Domain",
     "empty": "No transactions yet",
     "clear": "Clear History",
     "types": {

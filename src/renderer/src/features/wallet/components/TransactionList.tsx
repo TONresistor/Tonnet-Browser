@@ -5,6 +5,7 @@ import { truncateAddress } from '@/lib/format'
 import { formatJettonBalance, formatTonAmount } from '@/lib/ton-utils'
 import { useTranslation } from 'react-i18next'
 import type { WalletTransaction } from '@shared/types'
+import { AuctionIcon } from '@/components/ui/AppIcon'
 import { Button } from '@/components/ui/button'
 import { InsetGroup } from '@/components/ui/ios/InsetGroup'
 import { walletClient } from '../client'
@@ -68,6 +69,9 @@ export const TransactionList = memo(function TransactionList({
         const jetton = tx.jetton
         const nft = tx.nft
         const counterparty = isReceive ? (nft?.sender ?? jetton?.sender ?? tx.address) : tx.address
+        const auctionTitle = tx.dnsAuctionDomain
+          ? t(isReceive ? 'history.auctionRefund' : 'history.auction')
+          : undefined
 
         return (
           <button
@@ -82,19 +86,27 @@ export const TransactionList = memo(function TransactionList({
                 isReceive ? 'bg-success' : 'bg-primary'
               )}
             >
-              <TypeIcon className="h-[18px] w-[18px] text-identity-foreground" strokeWidth={2.5} aria-hidden="true" />
+              {tx.dnsAuctionDomain ? (
+                <AuctionIcon className="size-6 text-identity-foreground" />
+              ) : (
+                <TypeIcon className="h-[18px] w-[18px] text-identity-foreground" strokeWidth={2.5} aria-hidden="true" />
+              )}
             </div>
 
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-2">
-                <span className="truncate text-[15px] font-medium text-foreground">
-                  {nft
-                    ? t(isReceive ? 'nfts.received' : 'nfts.sent')
-                    : published
-                      ? t('reserveKeys.title')
-                      : tx.reserveKeyRegistration
-                        ? t('reserveKeys.activity')
-                        : t(`history.types.${tx.type}`)}
+                <span className="min-w-0 truncate text-[15px] font-medium text-foreground" title={auctionTitle}>
+                  {auctionTitle
+                    ? compact
+                      ? t(isReceive ? 'history.dnsRefund' : 'history.dnsBid')
+                      : auctionTitle
+                    : nft
+                      ? t(isReceive ? 'nfts.received' : 'nfts.sent')
+                      : published
+                        ? t('reserveKeys.title')
+                        : tx.reserveKeyRegistration
+                          ? t('reserveKeys.activity')
+                          : t(`history.types.${tx.type}`)}
                 </span>
                 {published ? (
                   <span className="shrink-0 text-sm font-medium text-success">{t('reserveKeys.published')}</span>
@@ -103,7 +115,9 @@ export const TransactionList = memo(function TransactionList({
                     {nft.name ?? truncateAddress(nft.address, 8, 6)}
                   </span>
                 ) : (
-                  <span className={cn('shrink-0 text-[15px] font-semibold tabular-nums', amountColor)}>
+                  <span
+                    className={cn('shrink-0 whitespace-nowrap text-[15px] font-semibold tabular-nums', amountColor)}
+                  >
                     {amountPrefix}
                     {jetton
                       ? jetton.decimals === undefined
@@ -115,7 +129,11 @@ export const TransactionList = memo(function TransactionList({
               </div>
               <div className="flex items-center justify-between gap-2 text-[13px] text-muted-foreground">
                 <span className="truncate">
-                  {isX402 ? (
+                  {tx.dnsAuctionDomain ? (
+                    <bdi dir="ltr" title={tx.dnsAuctionDomain}>
+                      {tx.dnsAuctionDomain}
+                    </bdi>
+                  ) : isX402 ? (
                     (tx.x402Domain ?? t('history.x402Payment'))
                   ) : (
                     <bdi dir="ltr" className="text-card-foreground/80">

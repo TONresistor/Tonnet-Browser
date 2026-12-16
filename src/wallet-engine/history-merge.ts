@@ -44,6 +44,7 @@ export function carryLocalMetadata(local: WalletTransaction, onChain: WalletTran
     onChain.fee ??= local.fee
   }
   if (local.hash && local.hash === onChain.hash) {
+    if (local.dnsAuctionDomain && local.type === onChain.type) onChain.dnsAuctionDomain ??= local.dnsAuctionDomain
     if (local.type === 'send' && local.jetton && !onChain.jetton) onChain.address = local.address
     onChain.jetton ??= local.jetton
     if (local.nft || onChain.nft) {

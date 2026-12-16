@@ -3,7 +3,7 @@ import { Search, LoaderCircle, Copy, Check, ExternalLink, ArrowRight } from 'luc
 import type { ReactNode } from 'react'
 import type { DnsListing } from '@shared/ipc-contract/wallet'
 import tonLogo from '@/assets/ton.svg'
-import { AppIcon } from '@/components/ui/AppIcon'
+import { AppIcon, AuctionIcon } from '@/components/ui/AppIcon'
 import { tonToNano, isTonDomain } from '@/lib/ton-utils'
 import { cn } from '@/lib/utils'
 import { UI_COPY_FEEDBACK_MS, TON_WALLET_PAGE } from '@shared/constants'
@@ -15,18 +15,6 @@ import { processNavigationInput } from '@/lib/url-utils'
 import { InsetGroup } from '@/components/ui/ios/InsetGroup'
 import { AddressChip } from '@/components/ui/ios/AddressChip'
 import { ActionButton } from '@/components/ui/ios/ActionButton'
-
-function AuctionIcon() {
-  return (
-    <svg width="28" height="28" viewBox="0 0 28 28" fill="currentColor" aria-hidden="true" className="shrink-0">
-      <path d="M5.31191 22.2454C4.58763 22.2454 4 22.8623 4 23.6227C4 24.3831 4.58763 25 5.31191 25V22.2454ZM13.1834 25C13.9077 25 14.4953 24.3831 14.4953 23.6227C14.4953 22.8623 13.9077 22.2454 13.1834 22.2454V25ZM5.31191 25H13.1834V22.2454H5.31191V25Z" />
-      <path d="M14.3364 5.94469L19.2834 11.1383L14.8489 15.7947L9.90104 10.6011L14.3364 5.94469Z" />
-      <path d="M15.5202 3.40351C15.0078 3.94062 15.0078 4.81308 15.5202 5.35109L19.8489 9.89546C20.3613 10.4335 21.1924 10.4335 21.704 9.89546C22.2165 9.35835 22.2165 8.48588 21.704 7.94787L17.3754 3.40351C16.8629 2.8655 16.0318 2.8655 15.5202 3.40351Z" />
-      <path d="M7.4805 11.8439C6.96803 12.381 6.96803 13.2535 7.4805 13.7915L11.8091 18.3359C12.3216 18.8739 13.1526 18.8739 13.6651 18.3359C14.1767 17.7988 14.1767 16.9263 13.6651 16.3883L9.33562 11.8439C8.82316 11.3059 7.99296 11.3059 7.4805 11.8439Z" />
-      <path d="M19.1775 13.0867L24.4875 18.6605C25.1708 19.3778 25.1708 20.5408 24.4875 21.2582C23.8042 21.9755 22.6965 21.9755 22.0132 21.2582L16.704 15.6835L19.1775 13.0867Z" />
-    </svg>
-  )
-}
 
 /** Long-identifier value (hex / address): truncated, copyable. Falls back to "Not set". */
 function DnsValue({ value }: { value?: string | null }) {

@@ -5,6 +5,7 @@ import { ArrowUp, ArrowDown, Globe, ShieldCheck } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatJettonBalance, formatTonAmount } from '@/lib/ton-utils'
 import { InsetGroup } from '@/components/ui/ios/InsetGroup'
+import { AuctionIcon } from '@/components/ui/AppIcon'
 import { AddressChip } from '@/components/ui/ios/AddressChip'
 import { useTranslation } from 'react-i18next'
 import type { WalletTransaction } from '@shared/types'
@@ -83,11 +84,13 @@ export function TransactionDetailView({
   const amountPrefix = isReceive ? '+' : '-'
   const jetton = transaction.jetton
   const nft = transaction.nft
-  const title = hashes
-    ? t('reserveKeys.activity')
-    : nft
-      ? t(isReceive ? 'nfts.received' : 'nfts.sent')
-      : t(`history.types.${transaction.type}`)
+  const title = transaction.dnsAuctionDomain
+    ? t(isReceive ? 'history.auctionRefund' : 'history.auction')
+    : hashes
+      ? t('reserveKeys.activity')
+      : nft
+        ? t(isReceive ? 'nfts.received' : 'nfts.sent')
+        : t(`history.types.${transaction.type}`)
   const from = isReceive ? (nft?.sender ?? jetton?.sender ?? transaction.address) : selfAddress
   const to = isReceive ? selfAddress : transaction.address
 
@@ -103,11 +106,15 @@ export function TransactionDetailView({
             isReceive ? 'bg-success' : 'bg-primary'
           )}
         >
-          <Icon
-            className={cn('text-identity-foreground', compact ? 'h-5 w-5' : 'h-6 w-6')}
-            strokeWidth={2.5}
-            aria-hidden="true"
-          />
+          {transaction.dnsAuctionDomain ? (
+            <AuctionIcon className="size-7 text-identity-foreground" />
+          ) : (
+            <Icon
+              className={cn('text-identity-foreground', compact ? 'h-5 w-5' : 'h-6 w-6')}
+              strokeWidth={2.5}
+              aria-hidden="true"
+            />
+          )}
         </div>
         <p className="text-[13px] font-medium text-muted-foreground">{title}</p>
         {hashes && transaction.status === 'confirmed' ? (
@@ -150,6 +157,13 @@ export function TransactionDetailView({
 
       <div className="space-y-4">
         <InsetGroup>
+          {transaction.dnsAuctionDomain && (
+            <DetailRow label={t('history.domain')} compact={compact}>
+              <bdi dir="ltr" title={transaction.dnsAuctionDomain}>
+                {transaction.dnsAuctionDomain}
+              </bdi>
+            </DetailRow>
+          )}
           <DetailRow label={t('detail.from', { defaultValue: 'From' })} compact={compact}>
             <AddressChip
               address={from}
@@ -187,7 +201,7 @@ export function TransactionDetailView({
               {transaction.x402Domain}
             </DetailRow>
           )}
-          {transaction.comment && (
+          {transaction.comment && !transaction.dnsAuctionDomain && (
             <DetailRow label={t('detail.comment', { defaultValue: 'Comment' })} compact={compact}>
               {transaction.comment}
             </DetailRow>
