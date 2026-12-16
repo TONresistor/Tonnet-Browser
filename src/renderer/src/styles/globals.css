@@ -375,6 +375,64 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .dns-flip {
+    display: block;
+    position: absolute;
+    inset: 0;
+    perspective: 300px;
+    pointer-events: none;
+    text-align: center;
+    animation: dns-flip-finish 900ms step-end forwards;
+  }
+
+  .dns-flip::before,
+  .dns-flip::after,
+  .dns-flip > span {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    height: 50%;
+    overflow: hidden;
+    line-height: 0;
+    background: var(--color-card);
+    backface-visibility: hidden;
+  }
+
+  .dns-flip::before {
+    content: attr(data-before);
+    top: 0;
+    z-index: 1;
+    line-height: 3rem;
+    transform-origin: bottom;
+    animation: dns-flip-out 900ms linear both;
+  }
+
+  .dns-flip::after {
+    content: attr(data-after);
+    transform-origin: top;
+    animation: dns-flip-in 900ms linear both;
+  }
+
+  @keyframes dns-flip-out {
+    to {
+      transform: rotateX(-180deg);
+      filter: brightness(0.35);
+    }
+  }
+
+  @keyframes dns-flip-in {
+    from {
+      transform: rotateX(180deg);
+      filter: brightness(0.35);
+    }
+  }
+
+  @keyframes dns-flip-finish {
+    to {
+      visibility: hidden;
+    }
+  }
+
   .swap-asset-enter {
     animation: swap-asset-enter 145ms ease-out both;
   }

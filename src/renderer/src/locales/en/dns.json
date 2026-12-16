@@ -42,7 +42,7 @@
   "winner": "Winner",
   "highest": "Current bid",
   "minimum": "Minimum bid",
-  "explain": "This domain is available at open auction. Place the first bid to start the auction.",
+  "explain": "This domain is available at open auction.\nPlace the first bid to start the auction.",
   "raise": "A new bid must be at least 5% higher than the current bid.",
   "reserved": "This name is unavailable for registration.",
   "expires": "Expires on {{date}}",
@@ -55,8 +55,6 @@
   "bid": "Place a bid",
   "start": "Place a bid to start the auction",
   "openWallet": "Open wallet",
-  "about": "How do TON domains work?",
-  "aboutText": "A .ton domain links a name to a wallet or website. The highest bidder wins when the auction closes. Owners can renew their domain in Wallet → NFTs.",
   "records": "DNS Records",
   "result": {
     "wallet": "Open your wallet, unlock it and verify your backup to bid.",
