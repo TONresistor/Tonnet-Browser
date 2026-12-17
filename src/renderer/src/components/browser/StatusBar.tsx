@@ -40,7 +40,7 @@ function Clock({ locale }: { locale?: string }) {
     const timer = setInterval(() => setNow(new Date()), 1000)
     return () => clearInterval(timer)
   }, [])
-  return <span className="text-chrome-foreground opacity-60">{formatTime(now, locale)}</span>
+  return <span className="text-chrome-foreground tabular-nums opacity-60">{formatTime(now, locale)}</span>
 }
 
 function MessengerShortcut() {
