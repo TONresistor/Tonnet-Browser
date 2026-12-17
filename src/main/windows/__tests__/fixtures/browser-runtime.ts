@@ -1,5 +1,5 @@
 /** Isolated Electron fixture: real tab lifecycle/preload, local proxy, disposable profile. */
-import { app, BrowserWindow, safeStorage } from 'electron'
+import { app, BrowserWindow, net, protocol, safeStorage, type WebContents, type WebContentsView } from 'electron'
 import { mkdirSync } from 'node:fs'
 import { access, mkdir, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
+import { pathToFileURL } from 'node:url'
 
 const visible = process.env.TONNET_RUNTIME_VISIBLE === '1' && !process.env.CI
 const profile = process.env.TONNET_RUNTIME_PROFILE
@@ -60,6 +61,8 @@ process.on('unhandledRejection', (error) => {
   console.error(error)
   app.exit(1)
 })
+
+protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true } }])
 
 void app
   .whenReady()
@@ -422,6 +425,7 @@ void app
       'PASS: one Wallet password protects created, imported and migrated wallets across switching, restart and password change'
     )
 
+    const { getDefaultSettings } = await import('../../../settings')
     const { SettingsCoordinator } = await import('../../../settings/coordinator')
     const { UI_DIMENSIONS } = await import('../../../../shared/constants')
     const { TabManager } = await import('../../tabs')
@@ -471,44 +475,148 @@ void app
     setMainWindow(window)
     await window.loadURL('data:text/html,<body>Runtime fixture</body>')
 
+    const { OverlayManager } = await import('../../overlay-manager')
+    const { LIGHT_BASE_COLORS } = await import('../../../../shared/theme-tokens')
     const overlayDirectory = join(process.cwd(), 'resources', 'overlay')
-    const overlay = new BrowserWindow({
-      show: false,
-      webPreferences: {
-        preload: join(overlayDirectory, 'overlay-preload.js'),
-        contextIsolation: true,
-        sandbox: true,
-      },
+    protocol.handle('app', (request) => {
+      const url = new URL(request.url)
+      const files = ['/overlay.html', '/overlay.js']
+      if (url.hostname !== 'overlay' || !files.includes(url.pathname)) return new Response(null, { status: 404 })
+      return net.fetch(pathToFileURL(join(overlayDirectory, url.pathname)).toString())
     })
+    const appearance: ReturnType<typeof getDefaultSettings>['appearance'] = {
+      ...getDefaultSettings().appearance,
+      theme: 'custom:runtime-light',
+      customThemes: [
+        {
+          id: 'runtime-light',
+          name: 'Runtime Light',
+          isDark: false,
+          colors: LIGHT_BASE_COLORS,
+          createdAt: 0,
+          updatedAt: 0,
+        },
+      ],
+    }
+    const overlays = new OverlayManager(() => appearance)
+    const overlayContents: WebContents[] = []
+    const collect = (_event: Electron.Event, contents: WebContents) => overlayContents.push(contents)
+    app.on('web-contents-created', collect)
+    overlays.attachWindow(window, () => {})
+    app.off('web-contents-created', collect)
+    const bounds = { x: 20, y: 20, width: 220, height: 150 }
+    const menu = { type: 'menu', items: [{ id: 'copy', label: 'Copy' }] }
+    const show = (id: string, content: Parameters<typeof overlays.show>[2] = menu) => {
+      assert(overlays.show(id, bounds, content, undefined, { autoDismiss: false }))
+      const views = window.contentView.children as WebContentsView[]
+      return views.at(-1)!.webContents
+    }
+    const check = async (overlay: WebContents, background: string, color: string, filter: string, label: string) =>
+      until(
+        () =>
+          overlay.executeJavaScript(`(() => {
+            const root = document.getElementById('root')
+            const style = getComputedStyle(root)
+            return root.textContent === 'Copy' && style.backgroundColor === ${JSON.stringify(background)}
+              && style.color === ${JSON.stringify(color)} && style.backdropFilter === ${JSON.stringify(filter)}
+          })()`),
+        label
+      )
     try {
-      await overlay.loadFile(join(overlayDirectory, 'overlay.html'))
-      const menu = { type: 'menu', items: [{ id: 'wallet', label: 'Savings' }] }
-      overlay.webContents.send('overlay:content', {
+      assert(overlayContents.length > 0)
+      await Promise.all(
+        overlayContents.map(
+          (contents) =>
+            new Promise<void>((resolve) => {
+              if (contents.getURL() && !contents.isLoading()) resolve()
+              else contents.once('did-finish-load', () => resolve())
+            })
+        )
+      )
+      for (const id of ['input-context-menu', 'page-context-menu']) {
+        appearance.theme = 'custom:runtime-light'
+        const overlay = show(id)
+        await check(overlay, 'rgb(236, 240, 243)', 'rgb(28, 35, 44)', 'none', `${id}: light`)
+        appearance.theme = 'resistance-dog'
+        assert.equal(show(id), overlay)
+        await check(overlay, 'rgb(35, 46, 57)', 'rgb(245, 245, 245)', 'none', `${id}: Resistance Dog`)
+        overlays.hide(id)
+        assert.equal(show('tab-menu'), overlay)
+        await check(
+          overlay,
+          'rgba(255, 255, 255, 0.07)',
+          'rgb(245, 245, 245)',
+          'blur(12px) saturate(1.4)',
+          'pooled glass menu'
+        )
+        overlays.hide('tab-menu')
+      }
+      const suggestions = {
+        type: 'suggestions',
+        selectedIndex: 0,
+        items: [
+          { id: 'docs', title: 'Tonnet docs', url: 'https://docs.example.invalid', visitCount: 3 },
+          { id: 'help', title: 'Tonnet help', url: 'https://help.example.invalid', visitCount: 1 },
+        ],
+      }
+      const suggestionStyle = async (overlay: WebContents, background: string, foreground: string) =>
+        until(
+          () =>
+            overlay.executeJavaScript(`(() => {
+              const root = document.getElementById('root')
+              const style = getComputedStyle(root)
+              const title = root.querySelector('.suggestion-title')
+              const url = root.querySelector('.suggestion-url')
+              const count = root.querySelector('.suggestion-visits')
+              return style.backgroundColor === ${JSON.stringify(background)}
+                && style.backdropFilter === 'none'
+                && getComputedStyle(title).color === ${JSON.stringify(foreground)}
+                && getComputedStyle(url).color !== getComputedStyle(count).color
+                && getComputedStyle(root.querySelector('.selected')).backgroundColor !== 'rgba(0, 0, 0, 0)'
+                && title.textContent === 'Tonnet docs'
+                && url.textContent === 'https://docs.example.invalid'
+                && count.textContent === '3x'
+            })()`),
+          'themed address suggestions'
+        )
+      appearance.theme = 'custom:runtime-light'
+      const dropdown = show('suggestions', suggestions)
+      await suggestionStyle(dropdown, 'rgb(236, 240, 243)', 'rgb(28, 35, 44)')
+      assert.equal(
+        await dropdown.executeJavaScript(`(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }))
+        return document.querySelector('.selected .suggestion-title').textContent
+      })()`),
+        'Tonnet help'
+      )
+      overlays.hide('suggestions')
+      appearance.theme = 'resistance-dog'
+      assert.equal(show('suggestions', suggestions), dropdown)
+      await suggestionStyle(dropdown, 'rgb(35, 46, 57)', 'rgb(245, 245, 245)')
+      overlays.hide('suggestions')
+      assert.equal(show('tab-menu'), dropdown)
+      await check(
+        dropdown,
+        'rgba(255, 255, 255, 0.07)',
+        'rgb(245, 245, 245)',
+        'blur(12px) saturate(1.4)',
+        'standard overlay reused after suggestions'
+      )
+      overlays.hide('tab-menu')
+      report(
+        'PASS: address suggestions follow both themes, preserve contents and keyboard selection, and do not recolor pooled views'
+      )
+
+      const wallet = show('wallet-menu', {
         ...menu,
         surface: { background: 'rgb(35, 46, 60)', foreground: 'rgb(245, 245, 245)' },
       })
-      await until(
-        () =>
-          overlay.webContents.executeJavaScript(
-            `(() => {
-            const style = getComputedStyle(document.getElementById('root'))
-            return style.backgroundColor === 'rgb(35, 46, 60)' && style.backdropFilter === 'none'
-          })()`
-          ),
-        'opaque Wallet menu'
-      )
-      overlay.webContents.send('overlay:content', menu)
-      await until(
-        () =>
-          overlay.webContents.executeJavaScript(
-            "getComputedStyle(document.getElementById('root')).backgroundColor === 'rgba(255, 255, 255, 0.07)'"
-          ),
-        'standard menu surface after Wallet menu'
-      )
+      await check(wallet, 'rgb(35, 46, 60)', 'rgb(245, 245, 245)', 'none', 'Wallet keeps its explicit surface')
     } finally {
-      overlay.destroy()
+      overlays.destroy()
+      protocol.unhandle('app')
     }
-    report('PASS: the Wallet menu is opaque without affecting the standard overlay menu')
+    report('PASS: address and page context menus follow the theme; pooled Glass and Wallet menus stay unchanged')
 
     const send = window.webContents.send.bind(window.webContents)
     if (visible) {

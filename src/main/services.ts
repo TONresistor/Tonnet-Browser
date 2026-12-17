@@ -125,7 +125,7 @@ export function createServices(): ServiceRegistry {
   // Create all services -- NO async init here, just construction
   const proxyManager = new ProxyManager()
   const storageManager = new StorageManager()
-  const overlayManager = new OverlayManager()
+  const overlayManager = new OverlayManager(() => getSetting('appearance'))
   const tabManager = new TabManager(getSetting('appearance').defaultZoom)
   const messengerClientManager = new MessengerClientManager()
   const cocoonPersistence: CocoonPersistence = {
