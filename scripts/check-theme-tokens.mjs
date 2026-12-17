@@ -19,7 +19,7 @@ const exceptions = [
   {
     path: 'src/renderer/src/styles/globals.css',
     rules: ['raw-color'],
-    reason: 'Canonical built-in token values and derived material primitives are defined here.',
+    reason: 'Fixed identity colors and derived material primitives are defined here.',
   },
   {
     path: 'src/renderer/src/lib/theme-utils.ts',

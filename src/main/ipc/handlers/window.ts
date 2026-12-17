@@ -5,6 +5,7 @@
 import { getMainWindow } from '../../windows/main'
 import type { ServiceRegistry } from '../../services'
 import {
+  bookmarksBarVisibilityContract,
   sidebarWidthContract,
   walletSidebarWidthContract,
   windowCloseContract,
@@ -36,6 +37,11 @@ export function registerWindowHandlers(registry: ServiceRegistry): void {
   // Immediate sidebar width update (for real-time resize)
   secureContractHandle(sidebarWidthContract, (width) => {
     registry.tabManager.updateSidebarWidth(width)
+    return { success: true }
+  })
+
+  secureContractHandle(bookmarksBarVisibilityContract, (visible) => {
+    registry.tabManager.updateBookmarksBarVisibility(visible)
     return { success: true }
   })
 

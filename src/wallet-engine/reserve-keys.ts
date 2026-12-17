@@ -1,5 +1,7 @@
+import type { WalletBridgePort } from './bridge-port'
+import type { WalletTransaction } from './schemas'
 import assert from 'node:assert/strict'
-import { Address, beginCell, Cell, internal, loadMessage, loadOutList } from '@ton/core'
+import { Address, beginCell, Cell, internal, loadMessage, loadOutList, loadTransaction } from '@ton/core'
 import { mnemonicToMlDsa44Seed, mnemonicToSlhDsaSha2_192sSeed, sha512_sync, signVerify } from '@ton/crypto'
 import { buildExternalWalletBoc } from './wallet-boc'
 import { createWalletContract, deriveWalletKeyPair } from './wallet-versions'
@@ -24,7 +26,11 @@ export async function deriveReserveKeyBinding(words: string[], wallet: Address) 
 
   const ml = hashKey(await mnemonicToMlDsa44Seed(words), mlDsa44.publicKeyFromSeed)
   const slh = hashKey(await mnemonicToSlhDsaSha2_192sSeed(words), slhDsaSha2_192s.publicKeyFromSeed)
-  const body = beginCell()
+  return { body: buildReserveKeyBody(wallet, ml, slh), mlHash: ml.toString('hex'), slhHash: slh.toString('hex') }
+}
+
+export function buildReserveKeyBody(wallet: Address, ml: Buffer, slh: Buffer) {
+  return beginCell()
     .storeUint(RESERVE_KEY_OPCODE, 32)
     .storeUint(FORMAT_VERSION, 8)
     .storeInt(MAINNET_GLOBAL_ID, 32)
@@ -33,8 +39,74 @@ export async function deriveReserveKeyBinding(words: string[], wallet: Address) 
     .storeBuffer(ml)
     .storeRef(beginCell().storeUint(SLH_DSA_TAG, 8).storeBuffer(slh))
     .endCell()
+}
 
-  return { body, mlHash: ml.toString('hex'), slhHash: slh.toString('hex') }
+export function hasReserveKeyOpcode(body: Cell) {
+  return !body.isExotic && body.bits.length >= 32 && body.beginParse().preloadUint(32) === RESERVE_KEY_OPCODE
+}
+
+export async function findReserveKeyPublication(
+  bridge: WalletBridgePort,
+  wallet: Address,
+  binding: Cell,
+  signal: AbortSignal
+): Promise<WalletTransaction | undefined> {
+  const address = wallet.toRawString()
+  const snapshot = await bridge.getWalletSnapshot(address)
+  let lt = snapshot.last_tx_lt
+  let hash = snapshot.last_tx_hash
+  const account = BigInt('0x' + wallet.hash.toString('hex'))
+  while (lt !== '0') {
+    signal.throwIfAborted()
+    const records = await bridge.getRawTransactions(address, 100, lt, hash, snapshot.masterchain.seqno)
+    if (!records.length) throw new Error('Incomplete wallet history')
+    for (const record of records) {
+      if (!record.boc) throw new Error('Missing transaction body')
+      const tx = loadTransaction(Cell.fromBase64(record.boc).beginParse())
+      if (
+        tx.address !== account ||
+        tx.lt.toString() !== lt ||
+        tx.hash().toString('hex') !== hash ||
+        tx.prevTransactionLt >= tx.lt
+      )
+        throw new Error('Invalid transaction history')
+      if (tx.description.type === 'generic' && !tx.description.aborted) {
+        const match = tx.outMessages
+          .values()
+          .find(
+            ({ info, body }) =>
+              info.type === 'internal' &&
+              !info.bounced &&
+              info.src.equals(wallet) &&
+              info.dest.equals(wallet) &&
+              body.equals(binding)
+          )
+        if (match?.info.type === 'internal')
+          return {
+            id: hash,
+            hash,
+            lt,
+            address: wallet.toString({ bounceable: false }),
+            type: 'send',
+            status: 'confirmed',
+            timestamp: tx.now * 1000,
+            amount: match.info.value.coins.toString(),
+            fee: tx.totalFees.coins.toString(),
+            reserveKeyRegistration: true,
+            reserveKeyHashes: reserveKeyHashes(binding),
+          }
+      }
+      lt = tx.prevTransactionLt.toString()
+      hash = tx.prevTransactionHash.toString(16).padStart(64, '0')
+    }
+  }
+}
+
+export function reserveKeyHashes(body: Cell) {
+  return {
+    mlHash: body.beginParse().skip(347).loadBuffer(64).toString('hex'),
+    slhHash: body.refs[0].beginParse().skip(8).loadBuffer(64).toString('hex'),
+  }
 }
 
 export function isReserveKeyMessage(

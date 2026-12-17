@@ -17,6 +17,7 @@ const buttonVariants = cva(
         outline: 'border border-input bg-background shadow-sm hover:bg-accent hover:text-accent-foreground',
         secondary: 'bg-secondary text-secondary-foreground shadow-sm hover:bg-secondary/80',
         ghost: 'hover:bg-accent hover:text-accent-foreground',
+        toolbar: 'text-icon hover:bg-accent hover:text-icon',
         link: 'text-primary underline-offset-4 hover:underline',
         glass: 'glass-surface rounded-full text-foreground hover:bg-[var(--glass-tint)] transition-all duration-150',
       },
@@ -25,6 +26,7 @@ const buttonVariants = cva(
         sm: 'h-8 rounded-full px-3 text-xs',
         lg: 'h-10 rounded-full px-8',
         icon: 'h-9 w-9',
+        iconCompact: 'h-7 w-7',
       },
     },
     defaultVariants: {

@@ -1,5 +1,10 @@
 import { Address } from '@ton/core'
-import { isReserveKeyMessage, readEncryptedTransferComment } from '../../wallet-engine'
+import {
+  auctionHistoryFields,
+  isReserveKeyMessage,
+  readEncryptedTransferComment,
+  readNftTransfer,
+} from '../../wallet-engine'
 import { createLogger } from '../../shared/logger'
 import type { WalletTransaction } from '../../shared/types'
 import type { TonIndexerClient, TonIndexerMessage, TonIndexerTransaction } from '../indexer/client'
@@ -33,15 +38,13 @@ function messageComment(message: TonIndexerMessage | null | undefined): string |
 function mapTransaction(tx: TonIndexerTransaction, wallet: string): WalletTransaction | null {
   const outs = tx.out_msgs ?? []
   const inMsg = tx.in_msg
-  const registration = tx.description.aborted
-    ? undefined
-    : outs.find((message) =>
-        isReserveKeyMessage(wallet, {
-          source: message.source,
-          destination: message.destination,
-          body: message.message_content?.body,
-        })
-      )
+  const isRegistration = (message: TonIndexerMessage) =>
+    isReserveKeyMessage(wallet, {
+      source: message.source,
+      destination: message.destination,
+      body: message.message_content?.body,
+    })
+  const registration = tx.description.aborted ? undefined : outs.find(isRegistration)
   const outgoing = registration ?? outs[0]
 
   let type: 'send' | 'receive' = 'receive'
@@ -62,8 +65,14 @@ function mapTransaction(tx: TonIndexerTransaction, wallet: string): WalletTransa
   }
 
   const message = type === 'send' ? outgoing : inMsg
+  const nft = readNftTransfer(
+    type,
+    message?.source || (outgoing ? wallet : undefined),
+    message?.destination,
+    message?.message_content?.body
+  )
   const encryptedComment = readEncryptedTransferComment(message?.source, message?.message_content?.body, type)
-  if (amount === '0' && !encryptedComment) return null
+  if (amount === '0' && !encryptedComment && !nft) return null
 
   const rawTime = Number(tx.now)
   if (!rawTime || !Number.isFinite(rawTime)) return null
@@ -80,7 +89,9 @@ function mapTransaction(tx: TonIndexerTransaction, wallet: string): WalletTransa
     lt: tx.lt || undefined,
     fee: tx.total_fees,
     comment: encryptedComment ? undefined : comment || undefined,
-    ...(registration && { reserveKeyRegistration: true }),
+    ...((registration || (!outgoing && inMsg && isRegistration(inMsg))) && { reserveKeyRegistration: true }),
+    ...auctionHistoryFields(type, counterparty, message?.message_content?.body),
+    ...nft,
     ...(encryptedComment && { commentEncrypted: true, encryptedComment }),
   }
 }
@@ -164,7 +175,11 @@ export async function enrichReceivedAssets(
     const receipt = byHash.get(key)
     if (!receipt) return tx
     matched.add(key)
-    return { ...tx, nft: receipt.nft }
+    const forwarded =
+      !tx.comment && !tx.encryptedComment
+        ? readNftTransfer('receive', receipt.nft.address, address, receipt.body)
+        : undefined
+    return { ...tx, ...forwarded, nft: receipt.nft }
   })
   if (includeUnmatched) {
     for (const [hash, receipt] of byHash) {
@@ -178,6 +193,7 @@ export async function enrichReceivedAssets(
         status: 'confirmed',
         timestamp: receipt.timestamp,
         fee: receipt.fee,
+        ...readNftTransfer('receive', receipt.nft.address, address, receipt.body),
         nft: receipt.nft,
       })
     }

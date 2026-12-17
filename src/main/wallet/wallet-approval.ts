@@ -3,7 +3,8 @@ import { getMainWindow } from '../windows/main'
 import { WALLET_MAX_COMMENT_BYTES } from '../../shared/constants'
 import { getReserveKeyMessages } from '../../shared/reserve-key-messages'
 import { getSwapSystemMessages } from '../../shared/swap-system-messages'
-import { getWalletTransferMessages } from '../../shared/wallet-transfer-messages'
+import type { DnsReview } from '../../wallet-engine'
+import { getDnsApprovalMessages, getWalletTransferMessages } from '../../shared/wallet-transfer-messages'
 import { normalizeComment } from './comment'
 import { getSetting } from '../settings'
 
@@ -33,6 +34,8 @@ export function requestWalletTransferApproval(
     estimatedFee: string
     readOnly?: boolean
     swap?: { sell: string; minimum: string; slippage: string; route: string; expiresAt: number }
+    bid?: string
+    dns?: DnsReview
     reserveKeys?: { mlHash: string; slhHash: string }
     jetton?: { master: string; decimals: number; symbol?: string }
   },
@@ -42,6 +45,8 @@ export function requestWalletTransferApproval(
     const window = getMainWindow()
     if (!window) return resolve({ action: 'cancel' })
     const language = getSetting('appearance').language
+    const dns = transfer.dns
+    const dnsCopy = getDnsApprovalMessages(language)
     const reserveKeysCopy = transfer.reserveKeys && getReserveKeyMessages(language).approval
     const swapCopy = transfer.swap && getSwapSystemMessages(language).approval
     const sendCopy = getWalletTransferMessages(language).approval
@@ -64,9 +69,15 @@ export function requestWalletTransferApproval(
         {
           type: 'approval',
           iconTon: !transfer.jetton,
-          wide: Boolean(reserveKeysCopy),
-          title: swapCopy?.title ?? reserveKeysCopy?.title ?? sendCopy.title,
+          wide: Boolean(reserveKeysCopy || dns),
+          title: transfer.bid
+            ? dnsCopy.bid
+            : dns
+              ? dnsCopy[dns.operation]
+              : (swapCopy?.title ?? reserveKeysCopy?.title ?? sendCopy.title),
           subtitle:
+            transfer.bid ??
+            dns?.name ??
             transfer.swap?.route ??
             reserveKeysCopy?.subtitle ??
             (transfer.domain ? sendCopy.resolvedFrom.replace('{{domain}}', () => transfer.domain!) : 'Tonnet'),
@@ -90,42 +101,54 @@ export function requestWalletTransferApproval(
                   }))
                 : [
                     {
-                      label: reserveKeysCopy?.recipient ?? sendCopy.recipient,
+                      label: dns ? dnsCopy.contract : (reserveKeysCopy?.recipient ?? sendCopy.recipient),
                       value: transfer.address,
-                      stacked: Boolean(reserveKeysCopy),
+                      stacked: Boolean(reserveKeysCopy || dns),
                     },
                   ]),
+            ...(dns?.field ? [{ label: dnsCopy.record, value: dns.field, stacked: true }] : []),
+            ...(dns?.value !== undefined
+              ? [
+                  {
+                    label:
+                      dns.operation === 'transfer' || dns.operation === 'claim' ? sendCopy.recipient : dnsCopy.value,
+                    value: dns.value,
+                    stacked: true,
+                  },
+                ]
+              : []),
             ...(transfer.jetton ? [{ label: sendCopy.contract, value: transfer.jetton.master }] : []),
+            ...(transfer.reserveKeys
+              ? [
+                  { label: 'ML-DSA-44 (SHA-512)', value: transfer.reserveKeys.mlHash, stacked: true },
+                  { label: 'SLH-DSA-SHA2-192s (SHA-512)', value: transfer.reserveKeys.slhHash, stacked: true },
+                ]
+              : []),
             {
               label: swapCopy?.fee ?? reserveKeysCopy?.fee ?? sendCopy.fee,
               value: `~${formatGram(transfer.estimatedFee)} GRAM`,
             },
-            ...(transfer.swap
+            ...(transfer.bid || (dns && !transfer.comment) || transfer.swap || transfer.reserveKeys
               ? []
-              : transfer.reserveKeys
-                ? [
-                    { label: 'ML-DSA-44 (SHA-512)', value: transfer.reserveKeys.mlHash, stacked: true },
-                    { label: 'SLH-DSA-SHA2-192s (SHA-512)', value: transfer.reserveKeys.slhHash, stacked: true },
-                  ]
-                : [
-                    {
-                      label: sendCopy.memo,
-                      value: transfer.comment ?? '',
-                      action: transfer.readOnly
-                        ? undefined
-                        : {
-                            id: 'set-memo',
-                            label: sendCopy.edit,
-                            editable: true,
-                            field: 'memo',
-                            value: memoDraft ?? transfer.comment ?? '',
-                            placeholder: sendCopy.memoPlaceholder,
-                            maxBytes: WALLET_MAX_COMMENT_BYTES,
-                            error: memoError,
-                            autoEdit: memoDraft !== undefined,
-                          },
-                    },
-                  ]),
+              : [
+                  {
+                    label: sendCopy.memo,
+                    value: transfer.comment ?? '',
+                    action: transfer.readOnly
+                      ? undefined
+                      : {
+                          id: 'set-memo',
+                          label: sendCopy.edit,
+                          editable: true,
+                          field: 'memo',
+                          value: memoDraft ?? transfer.comment ?? '',
+                          placeholder: sendCopy.memoPlaceholder,
+                          maxBytes: WALLET_MAX_COMMENT_BYTES,
+                          error: memoError,
+                          autoEdit: memoDraft !== undefined,
+                        },
+                  },
+                ]),
             ...(transfer.comment
               ? [
                   {
@@ -139,7 +162,15 @@ export function requestWalletTransferApproval(
           ],
           actions: [
             { id: 'deny', label: swapCopy?.cancel ?? reserveKeysCopy?.cancel ?? sendCopy.cancel },
-            { id: 'approve', label: swapCopy?.approve ?? reserveKeysCopy?.confirm ?? sendCopy.send, primary: true },
+            {
+              id: 'approve',
+              label: transfer.bid
+                ? dnsCopy.confirmBid
+                : dns
+                  ? dnsCopy.approve
+                  : (swapCopy?.approve ?? reserveKeysCopy?.confirm ?? sendCopy.send),
+              primary: true,
+            },
           ],
         },
         (actionType, actionData) => {

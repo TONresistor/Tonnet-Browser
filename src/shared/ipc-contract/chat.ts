@@ -225,6 +225,24 @@ export const chatSendContract = defineRequest({
   errors: ['CHAT_DISCONNECTED', 'SEND_FAILED', ...ChatPublicErrorCodes],
   redaction: 'secret',
 })
+export const chatResolveContract = defineRequest({
+  ...mainBase,
+  channel: CHAT_CHANNELS.resolve,
+  input: z.tuple([z.string().trim().min(1).max(126)]),
+  output: z.object({
+    domain: z.string().optional(),
+    peerKey: IdentityKeySchema.optional(),
+    roomKey: IdentityKeySchema.optional(),
+  }),
+  errors: ['INVALID_RECIPIENT', 'DNS_RESOLUTION_FAILED'],
+})
+export const chatDmResolveContract = defineRequest({
+  ...mainBase,
+  channel: CHAT_CHANNELS.dmResolve,
+  input: z.tuple([z.string().trim().min(1).max(126)]),
+  output: z.object({ peerKey: IdentityKeySchema, domain: z.string().optional() }),
+  errors: ['INVALID_RECIPIENT', 'CHAT_NO_IDENTITY', 'DNS_RESOLUTION_FAILED'],
+})
 export const chatDmSendContract = defineRequest({
   ...mainBase,
   channel: CHAT_CHANNELS.dmSend,
@@ -405,6 +423,8 @@ export const chatIdentityChangedContract = defineEvent({
 export const CHAT_REQUEST_CONTRACTS = [
   chatConnectContract,
   chatSendContract,
+  chatResolveContract,
+  chatDmResolveContract,
   chatDmSendContract,
   chatMutateContract,
   chatPendingContract,

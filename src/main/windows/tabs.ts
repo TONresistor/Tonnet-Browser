@@ -3,7 +3,7 @@
  * Creates, switches, and manages WebContentsViews.
  */
 
-import { WebContentsView, BrowserWindow } from 'electron'
+import type { WebContentsView, BrowserWindow } from 'electron'
 import { extractFavicon } from './browser-view'
 import { extractDomain, TabSessionManager } from './tabs-session'
 import {
@@ -12,7 +12,12 @@ import {
   initStorageListener,
   cancelStorageBrowserLoad,
 } from './tabs-storage'
-import { updateViewBounds, updateSidebarBounds, invalidateAppearanceCache } from './tabs-bounds'
+import {
+  updateViewBounds,
+  updateSidebarBounds,
+  invalidateAppearanceCache,
+  setBookmarksBarVisibility,
+} from './tabs-bounds'
 import type { AppearanceSettings, PrivacySettings } from '../../shared/types'
 import { ALLOWED_SCHEMES } from './tabs-security'
 import type { TabEventDeps } from './tabs-events'
@@ -48,6 +53,7 @@ import {
   setupViewEvents,
 } from './tabs-view-lifecycle'
 import { loadBagFileFor, loadStorageBagFor } from './tabs-storage-navigation'
+import { refreshStorageFileListingTheme } from './storage-file-browser-theme'
 import { PageZoomController } from './page-zoom'
 import type { WebContentsInputHandler } from './browser-shortcuts'
 
@@ -61,6 +67,7 @@ export class TabManager {
   readonly recentSiteView = new RecentSiteView()
   private mainWindow: BrowserWindow | null = null
   private proxyPort: number = DEFAULT_SETTINGS.proxyPort
+  private onPageBoundsChanged: (() => void) | null = null
   private resizeHandler: (() => void) | null = null
   private storageListenerDisposable: IDisposable | null = null
   private tabEventDeps: TabEventDeps | null = null
@@ -116,11 +123,14 @@ export class TabManager {
     win: BrowserWindow,
     port: number,
     deps: TabManagerDeps,
-    handleInput: WebContentsInputHandler = () => undefined
+    handleInput: WebContentsInputHandler = () => undefined,
+    onPageBoundsChanged?: () => void
   ): void {
     this.detachWindow()
     this.windowGeneration += 1
     this.mainWindow = win
+    this.onPageBoundsChanged = onPageBoundsChanged ?? null
+    setBookmarksBarVisibility(win, false)
     this.proxyPort = port
     if (this.synchronizedProxyPort !== port) this.synchronizedProxyPort = null
 
@@ -209,21 +219,37 @@ export class TabManager {
   updateSidebarWidth(width: number): void {
     const activeView = this.getActiveView()
     if (!activeView || !this.mainWindow) return
-    updateSidebarBounds(activeView, this.mainWindow, width)
+    updateSidebarBounds(activeView, this.mainWindow, width, this.walletSidebarWidth)
+    this.onPageBoundsChanged?.()
+  }
+
+  updateBookmarksBarVisibility(visible: boolean): void {
+    const win = this.mainWindow
+    if (!win || !setBookmarksBarVisibility(win, visible)) return
+    this.refreshActivePageBounds()
   }
 
   updateWalletSidebarWidth(width: number): void {
     this.walletSidebarWidth = width
-    if (!this.mainWindow) return
-    for (const view of this.mainWindow.contentView.children) {
-      if (view instanceof WebContentsView) updateViewBounds(view, this.mainWindow, this.walletSidebarWidth)
-    }
+    this.refreshActivePageBounds()
   }
 
   onAppearanceSettingsChanged(settings?: AppearanceSettings): void {
     invalidateAppearanceCache()
-    const activeView = this.getActiveView()
-    if (activeView && this.mainWindow) updateViewBounds(activeView, this.mainWindow, this.walletSidebarWidth, settings)
+    this.refreshActivePageBounds(settings)
+    for (const view of this.views.values()) {
+      void refreshStorageFileListingTheme(view.webContents, settings).catch((error) => {
+        log.debug('Storage theme refresh ended during navigation:', error)
+      })
+    }
+  }
+
+  private refreshActivePageBounds(settings?: AppearanceSettings): void {
+    const view = this.getActiveView()
+    if (!view || !this.mainWindow) return
+    // Overlays are siblings of tab views and own their own geometry.
+    updateViewBounds(view, this.mainWindow, this.walletSidebarWidth, settings)
+    this.onPageBoundsChanged?.()
   }
 
   applyDefaultZoom(defaultZoom: number): void {
@@ -406,6 +432,7 @@ export class TabManager {
     this.detachResizeHandler()
     this.walletSidebarWidth = 0
     this.mainWindow = null
+    this.onPageBoundsChanged = null
     this.overlayManager = null
     this.tabEventDeps = null
     this.sessions.detachWindow()

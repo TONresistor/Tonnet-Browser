@@ -1,47 +1,17 @@
 import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { ThemeColors } from '@shared/types'
 import { THEME_TOKEN_CSS_VARIABLES, THEME_TOKEN_KEYS } from '@shared/theme-tokens'
+import resistanceDogPalette from '../../styles/resistance-dog-palette'
 import {
   exportThemeToJson,
   importThemeFromJson,
   isValidHsl,
   RESISTANCE_DOG_COLORS,
-  UTYA_DUCK_COLORS,
+  LIGHT_BASE_COLORS,
 } from '../theme-utils'
 
-const COLOR_VARIABLES = Object.fromEntries(
-  THEME_TOKEN_KEYS.map((key) => [key, THEME_TOKEN_CSS_VARIABLES[key].slice(2)])
-) as Record<keyof ThemeColors, string>
-
 const globalsCss = readFileSync(new URL('../../styles/globals.css', import.meta.url), 'utf8')
-
-function readThemeVariables(theme: 'resistance-dog' | 'utya-duck'): Record<string, string> {
-  const selectorIndex = globalsCss.indexOf(`[data-theme='${theme}']`)
-  if (selectorIndex === -1) throw new Error(`Missing CSS selector for ${theme}`)
-
-  const blockStart = globalsCss.indexOf('{', selectorIndex)
-  if (blockStart === -1) throw new Error(`Missing CSS block for ${theme}`)
-
-  let depth = 0
-  let blockEnd = -1
-  for (let index = blockStart; index < globalsCss.length; index += 1) {
-    if (globalsCss[index] === '{') depth += 1
-    if (globalsCss[index] === '}') depth -= 1
-    if (depth === 0) {
-      blockEnd = index
-      break
-    }
-  }
-  if (blockEnd === -1) throw new Error(`Unclosed CSS block for ${theme}`)
-
-  const variables: Record<string, string> = {}
-  const declarations = globalsCss.slice(blockStart + 1, blockEnd)
-  for (const match of declarations.matchAll(/^\s*--([a-z0-9-]+):\s*([^;]+);/gim)) {
-    variables[match[1]] = match[2].trim()
-  }
-  return variables
-}
 
 function hslToRgb(hsl: string): [number, number, number] {
   const [h, s, l] = hsl.match(/[\d.]+/g)!.map(Number)
@@ -84,23 +54,29 @@ const TEXT_COLOR_PAIRS = [
   ['info', 'infoForeground'],
 ] as const satisfies ReadonlyArray<readonly [keyof ThemeColors, keyof ThemeColors]>
 
-describe('built-in theme color parity', () => {
-  it.each([
-    ['resistance-dog', RESISTANCE_DOG_COLORS],
-    ['utya-duck', UTYA_DUCK_COLORS],
-  ] as const)('%s matches every ThemeColors variable in globals.css', (theme, colors) => {
-    const cssVariables = readThemeVariables(theme)
-    const expected = Object.fromEntries(
-      Object.entries(COLOR_VARIABLES).map(([field, cssVariable]) => [field, cssVariables[cssVariable]])
-    )
+describe('theme palettes', () => {
+  it('emits every stock palette color into base CSS for startup and theme reset', () => {
+    const addBase = vi.fn()
+    resistanceDogPalette({ addBase })
 
-    expect(Object.keys(colors).sort()).toEqual(Object.keys(COLOR_VARIABLES).sort())
-    expect(colors).toEqual(expected)
+    const cssMappings = Object.entries(THEME_TOKEN_CSS_VARIABLES) as [keyof ThemeColors, string][]
+    const declarations = Object.fromEntries(
+      cssMappings.map(([key, variable]) => [variable, RESISTANCE_DOG_COLORS[key]])
+    )
+    expect(Object.keys(declarations)).toHaveLength(THEME_TOKEN_KEYS.length)
+    expect(addBase).toHaveBeenCalledExactlyOnceWith({ ":root, [data-theme='resistance-dog']": declarations })
+  })
+
+  it('loads the palette plugin without redeclaring its colors in globals.css', () => {
+    expect(globalsCss).toContain("@plugin './resistance-dog-palette.ts';")
+    for (const variable of Object.values(THEME_TOKEN_CSS_VARIABLES)) {
+      expect(globalsCss).not.toMatch(new RegExp(`^\\s*${variable}\\s*:`, 'm'))
+    }
   })
 
   it.each([
     ['resistance-dog', RESISTANCE_DOG_COLORS],
-    ['utya-duck', UTYA_DUCK_COLORS],
+    ['light', LIGHT_BASE_COLORS],
   ] as const)('%s meets WCAG AA contrast for semantic text pairs', (_theme, colors) => {
     for (const [surface, content] of TEXT_COLOR_PAIRS) {
       expect(contrastRatio(colors[surface], colors[content]), `${surface}/${content}`).toBeGreaterThanOrEqual(4.5)
@@ -109,7 +85,7 @@ describe('built-in theme color parity', () => {
 
   it.each([
     ['resistance-dog', RESISTANCE_DOG_COLORS],
-    ['utya-duck', UTYA_DUCK_COLORS],
+    ['light', LIGHT_BASE_COLORS],
   ] as const)('%s keeps generic icons distinguishable from browser surfaces', (_theme, colors) => {
     for (const surface of [colors.background, colors.backgroundSecondary, colors.card]) {
       expect(contrastRatio(surface, colors.icon)).toBeGreaterThanOrEqual(3)
@@ -118,7 +94,7 @@ describe('built-in theme color parity', () => {
 
   it.each([
     ['resistance-dog', RESISTANCE_DOG_COLORS],
-    ['utya-duck', UTYA_DUCK_COLORS],
+    ['light', LIGHT_BASE_COLORS],
   ] as const)('%s keeps small secondary text readable on every base surface', (_theme, colors) => {
     for (const surface of [colors.background, colors.backgroundSecondary, colors.card, colors.muted, colors.input]) {
       expect(contrastRatio(surface, colors.textSecondary)).toBeGreaterThanOrEqual(4.5)
@@ -127,7 +103,7 @@ describe('built-in theme color parity', () => {
 
   it.each([
     ['resistance-dog', RESISTANCE_DOG_COLORS],
-    ['utya-duck', UTYA_DUCK_COLORS],
+    ['light', LIGHT_BASE_COLORS],
   ] as const)('%s keeps destructive action text white', (_theme, colors) => {
     expect(colors.destructiveForeground).toBe('0 0% 100%')
   })

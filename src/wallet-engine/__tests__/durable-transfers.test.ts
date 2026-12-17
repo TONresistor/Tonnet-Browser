@@ -13,6 +13,7 @@ import {
   type Transaction,
 } from '@ton/core'
 import { keyPairFromSeed, signVerify } from '@ton/crypto'
+import { buildReserveKeyBody, findReserveKeyPublication } from '../reserve-keys'
 import { createWalletContract } from '../wallet-versions'
 import { createEncryptedCommentBody } from '../encrypted-comment'
 import { OperationJournal, isOperationPending } from '../journal'
@@ -803,6 +804,24 @@ function transactionRecord(
 }
 
 describe('chain evidence and replay boundaries', () => {
+  it('matches the exact reserve key record and rejects incomplete evidence', async () => {
+    const s = setup()
+    await s.journal.open(s.pair.secretKey, s.account)
+    const wallet = s.contract.address
+    const binding = buildReserveKeyBody(wallet, Buffer.alloc(64, 1), Buffer.alloc(64, 2))
+    const different = buildReserveKeyBody(wallet, Buffer.alloc(64, 1), Buffer.alloc(64, 3))
+    const op = await s.transfers.publishReserveKeys(binding, async () => true)
+    const record = transactionRecord(s, op, 'success')
+    const find = (body: Cell) => findReserveKeyPublication(s.provider, wallet, body, new AbortController().signal)
+    await expect(find(binding)).resolves.toMatchObject({
+      hash: record.hash,
+      reserveKeyHashes: { mlHash: '01'.repeat(64), slhHash: '02'.repeat(64) },
+    })
+    await expect(find(different)).resolves.toBeUndefined()
+    vi.mocked(s.provider.getRawTransactions).mockResolvedValue([])
+    await expect(find(binding)).rejects.toThrow('Incomplete wallet history')
+  })
+
   function receiptFor(
     s: ReturnType<typeof setup>,
     operation: NonNullable<ReturnType<OperationJournal['get']>>,

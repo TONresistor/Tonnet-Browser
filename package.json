@@ -1,6 +1,6 @@
 {
   "name": "ton-browser",
-  "version": "2.12.0",
+  "version": "2.12.1",
   "description": "Browse tonsites on The Open Network, Privately.",
   "homepage": "https://tonnet.resistance.dog",
   "bugs": {
@@ -125,7 +125,7 @@
     "tailwindcss": "^4.2.4",
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.59.0",
-    "vite": "^7.3.7",
+    "vite": "^7.3.8",
     "vitest": "^4.1.12"
   },
   "lint-staged": {

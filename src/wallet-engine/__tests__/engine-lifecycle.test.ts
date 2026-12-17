@@ -300,12 +300,27 @@ it('rebuilds edited reviews and signs the exact prepared encrypted comment', asy
   }
 }, 20_000)
 
+it('reports an unfunded wallet before trying to emulate the reserve key transfer', async () => {
+  const s = await fixture(true)
+  try {
+    await s.engine.importWallet(await mnemonicNew(24), 'correct horse battery staple')
+    const snapshot = await s.provider.getWalletSnapshot(s.engine.getState().address)
+    vi.spyOn(s.provider, 'getWalletSnapshot').mockResolvedValue({ ...snapshot, balance: '0' })
+    vi.mocked(s.provider.emulateTransaction).mockRejectedValue(new Error('Account not initialized'))
+    await expect(s.engine.estimateReserveKeyFee()).rejects.toMatchObject({ code: 'INSUFFICIENT_BALANCE' })
+    expect(s.provider.emulateTransaction).not.toHaveBeenCalled()
+  } finally {
+    await s.engine.shutdown()
+  }
+})
+
 it('publishes the reviewed reserve key commitment once, after password and transfer approval', async () => {
   const s = await fixture(true)
   const password = 'correct horse battery staple'
   try {
     const state = await s.engine.importWallet(await mnemonicNew(24), password)
     const approve = vi.fn(async () => true)
+    await expect(s.engine.estimateReserveKeyFee()).resolves.toBe('105')
     await expect(s.engine.publishReserveKeys('incorrect password', approve)).rejects.toThrow('Invalid wallet password')
     expect(approve).not.toHaveBeenCalled()
     await expect(s.engine.publishReserveKeys(password, async () => false)).rejects.toMatchObject({
@@ -325,6 +340,23 @@ it('publishes the reviewed reserve key commitment once, after password and trans
     if (action.type !== 'sendMsg' || action.outMsg.info.type !== 'internal') throw new Error('Expected self-transfer')
     const body = action.outMsg.body
     const destination = action.outMsg.info.dest.toRawString()
+    const foreign = {
+      address: Address.parse(destination).toString(),
+      amount: '1000000',
+      payload: body.toBoc().toString('base64'),
+    }
+    const denied = vi.fn(async () => true)
+    await expect(
+      s.engine.signTonConnectTransaction([foreign], undefined, 'external', undefined, undefined, denied)
+    ).rejects.toMatchObject({ code: 'INVALID_TRANSFER' })
+    expect(() =>
+      s.engine.signForRelay(
+        { operationId: 'mixed', messages: [{ address: destination, amount: '1' }, foreign], context: 'reserve-keys' },
+        denied
+      )
+    ).toThrow('Reserve key publication')
+    expect(denied).not.toHaveBeenCalled()
+    expect(result.reserveKeyHashes?.mlHash).toBe(body.beginParse().skip(347).loadBuffer(64).toString('hex'))
     expect(action.outMsg.info.value.coins).toBe(1_000_000n)
     expect(
       isReserveKeyMessage(state.addressRaw, {

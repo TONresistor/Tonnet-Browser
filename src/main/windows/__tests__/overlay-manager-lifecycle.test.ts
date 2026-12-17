@@ -30,6 +30,8 @@ vi.mock('electron', () => {
   return { BrowserWindow: class {}, WebContentsView }
 })
 
+import { LIGHT_BASE_COLORS } from '../../../shared/theme-tokens'
+import type { AppSettings } from '../../../shared/types'
 import { OverlayManager } from '../overlay-manager'
 
 class WindowMock extends EventEmitter {
@@ -45,6 +47,49 @@ describe('OverlayManager window lifecycle', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it('applies the current theme to browser context menus and address suggestions without styling unrelated overlays', () => {
+    const window = new WindowMock()
+    const appearance = {
+      theme: 'custom:light',
+      customThemes: [
+        { id: 'light', name: 'Light', isDark: false, colors: LIGHT_BASE_COLORS, createdAt: 0, updatedAt: 0 },
+      ],
+    } as AppSettings['appearance']
+    const manager = new OverlayManager(() => appearance)
+    const bounds = { x: 0, y: 0, width: 180, height: 100 }
+    const menu = { type: 'menu', items: [{ id: 'copy', label: 'Copy' }] }
+    const light = { background: 'hsl(210 24% 94%)', foreground: 'hsl(213 22% 14%)' }
+    const stock = { background: 'hsl(210 24% 18%)', foreground: 'hsl(0 0% 96%)' }
+    manager.attachWindow(window as never, vi.fn())
+
+    const suggestions = {
+      type: 'suggestions',
+      items: [{ id: 'site', title: 'Site', url: 'https://example.invalid', visitCount: 3 }],
+      selectedIndex: 0,
+    }
+    for (const [id, content] of [
+      ['input-context-menu', menu],
+      ['page-context-menu', menu],
+      ['suggestions', suggestions],
+    ] as const) {
+      appearance.theme = 'custom:light'
+      manager.show(id, bounds, content)
+      const pooled = state.views[1].webContents.send
+      expect(pooled).toHaveBeenLastCalledWith('overlay:content', { ...content, surface: light })
+
+      appearance.theme = 'custom:missing'
+      manager.show(id, bounds, content)
+      expect(pooled).toHaveBeenLastCalledWith('overlay:content', { ...content, surface: stock })
+
+      manager.hide(id)
+      manager.show('tab-menu', bounds, menu)
+      expect(pooled).toHaveBeenLastCalledWith('overlay:content', menu)
+      manager.hide('tab-menu')
+    }
+
+    manager.destroy()
   })
 
   it('replaces the pool and ignores stale window detaches', () => {

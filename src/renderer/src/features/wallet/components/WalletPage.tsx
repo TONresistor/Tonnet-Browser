@@ -17,7 +17,8 @@ import { cn } from '@/lib/utils'
 import { SendForm } from './SendForm'
 import { SwapForm, SwapSettingsButton } from './SwapForm'
 import { WalletBalancePanel } from './ReceivePanel'
-import { WalletNftDetail, WalletOverviewTabs } from './TransactionList'
+import { WalletOverviewTabs } from './TransactionList'
+import { WalletNftDetail } from './WalletNftDetail'
 import { TransactionDetailView } from './TransactionDetailView'
 import { useWalletContentView } from './wallet-view-state'
 import { ActionButton } from '@/components/ui/ios/ActionButton'
@@ -302,10 +303,7 @@ function WalletPageContent() {
 
   if (isLoading && !isCreated && !decryptFailed && recoveryView !== 'recover') {
     return (
-      <div
-        className="flex items-center justify-center h-full bg-background-secondary"
-        style={{ fontFamily: 'Inter, sans-serif' }}
-      >
+      <div className="flex items-center justify-center h-full bg-background-secondary">
         <LoaderCircle className="h-8 w-8 text-muted-foreground animate-spin" aria-hidden="true" />
       </div>
     )
@@ -435,7 +433,7 @@ function WalletPageContent() {
 
   if (view.kind === 'send' || view.kind === 'swap' || (view.kind === 'transaction' && selectedTransaction)) {
     return (
-      <div className="h-full bg-background-secondary overflow-auto" style={{ fontFamily: 'Inter, sans-serif' }}>
+      <div className="h-full bg-background-secondary overflow-auto">
         <div className="p-5 max-w-md mx-auto">
           <div className="mb-4 flex items-center justify-between">
             <Button type="button" variant="glass" size="sm" className="gap-1.5" onClick={content.goBack}>
@@ -465,11 +463,7 @@ function WalletPageContent() {
 
   return (
     <div className="relative h-full">
-      <div
-        inert={Boolean(selectedNft)}
-        className="h-full bg-background-secondary overflow-auto"
-        style={{ fontFamily: 'Inter, sans-serif' }}
-      >
+      <div inert={Boolean(selectedNft)} className="h-full bg-background-secondary overflow-auto">
         <div className={cn('mx-auto max-w-4xl px-5 pb-5', isCreated ? 'pt-3' : 'pt-5')}>
           {/* Header */}
           <div className={cn('flex items-center justify-center gap-2', isCreated ? 'mb-3' : 'mb-5')}>
@@ -560,7 +554,16 @@ function WalletPageContent() {
           )}
         </div>
       </div>
-      {selectedNft && <WalletNftDetail nft={selectedNft} onBack={closeNft} />}
+      {selectedNft && (
+        <WalletNftDetail
+          nft={selectedNft}
+          onTransferred={() => {
+            closeNft()
+            content.refresh()
+          }}
+          onBack={closeNft}
+        />
+      )}
     </div>
   )
 }

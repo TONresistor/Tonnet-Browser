@@ -1,5 +1,5 @@
 {
-  "title": "DNS 查询",
+  "title": "TON DNS",
   "searchPlaceholder": "输入 .ton 域名...",
   "searching": "解析中...",
   "empty": "输入 .ton 域名以查询其记录",

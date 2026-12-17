@@ -1,5 +1,5 @@
 /** Isolated Electron fixture: real tab lifecycle/preload, local proxy, disposable profile. */
-import { app, BrowserWindow, safeStorage } from 'electron'
+import { app, BrowserWindow, net, protocol, safeStorage, type WebContents, type WebContentsView } from 'electron'
 import { mkdirSync } from 'node:fs'
 import { access, mkdir, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
+import { pathToFileURL } from 'node:url'
 
 const visible = process.env.TONNET_RUNTIME_VISIBLE === '1' && !process.env.CI
 const profile = process.env.TONNET_RUNTIME_PROFILE
@@ -60,6 +61,8 @@ process.on('unhandledRejection', (error) => {
   console.error(error)
   app.exit(1)
 })
+
+protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true } }])
 
 void app
   .whenReady()
@@ -422,6 +425,9 @@ void app
       'PASS: one Wallet password protects created, imported and migrated wallets across switching, restart and password change'
     )
 
+    const { getDefaultSettings } = await import('../../../settings')
+    const { SettingsCoordinator } = await import('../../../settings/coordinator')
+    const { UI_DIMENSIONS } = await import('../../../../shared/constants')
     const { TabManager } = await import('../../tabs')
     const { setMainWindow } = await import('../../main')
     const events: Array<{ channel: string; args: unknown[] }> = []
@@ -469,44 +475,151 @@ void app
     setMainWindow(window)
     await window.loadURL('data:text/html,<body>Runtime fixture</body>')
 
+    const { OverlayManager } = await import('../../overlay-manager')
+    const { PageFindController } = await import('../../page-find')
+    const { LIGHT_BASE_COLORS } = await import('../../../../shared/theme-tokens')
     const overlayDirectory = join(process.cwd(), 'resources', 'overlay')
-    const overlay = new BrowserWindow({
-      show: false,
-      webPreferences: {
-        preload: join(overlayDirectory, 'overlay-preload.js'),
-        contextIsolation: true,
-        sandbox: true,
-      },
+    protocol.handle('app', (request) => {
+      const url = new URL(request.url)
+      const files = ['/overlay.html', '/overlay.js']
+      if (url.hostname !== 'overlay' || !files.includes(url.pathname)) return new Response(null, { status: 404 })
+      return net.fetch(pathToFileURL(join(overlayDirectory, url.pathname)).toString())
     })
+    const appearance: ReturnType<typeof getDefaultSettings>['appearance'] = {
+      ...getDefaultSettings().appearance,
+      theme: 'custom:runtime-light',
+      customThemes: [
+        {
+          id: 'runtime-light',
+          name: 'Runtime Light',
+          isDark: false,
+          colors: LIGHT_BASE_COLORS,
+          createdAt: 0,
+          updatedAt: 0,
+        },
+      ],
+    }
+    const overlays = new OverlayManager(() => appearance)
+    const overlayContents: WebContents[] = []
+    const collect = (_event: Electron.Event, contents: WebContents) => overlayContents.push(contents)
+    app.on('web-contents-created', collect)
+    overlays.attachWindow(window, () => {})
+    app.off('web-contents-created', collect)
+    const bounds = { x: 20, y: 20, width: 220, height: 150 }
+    const menu = { type: 'menu', items: [{ id: 'copy', label: 'Copy' }] }
+    const show = (id: string, content: Parameters<typeof overlays.show>[2] = menu) => {
+      assert(overlays.show(id, bounds, content, undefined, { autoDismiss: false }))
+      const views = window.contentView.children as WebContentsView[]
+      return views.at(-1)!.webContents
+    }
+    const check = async (overlay: WebContents, background: string, color: string, filter: string, label: string) =>
+      until(
+        () =>
+          overlay.executeJavaScript(`(() => {
+            const root = document.getElementById('root')
+            const style = getComputedStyle(root)
+            return root.textContent === 'Copy' && style.backgroundColor === ${JSON.stringify(background)}
+              && style.color === ${JSON.stringify(color)} && style.backdropFilter === ${JSON.stringify(filter)}
+          })()`),
+        label
+      )
     try {
-      await overlay.loadFile(join(overlayDirectory, 'overlay.html'))
-      const menu = { type: 'menu', items: [{ id: 'wallet', label: 'Savings' }] }
-      overlay.webContents.send('overlay:content', {
+      assert(overlayContents.length > 0)
+      await Promise.all(
+        overlayContents.map(
+          (contents) =>
+            new Promise<void>((resolve) => {
+              if (contents.getURL() && !contents.isLoading()) resolve()
+              else contents.once('did-finish-load', () => resolve())
+            })
+        )
+      )
+      for (const id of ['input-context-menu', 'page-context-menu']) {
+        appearance.theme = 'custom:runtime-light'
+        const overlay = show(id)
+        await check(overlay, 'rgb(236, 240, 243)', 'rgb(28, 35, 44)', 'none', `${id}: light`)
+        appearance.theme = 'resistance-dog'
+        assert.equal(show(id), overlay)
+        await check(overlay, 'rgb(35, 46, 57)', 'rgb(245, 245, 245)', 'none', `${id}: Resistance Dog`)
+        overlays.hide(id)
+        assert.equal(show('tab-menu'), overlay)
+        await check(
+          overlay,
+          'rgba(255, 255, 255, 0.07)',
+          'rgb(245, 245, 245)',
+          'blur(12px) saturate(1.4)',
+          'pooled glass menu'
+        )
+        overlays.hide('tab-menu')
+      }
+      const suggestions = {
+        type: 'suggestions',
+        selectedIndex: 0,
+        items: [
+          { id: 'docs', title: 'Tonnet docs', url: 'https://docs.example.invalid', visitCount: 3 },
+          { id: 'help', title: 'Tonnet help', url: 'https://help.example.invalid', visitCount: 1 },
+        ],
+      }
+      const suggestionStyle = async (overlay: WebContents, background: string, foreground: string) =>
+        until(
+          () =>
+            overlay.executeJavaScript(`(() => {
+              const root = document.getElementById('root')
+              const style = getComputedStyle(root)
+              const title = root.querySelector('.suggestion-title')
+              const url = root.querySelector('.suggestion-url')
+              const count = root.querySelector('.suggestion-visits')
+              return style.backgroundColor === ${JSON.stringify(background)}
+                && style.backdropFilter === 'none'
+                && getComputedStyle(title).color === ${JSON.stringify(foreground)}
+                && getComputedStyle(url).color !== getComputedStyle(count).color
+                && getComputedStyle(root.querySelector('.selected')).backgroundColor !== 'rgba(0, 0, 0, 0)'
+                && title.textContent === 'Tonnet docs'
+                && url.textContent === 'https://docs.example.invalid'
+                && count.textContent === '3x'
+            })()`),
+          'themed address suggestions'
+        )
+      appearance.theme = 'custom:runtime-light'
+      const dropdown = show('suggestions', suggestions)
+      await suggestionStyle(dropdown, 'rgb(236, 240, 243)', 'rgb(28, 35, 44)')
+      assert.equal(
+        await dropdown.executeJavaScript(`(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }))
+        return document.querySelector('.selected .suggestion-title').textContent
+      })()`),
+        'Tonnet help'
+      )
+      overlays.hide('suggestions')
+      appearance.theme = 'resistance-dog'
+      assert.equal(show('suggestions', suggestions), dropdown)
+      await suggestionStyle(dropdown, 'rgb(35, 46, 57)', 'rgb(245, 245, 245)')
+      overlays.hide('suggestions')
+      assert.equal(show('tab-menu'), dropdown)
+      await check(
+        dropdown,
+        'rgba(255, 255, 255, 0.07)',
+        'rgb(245, 245, 245)',
+        'blur(12px) saturate(1.4)',
+        'standard overlay reused after suggestions'
+      )
+      overlays.hide('tab-menu')
+      report(
+        'PASS: address suggestions follow both themes, preserve contents and keyboard selection, and do not recolor pooled views'
+      )
+
+      const wallet = show('wallet-menu', {
         ...menu,
         surface: { background: 'rgb(35, 46, 60)', foreground: 'rgb(245, 245, 245)' },
       })
-      await until(
-        () =>
-          overlay.webContents.executeJavaScript(
-            `(() => {
-            const style = getComputedStyle(document.getElementById('root'))
-            return style.backgroundColor === 'rgb(35, 46, 60)' && style.backdropFilter === 'none'
-          })()`
-          ),
-        'opaque Wallet menu'
-      )
-      overlay.webContents.send('overlay:content', menu)
-      await until(
-        () =>
-          overlay.webContents.executeJavaScript(
-            "getComputedStyle(document.getElementById('root')).backgroundColor === 'rgba(255, 255, 255, 0.07)'"
-          ),
-        'standard menu surface after Wallet menu'
-      )
-    } finally {
-      overlay.destroy()
+      await check(wallet, 'rgb(35, 46, 60)', 'rgb(245, 245, 245)', 'none', 'Wallet keeps its explicit surface')
+      overlays.hide('wallet-menu')
+    } catch (error) {
+      overlays.destroy()
+      protocol.unhandle('app')
+      throw error
     }
-    report('PASS: the Wallet menu is opaque without affecting the standard overlay menu')
+    report('PASS: address and page context menus follow the theme; pooled Glass and Wallet menus stay unchanged')
 
     const send = window.webContents.send.bind(window.webContents)
     if (visible) {
@@ -521,22 +634,35 @@ void app
       send(channel, ...args)
     }
     const manager = new TabManager()
+    const pageFind = new PageFindController(window, manager, overlays)
     const bagPath = join(profile, 'storage', 'a'.repeat(64))
     await mkdir(bagPath, { recursive: true })
-    await writeFile(join(bagPath, 'file.html'), '<!doctype html><title>Storage fixture</title><body>Local file</body>')
-    manager.attachWindow(window, address.port, {
-      overlayManager: {
-        hideAll() {},
-        show() {
-          return false
+    await writeFile(
+      join(bagPath, 'file.html'),
+      '<!doctype html><title>Storage fixture</title><style id="storage-explorer-theme"></style><body>Local file</body>'
+    )
+    manager.attachWindow(
+      window,
+      address.port,
+      {
+        overlayManager: overlays,
+        proxyManager: new EventEmitter(),
+        storageManager: {
+          getBagDetails: async () => ({
+            path: bagPath,
+            dir_name: '',
+            files: [
+              { name: 'file.html', size: 125 },
+              { name: 'notes/readme.txt', size: 55 },
+            ],
+          }),
         },
-        hide() {},
-      },
-      proxyManager: new EventEmitter(),
-      storageManager: { getBagDetails: async () => ({ path: bagPath, dir_name: '', files: [{ name: 'file.html' }] }) },
-      historyManager: { addEntry() {} },
-      paymentInterceptor: { consumeXhrPaymentToken: () => null, registerOnSession() {} },
-    } as never)
+        historyManager: { addEntry() {} },
+        paymentInterceptor: { consumeXhrPaymentToken: () => null, registerOnSession() {} },
+      } as never,
+      undefined,
+      () => pageFind.reposition()
+    )
     try {
       await manager.createTab('test', 'http://alpha.ton/one')
       const view = manager.getActiveView()!
@@ -553,6 +679,115 @@ void app
         )
       await manager.navigateInTab('test', 'http://alpha.ton/one')
       await loaded('/one')
+
+      const settings = new SettingsCoordinator({
+        tabManager: manager,
+        proxyManager: { isActive: () => false },
+        storageManager: { isActive: () => false },
+      } as ConstructorParameters<typeof SettingsCoordinator>[0])
+      const emptyBar = view.getBounds()
+      await settings.apply({ appearance: { showBookmarksBar: true } })
+      assert.deepEqual(view.getBounds(), emptyBar, 'A saved preference alone must not reserve a blank row')
+      manager.updateBookmarksBarVisibility(true)
+      assert.deepEqual(view.getBounds(), {
+        ...emptyBar,
+        y: emptyBar.y + UI_DIMENSIONS.BOOKMARKS_HEIGHT,
+        height: emptyBar.height - UI_DIMENSIONS.BOOKMARKS_HEIGHT,
+      })
+      manager.updateBookmarksBarVisibility(false)
+      assert.deepEqual(view.getBounds(), emptyBar, 'Removing the last entry reclaims the row immediately')
+      report('PASS: rendered bookmarks bar alone reserves space in the native page')
+
+      // Chromium search results depend on a visible widget. Supply a deterministic result to
+      // exercise real overlay geometry and renderer state without revealing the fixture window.
+      const nativeFind = wc.findInPage
+      let findRequest = 0
+      wc.findInPage = (query, options) => {
+        assert.equal(query, 'FindFixture')
+        assert.equal(options?.forward, true)
+        const requestId = ++findRequest
+        const activeMatchOrdinal = options?.findNext ? 2 : 1
+        queueMicrotask(() => wc.emit('found-in-page', {}, { requestId, activeMatchOrdinal, matches: 2 }))
+        return requestId
+      }
+      assert(pageFind.show())
+      const findView = window.contentView.children.at(-1)! as WebContentsView
+      const findContents = findView.webContents
+      await until(() => findContents.executeJavaScript("!!document.querySelector('.find-input')"), 'Find input')
+      await findContents.executeJavaScript("document.querySelector('.find-input').value = 'FindFixture'")
+      assert(overlays.handleAction(findContents, 'query', { query: 'FindFixture' }))
+      await until(
+        () => findContents.executeJavaScript("document.querySelector('.find-count').textContent === '1/2'"),
+        'settled Find matches'
+      )
+      await findContents.executeJavaScript("document.querySelector('[data-action=next]').focus()")
+      const readFind = () =>
+        findContents.executeJavaScript(`JSON.stringify([
+        document.querySelector('.find-input').value,
+        document.querySelector('.find-count').textContent,
+        document.activeElement?.getAttribute('data-action')
+      ])`)
+      const findState = await readFind()
+      assert.equal(findState, JSON.stringify(['FindFixture', '1/2', 'next']))
+      show('unrelated-menu')
+      const unrelatedView = window.contentView.children.at(-1)! as WebContentsView
+      const unrelatedBounds = unrelatedView.getBounds()
+      for (const width of [350, 320, 410, 0]) {
+        manager.updateWalletSidebarWidth(width)
+        const page = view.getBounds()
+        const expectedWidth = Math.max(1, Math.min(360, page.width - 24))
+        assert.deepEqual(findView.getBounds(), {
+          x: page.x + page.width - expectedWidth - 12,
+          y: page.y + 12,
+          width: expectedWidth,
+          height: 48,
+        })
+        assert.deepEqual(unrelatedView.getBounds(), unrelatedBounds)
+        assert.equal(await readFind(), findState)
+        assert.equal(findRequest, 1, 'Moving the panel must not run another search')
+      }
+      overlays.hide('unrelated-menu')
+      assert(overlays.handleAction(findContents, 'next', {}))
+      await until(
+        () => findContents.executeJavaScript("document.querySelector('.find-count').textContent === '2/2'"),
+        'Find next match after moving the panel'
+      )
+      pageFind.close()
+      wc.findInPage = nativeFind
+      report('PASS: Find reanchors across right-panel changes without losing the query, results, or focused control')
+
+      const withStatusBar = view.getBounds()
+      await settings.apply({ appearance: { showStatusBar: false } })
+      assert.deepEqual(view.getBounds(), {
+        ...withStatusBar,
+        height: withStatusBar.height + UI_DIMENSIONS.STATUSBAR_HEIGHT,
+      })
+      await settings.apply({ appearance: { showStatusBar: true } })
+      assert.deepEqual(view.getBounds(), withStatusBar)
+      report('PASS: applying status bar visibility immediately updates the active page bounds')
+
+      await settings.apply({ appearance: { tabOrientation: 'vertical', sidebarWidth: 240, showStatusBar: false } })
+      const contentWidth = window.getContentBounds().width
+      const originalVerticalBounds = view.getBounds()
+      // The right slot uses the default widths of the Wallet and Cocoon panels.
+      for (const rightPanelWidth of [0, 350, 320]) {
+        manager.updateWalletSidebarWidth(rightPanelWidth)
+        manager.updateSidebarWidth(280)
+        const duringDrag = view.getBounds()
+        assert.deepEqual(duringDrag, {
+          ...originalVerticalBounds,
+          x: 280,
+          width: contentWidth - 280 - rightPanelWidth,
+        })
+        await settings.apply({ appearance: { sidebarWidth: 280 } })
+        assert.deepEqual(view.getBounds(), duringDrag)
+        await settings.apply({ appearance: { sidebarWidth: 240 } })
+      }
+      manager.updateWalletSidebarWidth(0)
+      await settings.apply({ appearance: { tabOrientation: 'horizontal', showStatusBar: true } })
+      assert.deepEqual(view.getBounds(), withStatusBar)
+      report('PASS: dragging vertical tabs respects the right panel before saving and keeps the status bar hidden')
+
       assert.deepEqual(await wc.executeJavaScript('window.firstScript'), {
         timezone: 0,
         cores: 4,
@@ -734,13 +969,50 @@ void app
       if (process.platform !== 'linux') assert.equal(metric?.sandboxed, true)
       await second.executeJavaScriptInIsolatedWorld(999, [{ code: 'window.__isolationProbe = true; undefined' }])
       assert.equal(await second.executeJavaScript('typeof window.__isolationProbe'), 'undefined')
+      await settings.apply({ appearance: { theme: 'custom:runtime-light', customThemes: appearance.customThemes } })
+      await manager.loadStorageBag('test', 'a'.repeat(64))
+      const listing = manager.getActiveView()!.webContents
+      assert.equal(
+        await listing.executeJavaScript('getComputedStyle(document.body).backgroundColor'),
+        'rgb(242, 245, 248)',
+        'the generated listing starts in the selected theme'
+      )
+      await listing.executeJavaScript("document.querySelector('.folder-link').click()")
+      assert.equal(await listing.executeJavaScript("document.querySelector('.current').textContent"), 'notes')
+      const listingUrl = listing.getURL()
+      await settings.apply({ appearance: { theme: 'resistance-dog' } })
+      await until(
+        () => listing.executeJavaScript("getComputedStyle(document.body).backgroundColor === 'rgb(16, 23, 30)'"),
+        'open listing returns to the stock theme without refreshing'
+      )
+      assert.equal(listing.getURL(), listingUrl)
+      assert.equal(await listing.executeJavaScript("document.querySelector('.current').textContent"), 'notes')
+
+      await manager.loadBagFile('test', 'a'.repeat(64), 'file.html')
+      const bagFile = manager.getActiveView()!.webContents
+      await settings.apply({ appearance: { theme: 'custom:runtime-light' } })
+      assert.equal(
+        await bagFile.executeJavaScript("document.getElementById('storage-explorer-theme').textContent"),
+        '',
+        'content owned by a bag never receives the browser theme'
+      )
+      await manager.loadStorageBag('test', 'a'.repeat(64))
+      assert.equal(
+        await manager.getActiveView()!.webContents.executeJavaScript('getComputedStyle(document.body).backgroundColor'),
+        'rgb(242, 245, 248)',
+        'the cached listing uses the current theme when reopened'
+      )
+      report('PASS: Storage listing follows the saved theme without losing its folder; bag files stay isolated')
       await manager.loadBagFile('test', 'a'.repeat(64), 'file.html')
       assert(manager.getActiveView()!.webContents.getURL().startsWith('file:'))
       assert.equal(await manager.getActiveView()!.webContents.executeJavaScript('typeof require'), 'undefined')
       assert(manager.sessions.getTabDomain('test') === `bag:${'a'.repeat(64)}`)
       report('PASS: domain and Storage-file session isolation preserved')
     } finally {
+      pageFind.dispose()
       manager.dispose()
+      overlays.destroy()
+      protocol.unhandle('app')
       window.destroy()
       server.closeAllConnections()
       server.close()

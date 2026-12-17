@@ -136,6 +136,9 @@
     "more": "Afficher plus",
     "baseUnits": "{{balance}} unités de base"
   },
+  "nftDns": {
+    "claim": "Récupérer le domaine"
+  },
   "nfts": {
     "collection": "Collection",
     "address": "Adresse du NFT",

@@ -5,6 +5,7 @@
 
 /** Label regex for a .ton domain (ASCII labels, each <=63 chars). */
 export const TON_DOMAIN_REGEX = /^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+ton$/
+export const TON_DNS_ROOT_REGEX = /^[a-z0-9][a-z0-9-]{2,124}[a-z0-9]\.ton$/
 
 /** True if the string is a valid .ton domain (ASCII-only, label regex, <=126 chars). */
 export function isTonDomain(s: string): boolean {
@@ -14,4 +15,12 @@ export function isTonDomain(s: string): boolean {
   if (v.length > 126) return false
   for (let i = 0; i < v.length; i++) if (v.charCodeAt(i) > 127) return false
   return TON_DOMAIN_REGEX.test(v)
+}
+
+export function isMessengerDomain(value: string): boolean {
+  const domain = value.trim().toLowerCase()
+  const telegram = domain.endsWith('.t.me')
+  if (domain.length > 126 || (!domain.endsWith('.ton') && !telegram)) return false
+  const labelPattern = telegram ? /^[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?$/ : /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/
+  return domain.split('.').every((label) => labelPattern.test(label))
 }

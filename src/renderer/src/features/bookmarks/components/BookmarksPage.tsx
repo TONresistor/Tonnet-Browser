@@ -24,6 +24,7 @@ import { useTranslation } from 'react-i18next'
 import { bookmarkCollisionDetection } from '@/lib/bookmark-dnd'
 import { downloadJson } from '@/lib/download'
 import { Favicon } from '@/components/ui/Favicon'
+import { sidebarPanelSurfaceClassName } from '@/components/ui/panel-styles'
 import { useConfirmAction } from '@/hooks/useConfirmAction'
 import { DroppableFolderItem, SortableBookmarkRow } from './BookmarkManagerItems'
 
@@ -261,7 +262,7 @@ export const BookmarksPage = memo(function BookmarksPage() {
   }
 
   return (
-    <div className="flex h-full bg-background-secondary" style={{ fontFamily: 'Inter, sans-serif' }}>
+    <div className="flex h-full bg-background-secondary">
       <DndContext
         sensors={sensors}
         collisionDetection={bookmarkCollisionDetection}
@@ -269,7 +270,7 @@ export const BookmarksPage = memo(function BookmarksPage() {
         onDragEnd={handleDragEnd}
       >
         {/* Floating folder sidebar */}
-        <aside className="m-3 flex w-[260px] shrink-0 flex-col overflow-hidden rounded-panel border border-border-subtle bg-elevation-1 shadow-panel">
+        <aside className={`m-3 flex w-[260px] shrink-0 flex-col overflow-hidden ${sidebarPanelSurfaceClassName}`}>
           <div className="flex items-center justify-between px-4 pb-2 pt-4">
             <h1 className="text-[22px] font-bold tracking-tight text-heading">{t('bookmarks.title')}</h1>
             <button
@@ -542,7 +543,7 @@ export const BookmarksPage = memo(function BookmarksPage() {
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="text-[17px] font-semibold text-heading mb-2">{t('bookmarks.resetBookmarks')}</h3>
-            <p className="text-sm text-muted-foreground mb-6">{t('bookmarks.deleteFolderConfirm')}</p>
+            <p className="text-sm text-muted-foreground mb-6">{t('bookmarks.resetBookmarksDesc')}</p>
             <div className="flex gap-3">
               <button
                 className="flex-1 rounded-full border border-border-subtle bg-surface-hover py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-surface-active"
@@ -554,7 +555,7 @@ export const BookmarksPage = memo(function BookmarksPage() {
                 className="flex-1 rounded-full bg-destructive py-2.5 text-sm font-medium text-destructive-foreground transition-colors hover:bg-destructive/90"
                 onClick={handleReset}
               >
-                {t('bookmarks.confirm')}
+                {t('bookmarks.resetBookmarksAction')}
               </button>
             </div>
           </div>

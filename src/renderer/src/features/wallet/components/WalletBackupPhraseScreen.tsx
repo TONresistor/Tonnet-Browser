@@ -29,7 +29,7 @@ export function WalletBackupPhraseScreen({
   const { t } = useTranslation('wallet')
   const [acknowledged, setAcknowledged] = useState(false)
   return (
-    <div className="h-full overflow-auto bg-background-secondary" style={{ fontFamily: 'Inter, sans-serif' }}>
+    <div className="h-full overflow-auto bg-background-secondary">
       <div className="mx-auto max-w-4xl p-8">
         <div className="mb-8 flex items-center gap-3">
           <AppIcon name="wallet" className="h-6 w-6 text-icon" />

@@ -47,7 +47,7 @@ export function CocoonSidebar({ onClose }: CocoonSidebarProps) {
   const showChatControls = phase.kind === 'ready'
 
   return (
-    <div className="flex flex-col h-full bg-[hsl(var(--elevation-1))] border-l border-border">
+    <div className="flex flex-col h-full bg-elevation-1 border-l border-border">
       <div className="px-4 py-3 border-b border-border flex items-center justify-between shrink-0 gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <AppIcon name="cocoon" className="h-5 w-5 text-icon" />

@@ -1,22 +1,30 @@
 /**
  * View bounds calculation for WebContentsViews.
- * Computes position and size based on layout settings (vertical/horizontal tabs, bookmarks bar, sidebar).
+ * Computes position and size based on layout settings (tabs, bookmarks, status bar, sidebar).
  */
 
 import { WebContentsView, BrowserWindow } from 'electron'
 import { UI_DIMENSIONS } from '../../shared/constants'
 import { getSetting, type AppearanceSettings } from '../settings'
+import { APPEARANCE_CACHE_VALIDITY_MS as CACHE_VALIDITY_MS } from './constants'
 
 const { TABBAR_HEIGHT, NAVBAR_HEIGHT, BOOKMARKS_HEIGHT, STATUSBAR_HEIGHT, DEFAULT_SIDEBAR_WIDTH } = UI_DIMENSIONS
 
 // Cache for appearance settings to avoid redundant getSetting() calls during resize
 interface AppearanceCache {
-  showBookmarksBar: boolean
+  showStatusBar: boolean
   isVertical: boolean
   timestamp: number
 }
 let appearanceCache: AppearanceCache | null = null
-import { APPEARANCE_CACHE_VALIDITY_MS as CACHE_VALIDITY_MS } from './constants'
+// The shell reports the rendered row, not just the bookmarks-bar preference.
+const bookmarksBarVisibility = new WeakMap<BrowserWindow, boolean>()
+
+export function setBookmarksBarVisibility(win: BrowserWindow, visible: boolean): boolean {
+  if ((bookmarksBarVisibility.get(win) ?? false) === visible) return false
+  bookmarksBarVisibility.set(win, visible)
+  return true
+}
 
 /** Invalidate the appearance cache (call when settings change). */
 export function invalidateAppearanceCache(): void {
@@ -29,7 +37,7 @@ export function getAppearanceSettings(settings?: AppearanceSettings): Appearance
 
   if (settings) {
     appearanceCache = {
-      showBookmarksBar: settings.showBookmarksBar ?? false,
+      showStatusBar: settings.showStatusBar,
       isVertical: settings.tabOrientation === 'vertical',
       timestamp: now,
     }
@@ -42,7 +50,7 @@ export function getAppearanceSettings(settings?: AppearanceSettings): Appearance
 
   const appearance: AppearanceSettings = getSetting('appearance')
   appearanceCache = {
-    showBookmarksBar: appearance.showBookmarksBar ?? false,
+    showStatusBar: appearance.showStatusBar,
     isVertical: appearance.tabOrientation === 'vertical',
     timestamp: now,
   }
@@ -57,46 +65,44 @@ export function updateViewBounds(
   walletSidebarWidth: number,
   settings?: AppearanceSettings
 ): void {
-  const bounds = win.getContentBounds()
-
-  const { isVertical, showBookmarksBar } = getAppearanceSettings(settings)
+  const appearance = getAppearanceSettings(settings)
   const sidebarWidth = settings?.sidebarWidth ?? getSetting('appearance').sidebarWidth ?? DEFAULT_SIDEBAR_WIDTH
+  setPageBounds(view, win, appearance, sidebarWidth, walletSidebarWidth)
+}
 
+/** Update bounds for sidebar resize (vertical layout only), using the width before it is saved. */
+export function updateSidebarBounds(
+  view: WebContentsView,
+  win: BrowserWindow,
+  sidebarWidth: number,
+  walletSidebarWidth: number
+): void {
+  const appearance = getAppearanceSettings()
+  if (!appearance.isVertical) return
+  setPageBounds(view, win, appearance, sidebarWidth, walletSidebarWidth)
+}
+
+function setPageBounds(
+  view: WebContentsView,
+  win: BrowserWindow,
+  { isVertical, showStatusBar }: AppearanceCache,
+  sidebarWidth: number,
+  walletSidebarWidth: number
+): void {
+  const bounds = win.getContentBounds()
   let chromeHeight = NAVBAR_HEIGHT
   if (!isVertical) {
     chromeHeight += TABBAR_HEIGHT
   }
-  if (showBookmarksBar) {
+  if (bookmarksBarVisibility.get(win)) {
     chromeHeight += BOOKMARKS_HEIGHT
   }
 
   const x = isVertical ? sidebarWidth : 0
-  const width = (isVertical ? bounds.width - sidebarWidth : bounds.width) - walletSidebarWidth
-
   view.setBounds({
     x,
     y: chromeHeight,
-    width,
-    height: bounds.height - chromeHeight - STATUSBAR_HEIGHT,
-  })
-}
-
-/** Update bounds for sidebar resize (vertical layout only). */
-export function updateSidebarBounds(view: WebContentsView, win: BrowserWindow, sidebarWidth: number): void {
-  const bounds = win.getContentBounds()
-  const { isVertical, showBookmarksBar } = getAppearanceSettings()
-
-  if (!isVertical) return
-
-  let chromeHeight = NAVBAR_HEIGHT
-  if (showBookmarksBar) {
-    chromeHeight += BOOKMARKS_HEIGHT
-  }
-
-  view.setBounds({
-    x: sidebarWidth,
-    y: chromeHeight,
-    width: bounds.width - sidebarWidth,
-    height: bounds.height - chromeHeight - STATUSBAR_HEIGHT,
+    width: bounds.width - x - walletSidebarWidth,
+    height: bounds.height - chromeHeight - (showStatusBar ? STATUSBAR_HEIGHT : 0),
   })
 }

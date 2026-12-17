@@ -47,6 +47,7 @@ export { rawToFriendly, parseTransferTarget, parseMainnetAddress } from './addre
 export {
   normalizeComment,
   encodeCommentBody,
+  readNftTransfer,
   decodeCommentBody,
   commentByteLength,
   isCommentWithinLimit,
@@ -58,3 +59,5 @@ export type {
   TonConnectOutMessage,
   TonConnectAccount,
 } from './signing-types'
+export { auctionHistoryFields } from './nft-dns'
+export { lookupTonName, prepareTonBid, dnsCollection, readNftDns, prepareDnsAction, type DnsReview } from './nft-dns'

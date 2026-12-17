@@ -30,10 +30,18 @@ export const windowMaximizeContract = windowCommand(WINDOW_CHANNELS.maximize)
 export const windowCloseContract = windowCommand(WINDOW_CHANNELS.close)
 export const sidebarWidthContract = widthCommand(WINDOW_CHANNELS.sidebarWidth)
 export const walletSidebarWidthContract = widthCommand(WINDOW_CHANNELS.walletSidebarWidth)
+export const bookmarksBarVisibilityContract = defineRequest({
+  ...base,
+  channel: WINDOW_CHANNELS.bookmarksBarVisibility,
+  input: z.tuple([z.boolean()]),
+  output: z.object({ success: z.literal(true) }),
+  errors: ['WINDOW_LAYOUT_FAILED'],
+})
 export const WINDOW_REQUEST_CONTRACTS = [
   windowMinimizeContract,
   windowMaximizeContract,
   windowCloseContract,
   sidebarWidthContract,
   walletSidebarWidthContract,
+  bookmarksBarVisibilityContract,
 ] as const

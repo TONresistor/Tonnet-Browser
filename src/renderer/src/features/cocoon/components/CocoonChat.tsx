@@ -228,7 +228,7 @@ export function CocoonChat({ state, compact = false, startError = null, onRetryS
 
 const BUBBLE_VARIANTS = {
   user: 'bg-primary text-primary-foreground',
-  assistant: 'bg-[hsl(var(--elevation-1))] text-foreground border border-border',
+  assistant: 'bg-elevation-1 text-foreground border border-border',
   error: 'bg-destructive/10 text-destructive border border-destructive/40',
 } as const
 

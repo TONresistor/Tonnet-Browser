@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { isMessengerDomain } from '../../../shared/utils/ton'
 import {
   chatClaimDomainContract,
   chatPrepareDomainLinkContract,
@@ -8,6 +10,8 @@ import {
   chatDetectDomainsContract,
   chatDisconnectContract,
   chatDmMessageContract,
+  chatResolveContract,
+  chatDmResolveContract,
   chatDmSendContract,
   chatDiscardPendingContract,
   chatIdentityContract,
@@ -59,6 +63,14 @@ import {
   type RpcConnection,
   type RpcPresence,
 } from '../../messenger/protocol'
+
+const identityCategory = createHash('sha256').update('msg_id').digest('hex')
+const roomCategory = createHash('sha256').update('msg_room').digest('hex')
+
+function messengerKey(value?: string): string | undefined {
+  if (!value || !/^[A-Za-z0-9_-]{43}$/.test(value)) return
+  return Buffer.from(value, 'base64url').toString('base64url') === value ? value : undefined
+}
 
 function ownIdentity(value: RpcIdentity): OwnChatIdentity {
   return { identityKey: value.key, name: value.name, domain: value.domain }
@@ -454,6 +466,30 @@ export function registerChatHandlers(registry: ServiceRegistry): void {
     } catch (error) {
       fail(error)
     }
+  })
+
+  async function resolveChat(reference: string) {
+    if (!isMessengerDomain(reference)) {
+      const key = messengerKey(reference)
+      if (!key) ipcFailure('INVALID_RECIPIENT', 'Invalid Messenger key')
+      return { peerKey: key, roomKey: key, domain: undefined }
+    }
+    const domain = reference.toLowerCase()
+    const { text_records: records } = await registry.walletManager
+      .resolveDomain(domain)
+      .catch((error) => ipcFailure('DNS_RESOLUTION_FAILED', 'Unable to resolve Messenger name', true, error))
+    const peerKey = messengerKey(records?.[identityCategory])
+    const roomKey = messengerKey(records?.[roomCategory])
+    if (!peerKey && !roomKey && (records?.[identityCategory] !== undefined || records?.[roomCategory] !== undefined))
+      ipcFailure('INVALID_RECIPIENT', 'Invalid Messenger record')
+    return { domain, peerKey, roomKey }
+  }
+
+  secureContractHandle(chatResolveContract, resolveChat)
+  secureContractHandle(chatDmResolveContract, async (reference) => {
+    const { peerKey, domain } = await resolveChat(reference)
+    if (!peerKey) ipcFailure('CHAT_NO_IDENTITY', 'No Messenger identity linked to this name')
+    return { peerKey, domain }
   })
 
   secureContractHandle(chatDmSendContract, async (recipient, text) => {

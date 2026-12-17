@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@plugin './resistance-dog-palette.ts';
 
 @source "../../**/*.{ts,tsx}";
 
@@ -123,59 +124,27 @@
 @layer base {
   :root,
   [data-theme='resistance-dog'] {
-    /* Resistance Dog Theme (Default) */
-    --background: 213 22% 18%; /* #242d38 */
-    --background-secondary: 210 32% 9%; /* #0e1621 */
-    --foreground: 0 0% 96%; /* #f5f5f5 */
-    --heading: 0 0% 96%;
-    --chrome-foreground: 0 0% 96%;
-    --icon: 0 0% 96%;
-    --card: 210 24% 18%; /* #232e3c */
-    --card-foreground: 0 0% 96%;
+    /* Resistance Dog materials. Base palette colors are emitted by resistance-dog-palette.ts. */
     --popover: 210 24% 18%; /* #232e3c */
     --popover-foreground: 0 0% 96%;
-    --primary: 200 100% 36%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 210 24% 18%; /* #232e3c */
-    --secondary-foreground: 0 0% 96%;
-    --muted: 210 22% 15%; /* #1b2734 */
-    --muted-foreground: 210 16% 60%;
-    --accent: 200 100% 36%;
-    --accent-foreground: 0 0% 100%;
-    --destructive: 356 75% 52%;
-    --destructive-foreground: 0 0% 100%;
-    --border: 210 22% 22%; /* #2b3d4f */
-    --input: 210 24% 18%; /* #232e3c */
-    --ring: 200 100% 36%;
     --radius: 0.5rem;
-    /* Status colors */
-    --success: 145 55% 58%; /* #59cf8a - soft green */
-    --success-foreground: 210 32% 9%;
-    --warning: 38 92% 50%; /* #f59e0b */
-    --warning-foreground: 0 0% 0%;
-    --info: 199 89% 48%; /* #0ea5e9 */
-    --info-foreground: 210 32% 9%;
 
     --scrim: 0 0% 0%;
     --identity-foreground: 0 0% 100%;
     --switch-thumb: 0 0% 100%;
 
-    /* Surface variants (white with opacity for dark theme) */
-    --surface: 0 0% 100% / 0.06;
-    --surface-hover: 0 0% 100% / 0.08;
-    --surface-active: 0 0% 100% / 0.12;
+    /* Shared surface, border and text recipes. Light themes invert the overlay ink. */
+    --theme-overlay-ink: 0 0% 100%;
+    --surface: var(--theme-overlay-ink) / 0.06;
+    --surface-hover: var(--theme-overlay-ink) / 0.08;
+    --surface-active: var(--theme-overlay-ink) / 0.12;
 
-    /* Border opacity variants */
-    --border-subtle: 0 0% 100% / 0.1;
-    --border-medium: 0 0% 100% / 0.15;
-    --border-strong: 0 0% 100% / 0.25;
+    --border-subtle: var(--theme-overlay-ink) / 0.1;
+    --border-medium: var(--theme-overlay-ink) / 0.15;
+    --border-strong: var(--theme-overlay-ink) / 0.25;
 
-    /* Text opacity variants */
-    --foreground-secondary: 0 0% 100% / 0.8;
-    --foreground-muted: 0 0% 100% / 0.6;
-
-    /* Shadow base */
-    --shadow-color: 0 0% 0%;
+    --foreground-secondary: var(--theme-overlay-ink) / 0.8;
+    --foreground-muted: var(--theme-overlay-ink) / 0.6;
 
     /* Glow colors for shadows */
     --primary-glow: rgba(0, 122, 184, 0.4);
@@ -187,7 +156,6 @@
     /* Glass material */
     --glass-blur: 12px;
     --glass-tint: rgba(255, 255, 255, 0.07);
-    --glass-wash: rgba(255, 255, 255, 0.03);
     --glass-border: rgba(255, 255, 255, 0.12);
     --glass-shadow: 0 4px 24px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.08);
     --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.15);
@@ -200,78 +168,12 @@
     --elevation-4: 210 20% 24%;
   }
 
-  [data-theme='utya-duck'] {
-    /* Utya Duck Theme - Bright Yellow with Telegram Blue buttons */
-    --background: 50 100% 60%; /* #FFE600 - Jaune vif */
-    --background-secondary: 48 100% 55%; /* #FFD900 - Jaune legerement plus fonce */
-    --foreground: 0 0% 8%; /* #141414 - Texte noir */
-    --heading: 0 0% 8%;
-    --chrome-foreground: 0 0% 8%;
-    --icon: 0 0% 8%;
-    --card: 52 100% 65%; /* #FFEB33 - Jaune clair pour cards */
-    --card-foreground: 0 0% 8%;
-    --popover: 50 100% 60%; /* #FFE600 */
-    --popover-foreground: 0 0% 8%;
-    --primary: 200 85% 38%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 48 90% 55%; /* #F0D000 - Jaune dore */
-    --secondary-foreground: 0 0% 8%;
-    --muted: 48 80% 65%; /* #F0DC4D - Jaune moyen */
-    --muted-foreground: 0 0% 15%; /* #262626 - Gris tres fonce */
-    --accent: 200 80% 38%;
-    --accent-foreground: 0 0% 100%;
-    --destructive: 0 80% 45%; /* #CC2929 - Rouge */
-    --destructive-foreground: 0 0% 100%;
-    --border: 40 70% 35%; /* #998219 - Bordure marron-or */
-    --input: 52 100% 62%; /* #FFE84D */
-    --ring: 200 85% 38%;
-    --radius: 0.5rem;
-    /* Status colors */
-    --success: 145 48% 40%; /* #35976a - soft green (light theme) */
-    --success-foreground: 0 0% 8%;
-    --warning: 15 90% 40%; /* #C24D0A - Rouge-orange */
-    --warning-foreground: 0 0% 100%;
-    --info: 210 90% 35%; /* #0959A6 - Bleu fonce */
-    --info-foreground: 0 0% 100%;
-
-    /* Surface variants (black with opacity for light theme) */
-    --surface: 0 0% 0% / 0.06;
-    --surface-hover: 0 0% 0% / 0.08;
-    --surface-active: 0 0% 0% / 0.12;
-
-    /* Border opacity variants */
-    --border-subtle: 0 0% 0% / 0.1;
-    --border-medium: 0 0% 0% / 0.15;
-    --border-strong: 0 0% 0% / 0.25;
-
-    /* Text opacity variants */
-    --foreground-secondary: 0 0% 0% / 0.8;
-    --foreground-muted: 0 0% 0% / 0.6;
-
-    /* Shadow base */
-    --shadow-color: 0 0% 0%;
-
-    /* Glow colors for shadows */
-    --primary-glow: rgba(15, 124, 179, 0.4);
-    --destructive-glow: rgba(204, 41, 41, 0.3);
-
-    /* Button highlight (inset white for buttons) */
-    --button-highlight: rgba(255, 255, 255, 0.2);
-
-    /* Glass material */
-    --glass-blur: 12px;
+  :root[data-theme-tone='light'] {
+    --theme-overlay-ink: 0 0% 0%;
     --glass-tint: rgba(0, 0, 0, 0.04);
-    --glass-wash: rgba(0, 0, 0, 0.02);
     --glass-border: rgba(0, 0, 0, 0.1);
     --glass-shadow: 0 4px 24px rgba(0, 0, 0, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.5);
     --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.4);
-
-    /* Elevation */
-    --elevation-0: 48 100% 55%;
-    --elevation-1: 50 100% 60%;
-    --elevation-2: 52 100% 65%;
-    --elevation-3: 54 100% 70%;
-    --elevation-4: 56 100% 75%;
   }
 
   body {
@@ -331,17 +233,6 @@
   box-shadow: var(--glass-shadow);
 }
 
-/* Glass card (elevated glass with stronger tint) */
-.glass-card {
-  position: relative;
-  background: var(--glass-tint);
-  backdrop-filter: blur(var(--glass-blur)) saturate(1.4);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.4);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-container);
-  box-shadow: var(--glass-shadow);
-}
-
 .slider-input {
   height: 4px;
 }
@@ -374,7 +265,141 @@
   margin-top: -4.5px;
 }
 
+@font-face {
+  font-family: 'TON DNS Mono';
+  src: url('/JetBrainsMono-ExtraBold.ttf') format('truetype');
+  font-weight: 800;
+  font-display: swap;
+}
+
+.ton-dns-artwork {
+  --tint: 136 212 255;
+  position: relative;
+  display: block;
+  container-type: inline-size;
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  color: black;
+  background:
+    radial-gradient(
+      ellipse 97.66% 97.66% at 17% 30.7%,
+      #009cff47,
+      #009cff44 10%,
+      #009cff3e 20%,
+      #009cff33 30%,
+      #009cff26 40%,
+      #009cff18 50%,
+      #009cff0d 60%,
+      #009cff06 70%,
+      #009cff02 80%,
+      transparent
+    ),
+    radial-gradient(
+        ellipse 97.66% 98.65% at 76.4% 73.7%,
+        rgb(var(--tint) / 41.5%),
+        rgb(var(--tint) / 40%) 10%,
+        rgb(var(--tint) / 36%) 20%,
+        rgb(var(--tint) / 29%) 30%,
+        rgb(var(--tint) / 21%) 40%,
+        rgb(var(--tint) / 12%) 50%,
+        rgb(var(--tint) / 5.6%) 60%,
+        rgb(var(--tint) / 2%) 70%,
+        rgb(var(--tint) / 0.6%) 80%,
+        transparent
+      )
+      white;
+}
+
+.ton-dns-artwork[data-tier='super'] {
+  --tint: 255 0 0;
+}
+
+.ton-dns-artwork[data-tier='rare'] {
+  --tint: 200 50 239;
+}
+
+.ton-dns-artwork[data-tier='medium'] {
+  --tint: 64 255 207;
+}
+
+.ton-dns-plate {
+  position: absolute;
+  inset: 37.99% 0 auto;
+  margin-inline: auto;
+  height: 22.46%;
+  border-radius: 7.03cqw;
+  background: white;
+  box-shadow:
+    0 0.78cqw 11.72cqw #00000012,
+    0 0.2cqw 0.88cqw #00000010;
+}
+
+.ton-dns-artwork text {
+  font-family: 'TON DNS Mono', monospace;
+  font-weight: 800;
+  fill: currentColor;
+}
+
 @media (prefers-reduced-motion: no-preference) {
+  .dns-flip {
+    display: block;
+    position: absolute;
+    inset: 0;
+    perspective: 300px;
+    pointer-events: none;
+    text-align: center;
+    animation: dns-flip-finish 900ms step-end forwards;
+  }
+
+  .dns-flip::before,
+  .dns-flip::after,
+  .dns-flip > span {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    height: 50%;
+    overflow: hidden;
+    line-height: 0;
+    background: var(--color-card);
+    backface-visibility: hidden;
+  }
+
+  .dns-flip::before {
+    content: attr(data-before);
+    top: 0;
+    z-index: 1;
+    line-height: 3rem;
+    transform-origin: bottom;
+    animation: dns-flip-out 900ms linear both;
+  }
+
+  .dns-flip::after {
+    content: attr(data-after);
+    transform-origin: top;
+    animation: dns-flip-in 900ms linear both;
+  }
+
+  @keyframes dns-flip-out {
+    to {
+      transform: rotateX(-180deg);
+      filter: brightness(0.35);
+    }
+  }
+
+  @keyframes dns-flip-in {
+    from {
+      transform: rotateX(180deg);
+      filter: brightness(0.35);
+    }
+  }
+
+  @keyframes dns-flip-finish {
+    to {
+      visibility: hidden;
+    }
+  }
+
   .swap-asset-enter {
     animation: swap-asset-enter 145ms ease-out both;
   }

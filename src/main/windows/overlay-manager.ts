@@ -11,6 +11,8 @@ import {
   overlayContentEventContract,
   overlayThemeEventContract,
 } from '../../shared/ipc-contract/overlay'
+import { BUILT_IN_THEME_COLORS } from '../../shared/theme-tokens'
+import type { AppSettings } from '../../shared/types'
 import { createLogger } from '../../shared/logger'
 import { onWebContents, type IDisposable } from '../utils/disposable'
 import type { WebContentsInputHandler } from './browser-shortcuts'
@@ -41,6 +43,8 @@ interface OverlayBounds {
   height: number
 }
 
+const THEMED_CONTEXT_MENUS = new Set(['input-context-menu', 'page-context-menu'])
+
 type OverlayContent = { type: string; [key: string]: unknown }
 
 export class OverlayManager {
@@ -52,6 +56,25 @@ export class OverlayManager {
   private clickOutsideHandlers = new Map<string, () => void>()
   private inputHandler: WebContentsInputHandler | null = null
   private inputListeners = new Map<WebContentsView, IDisposable>()
+
+  constructor(private readonly getAppearance?: () => AppSettings['appearance']) {}
+
+  private applyBrowserPopoverSurface(id: string, content: OverlayContent): OverlayContent {
+    const isContextMenu = content.type === 'menu' && THEMED_CONTEXT_MENUS.has(id)
+    const isAddressSuggestions = content.type === 'suggestions' && id === 'suggestions'
+    if (!isContextMenu && !isAddressSuggestions) return content
+
+    const appearance = this.getAppearance?.()
+    const selected = appearance?.theme
+    const colors =
+      (selected?.startsWith('custom:')
+        ? appearance?.customThemes.find((theme) => theme.id === selected.slice('custom:'.length))?.colors
+        : undefined) ?? BUILT_IN_THEME_COLORS['resistance-dog']
+    return {
+      ...content,
+      surface: { background: `hsl(${colors.card})`, foreground: `hsl(${colors.cardForeground})` },
+    }
+  }
 
   attachWindow(win: BrowserWindow, inputHandler: WebContentsInputHandler): void {
     this.detachWindow()
@@ -104,12 +127,13 @@ export class OverlayManager {
     const shouldFocus = options?.focus ?? autoDismiss
     const persistentActions = options?.persistentActions === true
 
+    const contentPayload = overlayContentEventContract.payload.parse([this.applyBrowserPopoverSurface(id, content)])
+
     // Reuse existing overlay with same id (transitions like menu -> form)
     const existing = this.active.get(id)
     if (existing) {
       existing.view.setBounds(bounds)
-      const payload = overlayContentEventContract.payload.parse([content])
-      existing.view.webContents.send(overlayContentEventContract.channel, ...payload)
+      existing.view.webContents.send(overlayContentEventContract.channel, ...contentPayload)
       existing.onAction = onAction
       existing.handlesActions = Boolean(onAction)
       existing.persistentActions = persistentActions
@@ -137,7 +161,6 @@ export class OverlayManager {
 
     view.setBounds(bounds)
     this.mainWindow.contentView.addChildView(view)
-    const contentPayload = overlayContentEventContract.payload.parse([content])
     view.webContents.send(overlayContentEventContract.channel, ...contentPayload)
 
     this.active.set(id, {

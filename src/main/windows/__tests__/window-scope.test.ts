@@ -60,7 +60,7 @@ describe('window scope', () => {
     })
 
     expect(overlayManager.attachWindow).toHaveBeenCalledWith(window, expect.any(Function))
-    expect(tabManager.attachWindow).toHaveBeenCalledWith(window, 8080, {}, expect.any(Function))
+    expect(tabManager.attachWindow).toHaveBeenCalledWith(window, 8080, {}, expect.any(Function), expect.any(Function))
     expect(window.listenerCount('closed')).toBe(1)
 
     window.emit('closed')
@@ -85,7 +85,14 @@ describe('window scope', () => {
     firstWindow.emit('closed')
     const secondScope = attachWindowScope(secondWindow as never, 9090, deps)
 
-    expect(tabManager.attachWindow).toHaveBeenNthCalledWith(2, secondWindow, 9090, {}, expect.any(Function))
+    expect(tabManager.attachWindow).toHaveBeenNthCalledWith(
+      2,
+      secondWindow,
+      9090,
+      {},
+      expect.any(Function),
+      expect.any(Function)
+    )
     expect(firstWindow.listenerCount('closed')).toBe(0)
     expect(secondWindow.listenerCount('closed')).toBe(1)
 

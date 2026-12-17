@@ -8,6 +8,7 @@
 import { Brain, Plus, Trash2 } from 'lucide-react'
 import { ActionButton } from '@/components/ui/ios/ActionButton'
 import { AppIcon } from '@/components/ui/AppIcon'
+import { sidebarPanelSurfaceClassName } from '@/components/ui/panel-styles'
 import { Toggle } from '@/features/settings/components/shared/Toggle'
 import { cn } from '@/lib/utils'
 import { useCocoonChatStore } from '@/features/cocoon/store'
@@ -37,7 +38,7 @@ export function CocoonConversationsRail({
   const sorted = [...conversations].sort((a, b) => b.updatedAt - a.updatedAt)
 
   return (
-    <aside className="m-3 flex w-[260px] shrink-0 flex-col overflow-hidden rounded-panel border border-border-subtle bg-elevation-1 shadow-panel">
+    <aside className={`m-3 flex w-[260px] shrink-0 flex-col overflow-hidden ${sidebarPanelSurfaceClassName}`}>
       <div className="flex items-center justify-center gap-2 px-4 pb-3 pt-4">
         <AppIcon name="cocoon" className="h-5 w-5 text-icon" />
         <span className="text-xl font-bold text-heading">Cocoon Ai</span>

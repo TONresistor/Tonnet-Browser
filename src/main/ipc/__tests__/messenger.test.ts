@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ServiceRegistry } from '../../services'
@@ -109,6 +110,7 @@ describe('standalone Messenger IPC', () => {
     setActive: ReturnType<typeof vi.fn>
     invalidate: ReturnType<typeof vi.fn>
   }
+  const resolveDomain = vi.fn()
   let lifecycle: DisposableStore
   const invoke = (channel: string, ...args: unknown[]) => mocks.handlers.get(channel)!({ sender: { id: 1 } }, ...args)
 
@@ -142,12 +144,53 @@ describe('standalone Messenger IPC', () => {
     mocks.emit.mockImplementation((contract, payload) => contract.payload.parse([payload]))
     lifecycle = new DisposableStore()
     registerChatHandlers({
+      walletManager: { resolveDomain },
       messengerClientManager: manager,
       lifecycleRegistrations: lifecycle,
     } as unknown as ServiceRegistry)
   })
 
   afterEach(() => lifecycle.dispose())
+
+  it('resolves canonical direct keys locally and reads only the Messenger identity of a name', async () => {
+    const peerKey = Buffer.alloc(32, 17).toString('base64url')
+    const category = createHash('sha256').update('msg_id').digest('hex')
+    const resolve = (value: string) => invoke('chat:dm:resolve', value)
+    await expect(resolve(peerKey)).resolves.toEqual({ peerKey })
+    await expect(resolve('!'.repeat(43))).rejects.toMatchObject({ code: 'INVALID_RECIPIENT' })
+    expect(resolveDomain).not.toHaveBeenCalled()
+    for (const domain of ['alice.ton', 'team_member.t.me']) {
+      resolveDomain.mockResolvedValueOnce({ text_records: { [category]: peerKey } })
+      await expect(resolve(domain.toUpperCase())).resolves.toEqual({ peerKey, domain })
+      expect(resolveDomain).toHaveBeenLastCalledWith(domain)
+    }
+    resolveDomain.mockResolvedValueOnce({ wallet: 'address', text_records: { msg_room: peerKey } })
+    await expect(resolve('alice.ton')).rejects.toMatchObject({ code: 'CHAT_NO_IDENTITY' })
+    resolveDomain.mockResolvedValueOnce({ text_records: { [category]: 'bad' } })
+    await expect(resolve('alice.ton')).rejects.toMatchObject({ code: 'INVALID_RECIPIENT' })
+    resolveDomain.mockRejectedValueOnce(new Error('offline'))
+    await expect(resolve('alice.ton')).rejects.toMatchObject({ code: 'DNS_RESOLUTION_FAILED' })
+  })
+
+  it('resolves both Messenger categories in one DNS lookup without joining or sending', async () => {
+    const peerKey = Buffer.alloc(32, 9).toString('base64url')
+    const roomKey = Buffer.alloc(32, 7).toString('base64url')
+    const id = createHash('sha256').update('msg_id').digest('hex')
+    const room = createHash('sha256').update('msg_room').digest('hex')
+    const resolve = (value: string) => invoke('chat:resolve', value)
+    await expect(resolve(peerKey)).resolves.toMatchObject({ peerKey, roomKey: peerKey })
+    expect(resolveDomain).not.toHaveBeenCalled()
+    resolveDomain.mockResolvedValueOnce({ text_records: { [id]: peerKey, [room]: roomKey } })
+    await expect(resolve('Alice.T.ME')).resolves.toEqual({ domain: 'alice.t.me', peerKey, roomKey })
+    expect(resolveDomain).toHaveBeenCalledExactlyOnceWith('alice.t.me')
+    resolveDomain.mockResolvedValueOnce({ text_records: { [room]: roomKey } })
+    await expect(resolve('team.ton')).resolves.toEqual({ domain: 'team.ton', roomKey })
+    resolveDomain.mockResolvedValueOnce({ text_records: { [id]: peerKey, [room]: 'invalid' } })
+    await expect(resolve('alice.ton')).resolves.toEqual({ domain: 'alice.ton', peerKey })
+    resolveDomain.mockResolvedValueOnce({})
+    await expect(resolve('empty.ton')).resolves.toEqual({ domain: 'empty.ton' })
+    expect(manager.request).not.toHaveBeenCalled()
+  })
 
   it('prepares the exact helper transaction and opens it only on request', async () => {
     const txUrl = `ton://transfer/${'E'.repeat(48)}?bin=abc&amount=20000000`

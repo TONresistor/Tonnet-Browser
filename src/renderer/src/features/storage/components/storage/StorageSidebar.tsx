@@ -17,6 +17,7 @@ import { browserNavigation } from '@/features/browser/navigation'
 import { ActionButton } from '@/components/ui/ios/ActionButton'
 import { Toggle } from '@/features/settings/components/shared/Toggle'
 import { AppIcon } from '@/components/ui/AppIcon'
+import { sidebarPanelSurfaceClassName } from '@/components/ui/panel-styles'
 import type { StorageBag, BagDetails } from '@shared/types'
 import type { FilterType } from './bag-filter'
 import { BagInspector } from './BagInspector'
@@ -93,7 +94,7 @@ export function StorageSidebar({
   return (
     <div
       data-storage-sidebar
-      className="m-3 flex w-[260px] shrink-0 flex-col overflow-hidden rounded-panel border border-border-subtle bg-elevation-1 shadow-panel"
+      className={`m-3 flex w-[260px] shrink-0 flex-col overflow-hidden ${sidebarPanelSurfaceClassName}`}
     >
       {bag ? (
         <BagInspector

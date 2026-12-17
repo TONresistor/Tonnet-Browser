@@ -10,6 +10,7 @@ import { resolve as resolvePath, sep } from 'path'
 import { generateFileBrowserPage, generateLoadingPage } from './file-browser'
 import { escapeHtml, loadDataHtml } from './page-templates'
 import { renderLottieBoot } from './lottie'
+import { loadStorageFileListing } from './storage-file-browser-theme'
 import type { StorageManager } from '../storage/daemon'
 import { createLogger } from '../../shared/logger'
 import type { BagDetails } from '../../shared/types'
@@ -332,7 +333,7 @@ async function renderBag(
   const displayName = opts.domain ?? details.description ?? bagId.slice(0, 16)
   const html = generateFileBrowserPage(displayName, bagId, details.files, '/', basePath)
   state.fileBrowserCache.set(view.webContents.id, html)
-  await loadDataHtml(view.webContents, html)
+  await loadStorageFileListing(view.webContents, html)
 }
 
 export async function loadStorageBag(
@@ -348,7 +349,7 @@ export async function loadStorageBag(
   if (useCache) {
     const cached = state.fileBrowserCache.get(view.webContents.id)
     if (cached) {
-      await loadDataHtml(view.webContents, cached)
+      await loadStorageFileListing(view.webContents, cached)
       return
     }
   }

@@ -249,10 +249,7 @@ function WalletReceiveTransition({ address, receiving, compact, card }: WalletRe
   return (
     <div className="@container">
       <div
-        className={cn(
-          'grid items-start [perspective:900px]',
-          compact ? 'min-h-[max(12rem,calc(100cqw*205/336))]' : 'min-h-56'
-        )}
+        className={cn('grid items-start [perspective:900px]', compact ? 'min-h-[calc(100cqw*205/336)]' : 'min-h-56')}
       >
         {(!receiving || flipping) && (
           <div ref={balanceFace} inert={receiving} className="col-start-1 row-start-1 min-w-0">

@@ -1,8 +1,8 @@
 {
-  "title": "DNS Lookup",
+  "title": "TON DNS",
   "searchPlaceholder": "Enter .ton domain...",
   "searching": "Resolving...",
-  "empty": "Enter a .ton domain to look up its records",
+  "empty": "Search for a .ton name to check availability and view its records.",
   "notFound": "Domain not found or has no records",
   "error": "Failed to resolve domain",
   "fields": {
@@ -25,5 +25,42 @@
   "actions": {
     "visit": "Visit",
     "sendTo": "Send to this address"
+  },
+  "search": "Search",
+  "days_one": "{{count}} day",
+  "days_other": "{{count}} days",
+  "states": {
+    "available": "Available",
+    "taken": "Taken",
+    "auction": "In auction",
+    "expired": "Expired",
+    "reserved": "Unavailable"
+  },
+  "owner": "Owner",
+  "bidder": "Highest bidder",
+  "leading": "You are the highest bidder",
+  "highest": "Current bid",
+  "minimum": "Minimum bid",
+  "explain": "This domain is available at open auction.\nPlace the first bid to start the auction.",
+  "raise": "A new bid must be at least 5% higher than the current bid.",
+  "reserved": "This name is unavailable for registration.",
+  "expires": "Expires on {{date}}",
+  "expired": "Expired on {{date}}",
+  "duration": "Auction duration",
+  "ends": "Auction ends in",
+  "yourBid": "Your bid (GRAM)",
+  "waiting": "Checking bid…",
+  "review": "Review bid",
+  "bid": "Place a bid",
+  "start": "Place a bid to start the auction",
+  "openWallet": "Open wallet",
+  "records": "DNS Records",
+  "result": {
+    "wallet": "Open your wallet, unlock it and verify your backup to bid.",
+    "balance": "Insufficient wallet balance.",
+    "pending": "A transaction is pending. Check your wallet history before trying again.",
+    "submitted": "Bid sent. Check the auction to see the latest highest bid.",
+    "changed": "The auction changed. Check the new minimum before bidding.",
+    "failed": "Could not verify the bid. Check your wallet and connection."
   }
 }

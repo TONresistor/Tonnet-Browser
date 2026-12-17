@@ -23,7 +23,7 @@ describe('theme model', () => {
   })
 
   it('creates a detached duplicate draft', () => {
-    const original = createThemeFromBase('utya-duck', 'Sunny')
+    const original = createThemeFromBase('light', 'Sunny')
     const duplicate = duplicateThemeDraft(original, '(Copy)')
 
     expect(duplicate.id).not.toBe(original.id)

@@ -29,8 +29,7 @@
       "description": "Choisissez le jeu de couleurs",
       "resistanceDog": "Resistance Dog",
       "resistanceDogDesc": "Thème bleu foncé (par défaut)",
-      "utyaDuck": "Utya Duck",
-      "utyaDuckDesc": "Thème jaune vif"
+      "lightBaseDesc": "Fond blanc avec des touches de bleu"
     },
     "customThemes": {
       "title": "Thèmes personnalisés",
@@ -234,8 +233,9 @@
     "exportBookmarks": "Exporter les favoris",
     "exportBookmarksDesc": "Télécharger les favoris au format JSON",
     "export": "Exporter",
-    "resetBookmarks": "Réinitialiser les favoris",
-    "resetBookmarksDesc": "Restaurer les favoris et dossiers par défaut",
+    "resetBookmarks": "Supprimer tous les favoris et dossiers",
+    "resetBookmarksDesc": "Cette action est définitive.",
+    "resetBookmarksAction": "Tout supprimer",
     "reset": "Réinitialiser",
     "searchPlaceholder": "Rechercher dans les favoris...",
     "folders": "Dossiers",

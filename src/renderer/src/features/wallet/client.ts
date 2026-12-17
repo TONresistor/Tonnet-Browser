@@ -30,6 +30,7 @@ export const walletClient = {
       ? window.electron.wallet.importWallet(mnemonic, password, walletVersion, additional)
       : window.electron.wallet.importWallet(mnemonic, password, walletVersion),
   exportMnemonic: (password?: string, id?: string) => window.electron.wallet.exportMnemonic(password, id),
+  estimateReserveKeyFee: () => window.electron.wallet.estimateReserveKeyFee(),
   publishReserveKeys: (password?: string) => window.electron.wallet.publishReserveKeys(password),
   deleteWallet: (password: string, id?: string) => window.electron.wallet.deleteWallet(password, id),
   unlock: (password: string, previousPassword?: string) =>
@@ -71,7 +72,12 @@ export const walletClient = {
   resolveRecipient: (recipient: string) => window.electron.wallet.resolveRecipient(recipient),
   getHistory: (limit?: number) => window.electron.wallet.getHistory(limit),
   getJettons: (offset: number) => window.electron.wallet.getJettons(offset),
+  changeNftDns: (request: Parameters<typeof window.electron.wallet.changeNftDns>[0]) =>
+    window.electron.wallet.changeNftDns(request),
+  nftDns: (address: string) => window.electron.wallet.nftDns(address),
   getNfts: (offset: number) => window.electron.wallet.getNfts(offset),
+  getWonDnsAuctions: (session: number) => window.electron.wallet.getNfts({ wonForSession: session }),
+  getNftThumbnail: (key: string) => window.electron.wallet.getNftThumbnail(key),
   clearHistory: () => window.electron.wallet.clearHistory(),
   approvePayment: (paymentId: string) => window.electron.wallet.approvePayment(paymentId),
   rejectPayment: (paymentId: string) => window.electron.wallet.rejectPayment(paymentId),

@@ -24,24 +24,3 @@
 .settings-sidebar-scroll::-webkit-scrollbar {
   display: none;
 }
-
-@keyframes msgSlideInRight {
-  from {
-    transform: translateX(16px);
-    opacity: 0;
-  }
-  to {
-    transform: translateX(0);
-    opacity: 1;
-  }
-}
-
-.msg-view-enter {
-  animation: msgSlideInRight 0.18s ease-out;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .msg-view-enter {
-    animation: none;
-  }
-}

@@ -182,8 +182,7 @@
       "description": "Choose color scheme",
       "resistanceDog": "Resistance Dog",
       "resistanceDogDesc": "Dark blue theme (default)",
-      "utyaDuck": "Utya Duck",
-      "utyaDuckDesc": "Bright yellow theme"
+      "lightBaseDesc": "White background with blue accents"
     },
     "customThemes": {
       "title": "Custom Themes",
@@ -387,8 +386,9 @@
     "exportBookmarks": "Export bookmarks",
     "exportBookmarksDesc": "Download bookmarks as JSON file",
     "export": "Export",
-    "resetBookmarks": "Reset bookmarks",
-    "resetBookmarksDesc": "Restore default bookmarks and folders",
+    "resetBookmarks": "Delete all bookmarks and folders",
+    "resetBookmarksDesc": "This action cannot be undone.",
+    "resetBookmarksAction": "Delete all",
     "reset": "Reset",
     "searchPlaceholder": "Search bookmarks...",
     "folders": "Folders",

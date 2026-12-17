@@ -42,11 +42,8 @@ export const StorageSettingsSchema = z.object({
   uploadSpeedLimit: z.number().min(0).max(104857600).default(0),
 })
 
-// Theme: built-in names OR custom:* prefix
-const BuiltInThemeSchema = z.enum(['resistance-dog', 'utya-duck'])
-const LegacyThemeSchema = z.enum(['midnight-blue', 'canard-yellow'])
-const CustomThemeIdSchema = z.string().startsWith('custom:')
-export const ThemeTypeSchema = z.union([BuiltInThemeSchema, LegacyThemeSchema, CustomThemeIdSchema])
+// Retired names are migrated on disk load, never accepted in new selections.
+export const ThemeTypeSchema = z.union([z.literal('resistance-dog'), z.string().startsWith('custom:')])
 
 const ThemeColorShape = Object.fromEntries(THEME_TOKEN_KEYS.map((key) => [key, z.string()])) as Record<
   ThemeColorKey,

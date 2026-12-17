@@ -25,7 +25,7 @@ describe('theme workspace store', () => {
   })
 
   it('only clears a draft through an explicit back action', () => {
-    const theme = createThemeFromBase('utya-duck', 'Draft')
+    const theme = createThemeFromBase('light', 'Draft')
     useThemeWorkspaceStore.getState().editTheme(theme)
     useThemeWorkspaceStore.getState().backToLibrary()
 

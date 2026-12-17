@@ -7,17 +7,13 @@ import { useState, FormEvent } from 'react'
 import { browserClient } from '@/features/browser/client'
 import Lottie from 'lottie-react'
 import explorerAnimation from '@/assets/explorer.json'
-import explorerYellowAnimation from '@/assets/explorer-yellow.json'
 import tonIcon from '@/assets/ton.png'
 import { processNavigationInput } from '@/lib/url-utils'
-import { usePreferences } from '@/features/settings/preferences-store'
 import { useTranslation } from 'react-i18next'
 
 export function StartPage() {
   const { t } = useTranslation('pages')
   const [searchInput, setSearchInput] = useState('')
-  const { theme } = usePreferences()
-  const currentExplorerAnimation = theme === 'utya-duck' ? explorerYellowAnimation : explorerAnimation
 
   const handleSearch = (e: FormEvent) => {
     e.preventDefault()
@@ -31,7 +27,7 @@ export function StartPage() {
 
   return (
     <div className="relative flex flex-col items-center justify-center h-full w-full bg-background-secondary">
-      <Lottie animationData={currentExplorerAnimation} className="w-[280px] h-[280px] mb-8" loop autoplay />
+      <Lottie animationData={explorerAnimation} className="w-[280px] h-[280px] mb-8" loop autoplay />
 
       <p className="text-heading text-2xl font-bold mb-8">{t('start.subtitle')}</p>
 

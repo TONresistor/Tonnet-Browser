@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { validateSettings, validateCategoryValues } from '../validation'
+import { validateSettings, validateCategoryValues, isValidSettingsObject } from '../validation'
 import { WalletSettingsSchema, WalletSettingsPartialSchema } from '../../../shared/schemas'
 
 describe('validateSettings', () => {
@@ -94,15 +94,18 @@ describe('validateSettings', () => {
   })
 
   describe('theme validation', () => {
-    it('accepts built-in theme names', () => {
+    it('accepts the default built-in theme', () => {
       expect(validateSettings({ appearance: { theme: 'resistance-dog' } }).valid).toBe(true)
-      expect(validateSettings({ appearance: { theme: 'utya-duck' } }).valid).toBe(true)
     })
 
-    it('accepts legacy theme names (migration)', () => {
-      expect(validateSettings({ appearance: { theme: 'midnight-blue' } }).valid).toBe(true)
-      expect(validateSettings({ appearance: { theme: 'canard-yellow' } }).valid).toBe(true)
-    })
+    it.each(['utya-duck', 'canard-yellow', 'midnight-blue', 'light'])(
+      'rejects non-selectable %s in new settings',
+      (theme) => {
+        expect(validateSettings({ appearance: { theme } }).valid).toBe(false)
+        expect(validateCategoryValues('appearance', { theme }).valid).toBe(false)
+        expect(isValidSettingsObject({ appearance: { theme } })).toBe(false)
+      }
+    )
 
     it('accepts custom theme IDs with custom: prefix', () => {
       expect(validateSettings({ appearance: { theme: 'custom:myTheme' } }).valid).toBe(true)

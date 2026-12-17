@@ -187,24 +187,17 @@ export function migrateSettings(raw: unknown): { migrated: boolean; data: unknow
   }
 }
 
-// Migrate legacy theme names to current ones (pre-Zod; the schema still accepts
-// the legacy literals, so rewriting here removes them from disk on next persist).
-const LEGACY_THEME_MAP: Record<string, string> = {
-  'midnight-blue': 'resistance-dog',
-  'canard-yellow': 'utya-duck',
-}
+// Rewrite retired presets before validation so the rest of the profile is preserved.
+const RETIRED_THEMES = new Set(['midnight-blue', 'canard-yellow', 'utya-duck'])
+
 export function migrateTheme(raw: unknown): { migrated: boolean; data: unknown } {
-  if (!raw || typeof raw !== 'object') return { migrated: false, data: raw }
-  const obj = raw as Record<string, unknown>
-  const appearance = obj.appearance as Record<string, unknown> | undefined
-  const theme = appearance?.theme
-  if (typeof theme === 'string' && LEGACY_THEME_MAP[theme]) {
-    return {
-      migrated: true,
-      data: { ...obj, appearance: { ...appearance, theme: LEGACY_THEME_MAP[theme] } },
-    }
+  if (!isPlainObject(raw) || !isPlainObject(raw.appearance)) return { migrated: false, data: raw }
+  const { theme } = raw.appearance
+  if (typeof theme !== 'string' || !RETIRED_THEMES.has(theme)) return { migrated: false, data: raw }
+  return {
+    migrated: true,
+    data: { ...raw, appearance: { ...raw.appearance, theme: 'resistance-dog' } },
   }
-  return { migrated: false, data: raw }
 }
 
 export function migrateThemeColors(raw: unknown): { migrated: boolean; data: unknown } {

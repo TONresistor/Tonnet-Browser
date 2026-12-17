@@ -162,11 +162,7 @@ export function StoragePage() {
   )
 
   return (
-    <div
-      className="flex h-full bg-background-secondary"
-      style={{ fontFamily: 'Inter, sans-serif' }}
-      onPointerDown={handlePagePointerDown}
-    >
+    <div className="flex h-full bg-background-secondary" onPointerDown={handlePagePointerDown}>
       {/* Floating detached sidebar */}
       <StorageSidebar
         filter={filter}

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { walletClient } from '../client'
 import { useWalletStore } from '../store'
-import { ArrowUp, ArrowDown, Globe } from 'lucide-react'
+import { ArrowUp, ArrowDown, Globe, ShieldCheck } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatJettonBalance, formatTonAmount } from '@/lib/ton-utils'
 import { InsetGroup } from '@/components/ui/ios/InsetGroup'
+import { AuctionIcon } from '@/components/ui/AppIcon'
 import { AddressChip } from '@/components/ui/ios/AddressChip'
 import { useTranslation } from 'react-i18next'
 import type { WalletTransaction } from '@shared/types'
@@ -77,12 +78,19 @@ export function TransactionDetailView({
 
   const isReceive = transaction.type === 'receive'
   const isX402 = transaction.type === 'x402'
-  const Icon = isX402 ? Globe : isReceive ? ArrowDown : ArrowUp
+  const hashes = transaction.reserveKeyHashes
+  const Icon = hashes ? ShieldCheck : isX402 ? Globe : isReceive ? ArrowDown : ArrowUp
   const amountColor = isReceive ? 'text-success' : 'text-foreground'
   const amountPrefix = isReceive ? '+' : '-'
   const jetton = transaction.jetton
   const nft = transaction.nft
-  const title = nft ? t('nfts.received') : t(`history.types.${transaction.type}`)
+  const title = transaction.dnsAuctionDomain
+    ? t(isReceive ? 'history.auctionRefund' : 'history.auction')
+    : hashes
+      ? t('reserveKeys.activity')
+      : nft
+        ? t(isReceive ? 'nfts.received' : 'nfts.sent')
+        : t(`history.types.${transaction.type}`)
   const from = isReceive ? (nft?.sender ?? jetton?.sender ?? transaction.address) : selfAddress
   const to = isReceive ? selfAddress : transaction.address
 
@@ -98,17 +106,23 @@ export function TransactionDetailView({
             isReceive ? 'bg-success' : 'bg-primary'
           )}
         >
-          <Icon
-            className={cn('text-identity-foreground', compact ? 'h-5 w-5' : 'h-6 w-6')}
-            strokeWidth={2.5}
-            aria-hidden="true"
-          />
+          {transaction.dnsAuctionDomain ? (
+            <AuctionIcon className="size-7 text-identity-foreground" />
+          ) : (
+            <Icon
+              className={cn('text-identity-foreground', compact ? 'h-5 w-5' : 'h-6 w-6')}
+              strokeWidth={2.5}
+              aria-hidden="true"
+            />
+          )}
         </div>
         <p className="text-[13px] font-medium text-muted-foreground">{title}</p>
-        {nft ? (
+        {hashes && transaction.status === 'confirmed' ? (
+          <p className="text-center text-sm text-success">{t('reserveKeys.confirmed')}</p>
+        ) : nft ? (
           <div className="min-w-0 max-w-full text-center">
             <p className="break-words text-xl font-semibold text-foreground" dir="auto">
-              {nft.name ?? t('tabs.nfts')}
+              {nft.name ?? nft.address}
             </p>
             {nft.collection && (
               <p className="break-words text-sm text-muted-foreground" dir="auto">
@@ -143,6 +157,13 @@ export function TransactionDetailView({
 
       <div className="space-y-4">
         <InsetGroup>
+          {transaction.dnsAuctionDomain && (
+            <DetailRow label={t('history.domain')} compact={compact}>
+              <bdi dir="ltr" title={transaction.dnsAuctionDomain}>
+                {transaction.dnsAuctionDomain}
+              </bdi>
+            </DetailRow>
+          )}
           <DetailRow label={t('detail.from', { defaultValue: 'From' })} compact={compact}>
             <AddressChip
               address={from}
@@ -163,12 +184,24 @@ export function TransactionDetailView({
               className="bg-transparent px-0"
             />
           </DetailRow>
+          {hashes &&
+            [
+              ['ML-DSA-44', hashes.mlHash],
+              ['SLH-DSA-SHA2-192s', hashes.slhHash],
+            ].map(([name, hash]) => (
+              <div key={name} className="space-y-1 border-b border-border-subtle px-4 py-3 text-[13px] last:border-0">
+                <p className="text-muted-foreground">{name} (SHA-512)</p>
+                <p dir="ltr" className="select-text break-all font-mono">
+                  {hash}
+                </p>
+              </div>
+            ))}
           {isX402 && transaction.x402Domain && (
             <DetailRow label={t('detail.site', { defaultValue: 'Site' })} compact={compact}>
               {transaction.x402Domain}
             </DetailRow>
           )}
-          {transaction.comment && (
+          {transaction.comment && !transaction.dnsAuctionDomain && (
             <DetailRow label={t('detail.comment', { defaultValue: 'Comment' })} compact={compact}>
               {transaction.comment}
             </DetailRow>

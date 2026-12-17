@@ -26,7 +26,11 @@ export const WalletTransactionSchema = z.object({
   execution: z.enum(['succeeded', 'failed', 'partial', 'unknown']).optional(),
   operationId: z.string().optional(),
   operationState: z.string().optional(),
+  dnsAuctionDomain: z.string().max(130).optional(),
   reserveKeyRegistration: z.boolean().optional(),
+  reserveKeyHashes: z
+    .object({ mlHash: z.string().regex(/^[a-f0-9]{128}$/), slhHash: z.string().regex(/^[a-f0-9]{128}$/) })
+    .optional(),
   jetton: z
     .object({
       master: z.string().min(1),
@@ -268,16 +272,18 @@ const WalletSendJettonSchema = z.object({
 })
 export type WalletSendJetton = z.infer<typeof WalletSendJettonSchema>
 
+const transferComment = z
+  .string()
+  .refine((value) => new TextEncoder().encode(value).length <= WALLET_MAX_COMMENT_BYTES)
+  .optional()
+
 export const walletSendContract = defineRequest({
   ...mainBase,
   channel: WALLET_CONTRACT_CHANNELS.send,
   input: z.tuple([
     z.string().min(1).max(1_024),
     z.string().regex(/^\d+$/),
-    z
-      .string()
-      .refine((value) => new TextEncoder().encode(value).length <= WALLET_MAX_COMMENT_BYTES)
-      .optional(),
+    transferComment,
     z.boolean().optional(),
     z.string().uuid().optional(),
     WalletSendJettonSchema.optional(),
@@ -432,12 +438,15 @@ export const walletGetJettonsContract = defineRequest({
   ]),
   errors: ['WALLET_JETTONS_FAILED', 'WALLET_LOCKED', 'WALLET_UNAVAILABLE', 'IDENTITY_CHANGED'],
 })
+const thumbnailKey = z.string().regex(/^[a-f0-9]{64}$/)
 const WalletNftSchema = z.object({
   address: z.string().min(1),
   name: z.string().optional(),
   collection: z.string().optional(),
   thumbnail: z.string().optional(),
+  thumbnailKey: thumbnailKey.optional(),
   description: z.string().optional(),
+  dnsKind: z.enum(['ton', 'telegram']).optional(),
   collectionDescription: z.string().optional(),
   collectionAddress: z.string().optional(),
   ownerAddress: z.string().optional(),
@@ -447,19 +456,97 @@ const WalletNftSchema = z.object({
 })
 export type WalletNft = z.infer<typeof WalletNftSchema>
 
+const nftAddress = z.string().min(1).max(80)
+const dnsKey = z.string().regex(/^[a-f0-9]{64}$/)
+const dnsRevision = z.union([dnsKey, z.literal('empty')])
+const nftSession = z.number().int().nonnegative().safe()
+const nftDnsRecord = z.object({
+  key: dnsKey,
+  kind: z.enum(['wallet', 'adnl', 'siteStorage', 'storageBag', 'messenger', 'resolver', 'text', 'unknown']),
+  value: z.string(),
+})
+export const walletNftDnsContract = defineRequest({
+  ...mainBase,
+  channel: WALLET_CONTRACT_CHANNELS.nftDns,
+  input: z.tuple([nftAddress]),
+  output: z.object({
+    name: z.string(),
+    renewAt: z.number().int().positive().nullable(),
+    kind: z.enum(['ton', 'telegram']),
+    session: nftSession,
+    revision: dnsRevision,
+    claimable: z.boolean().optional(),
+    editable: z.boolean(),
+    records: z.array(nftDnsRecord),
+  }),
+  errors: ['WALLET_DNS_FAILED', 'IDENTITY_CHANGED', 'WALLET_LOCKED', 'BRIDGE_DISCONNECTED'],
+})
+export type WalletNftDnsInfo = z.infer<typeof walletNftDnsContract.output>
+const nftDnsAction = z.discriminatedUnion('op', [
+  z
+    .object({
+      op: z.literal('set'),
+      kind: z.enum(['wallet', 'adnl', 'siteStorage', 'storageBag', 'messenger', 'resolver', 'text']),
+      key: dnsKey.optional(),
+      category: z.string().min(1).max(126).optional(),
+      value: z.string().max(8192),
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal('transfer'),
+      recipient: nftAddress,
+      comment: transferComment,
+      encrypted: z.boolean().optional(),
+    })
+    .strict(),
+  z.object({ op: z.literal('claim'), name: z.string().max(130) }).strict(),
+  z.object({ op: z.literal('renew'), expectedDate: z.number().int().positive().safe() }).strict(),
+  z.object({ op: z.literal('delete'), key: dnsKey }).strict(),
+])
+export const walletChangeNftDnsContract = defineRequest({
+  ...mainBase,
+  channel: WALLET_CONTRACT_CHANNELS.changeNftDns,
+  redaction: 'secret',
+  input: z.tuple([
+    z.object({ address: nftAddress, session: nftSession, revision: dnsRevision, action: nftDnsAction }).strict(),
+  ]),
+  output: z.enum(['confirmed', 'pending', 'cancelled']),
+  errors: [
+    'WALLET_DNS_FAILED',
+    'INVALID_DNS_RECORD',
+    'ENCRYPTED_COMMENT_UNAVAILABLE',
+    'DNS_CHANGED',
+    'IDENTITY_CHANGED',
+    'WALLET_LOCKED',
+    'WALLET_BACKUP_REQUIRED',
+    'BRIDGE_DISCONNECTED',
+    'INSUFFICIENT_BALANCE',
+    'TRANSACTION_PENDING',
+  ],
+})
+export type WalletNftDnsRequest = z.infer<typeof walletChangeNftDnsContract.input>[0]
 export const walletGetNftsContract = defineRequest({
   ...mainBase,
   channel: WALLET_CONTRACT_CHANNELS.getNfts,
-  input: z.tuple([z.number().int().nonnegative().safe()]),
+  input: z.tuple([z.union([z.number().int().nonnegative().safe(), z.object({ wonForSession: nftSession }).strict()])]),
   output: z.discriminatedUnion('status', [
     z.object({ status: z.literal('disabled') }),
     z.object({
       status: z.literal('ready'),
+      session: nftSession,
       nfts: z.array(WalletNftSchema),
       nextOffset: z.number().int().positive().safe().nullable(),
     }),
   ]),
   errors: ['WALLET_NFTS_FAILED', 'WALLET_LOCKED', 'WALLET_UNAVAILABLE', 'IDENTITY_CHANGED'],
+})
+export const walletGetNftThumbnailContract = defineRequest({
+  ...mainBase,
+  channel: WALLET_CONTRACT_CHANNELS.getNftThumbnail,
+  input: z.tuple([thumbnailKey]),
+  output: z.string().startsWith('data:image/').nullable(),
+  errors: ['IDENTITY_CHANGED', 'WALLET_LOCKED'],
 })
 export const walletClearHistoryContract = defineRequest({
   ...mainBase,
@@ -547,6 +634,14 @@ export const walletExportMnemonicContract = defineRequest({
   output: z.object({ mnemonic: RecoveryMnemonicSchema }),
   errors: ['USER_CANCELLED', 'INVALID_PASSWORD', 'MNEMONIC_UNAVAILABLE'],
   redaction: 'secret',
+})
+export const walletEstimateReserveKeyFeeContract = defineRequest({
+  ...mainBase,
+  channel: WALLET_CONTRACT_CHANNELS.estimateReserveKeyFee,
+  rateLimit: { kind: 'fixed-window', maxRequests: 5, windowMs: 5000, key: 'sender' },
+  input: z.tuple([]),
+  output: z.string().regex(/^[1-9]\d*$/),
+  errors: ['TRANSFER_PREFLIGHT_FAILED', 'INSUFFICIENT_BALANCE', 'BRIDGE_DISCONNECTED', 'WALLET_BACKUP_REQUIRED'],
 })
 export const walletPublishReserveKeysContract = defineRequest({
   ...mainBase,
@@ -659,6 +754,48 @@ export const walletSensitiveDisplayContract = defineRequest({
   errors: ['SENSITIVE_DISPLAY_FAILED'],
   redaction: 'sensitive',
 })
+const auctionDomain = z
+  .string()
+  .max(130)
+  .regex(/^[a-z0-9][a-z0-9-]{2,124}[a-z0-9]\.ton$/)
+const bidAmount = z.string().regex(/^[1-9][0-9]{0,18}$/)
+const auctionTime = z.number().int().positive().safe()
+export const dnsLookupContract = defineRequest({
+  ...mainBase,
+  channel: WALLET_CONTRACT_CHANNELS.dnsLookup,
+  input: z.tuple([auctionDomain]),
+  output: z.object({
+    state: z.enum(['available', 'auction', 'taken', 'expired', 'reserved']),
+    item: z.string(),
+    owner: z.string().optional(),
+    minimum: bidAmount.optional(),
+    highest: z.string().optional(),
+    bidder: z.string().optional(),
+    end: auctionTime.optional(),
+    duration: auctionTime.optional(),
+  }),
+  errors: ['BRIDGE_DISCONNECTED', 'DNS_RESOLUTION_FAILED'],
+})
+export type DnsListing = z.infer<typeof dnsLookupContract.output>
+export const dnsBidContract = defineRequest({
+  ...mainBase,
+  channel: WALLET_CONTRACT_CHANNELS.dnsBid,
+  input: z.tuple([
+    z
+      .object({
+        domain: auctionDomain,
+        amount: bidAmount,
+        state: z.enum(['available', 'auction']),
+        minimum: bidAmount,
+        end: auctionTime.optional(),
+      })
+      .strict(),
+  ]),
+  output: z.enum(['submitted', 'pending', 'cancelled', 'changed', 'wallet', 'balance', 'failed']),
+  errors: ['BRIDGE_DISCONNECTED', 'DNS_BID_FAILED'],
+})
+export type DnsBid = z.infer<typeof dnsBidContract.input>[0]
+
 export const dnsResolveContract = defineRequest({
   ...mainBase,
   channel: WALLET_CONTRACT_CHANNELS.dnsResolve,
@@ -752,7 +889,10 @@ export const WALLET_REQUEST_CONTRACTS = [
   walletExecuteSwapContract,
   walletGetHistoryContract,
   walletGetJettonsContract,
+  walletChangeNftDnsContract,
+  walletNftDnsContract,
   walletGetNftsContract,
+  walletGetNftThumbnailContract,
   walletClearHistoryContract,
   walletExportKeyContract,
   walletApprovePaymentContract,
@@ -761,6 +901,7 @@ export const WALLET_REQUEST_CONTRACTS = [
   walletImportContract,
   walletDiscoverAccountsContract,
   walletExportMnemonicContract,
+  walletEstimateReserveKeyFeeContract,
   walletPublishReserveKeysContract,
   walletDeleteContract,
   walletUnlockContract,
@@ -771,5 +912,7 @@ export const WALLET_REQUEST_CONTRACTS = [
   walletChangePasswordContract,
   walletPageOpenContract,
   walletSensitiveDisplayContract,
+  dnsLookupContract,
+  dnsBidContract,
   dnsResolveContract,
 ] as const

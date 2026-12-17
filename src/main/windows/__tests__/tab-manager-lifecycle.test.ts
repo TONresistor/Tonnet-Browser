@@ -65,6 +65,7 @@ vi.mock('../tabs-bounds', () => ({
   updateViewBounds: vi.fn(),
   updateSidebarBounds: vi.fn(),
   invalidateAppearanceCache: vi.fn(),
+  setBookmarksBarVisibility: vi.fn(),
 }))
 vi.mock('../tabs-security', () => ({
   setupSecurityHandlers,

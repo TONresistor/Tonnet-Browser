@@ -28,8 +28,7 @@
       "description": "Wähle das Farbschema",
       "resistanceDog": "Resistance Dog",
       "resistanceDogDesc": "Dunkelblaues Design (Standard)",
-      "utyaDuck": "Utya Duck",
-      "utyaDuckDesc": "Hellgelbes Design"
+      "lightBaseDesc": "Weißer Hintergrund mit blauen Akzenten"
     },
     "customThemes": {
       "title": "Benutzerdefinierte Designs",
@@ -217,8 +216,9 @@
     "exportBookmarks": "Lesezeichen exportieren",
     "exportBookmarksDesc": "Lesezeichen als JSON-Datei herunterladen",
     "export": "Exportieren",
-    "resetBookmarks": "Lesezeichen zurücksetzen",
-    "resetBookmarksDesc": "Standard-Lesezeichen und -Ordner wiederherstellen",
+    "resetBookmarks": "Alle Lesezeichen und Ordner löschen",
+    "resetBookmarksDesc": "Dieser Vorgang kann nicht rückgängig gemacht werden.",
+    "resetBookmarksAction": "Alles löschen",
     "reset": "Zurücksetzen",
     "searchPlaceholder": "Lesezeichen durchsuchen...",
     "folders": "Ordner",

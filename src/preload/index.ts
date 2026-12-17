@@ -13,6 +13,9 @@ import type { BridgeConfig } from '../shared/bridge-config'
 import type { bookmarksLoadContract, bookmarksSaveContract, BookmarksData } from '../shared/ipc-contract/bookmarks'
 import type { IpcRequestContract, RequestArgs, RequestResult } from '../shared/ipc-contract/definition'
 import type {
+  dnsLookupContract,
+  dnsBidContract,
+  DnsBid,
   dnsResolveContract,
   walletApprovePaymentContract,
   walletClearHistoryContract,
@@ -21,11 +24,16 @@ import type {
   walletDeleteContract,
   walletExportKeyContract,
   walletExportMnemonicContract,
+  walletEstimateReserveKeyFeeContract,
   walletPublishReserveKeysContract,
   walletGetBalanceContract,
   walletGetHistoryContract,
   walletGetJettonsContract,
+  walletChangeNftDnsContract,
+  WalletNftDnsRequest,
+  walletNftDnsContract,
   walletGetNftsContract,
+  walletGetNftThumbnailContract,
   walletGetStateContract,
   walletGetSnapshotContract,
   walletSelectAccountContract,
@@ -126,6 +134,7 @@ import type {
 } from '../shared/ipc-contract/bridge'
 import type {
   sidebarWidthContract,
+  bookmarksBarVisibilityContract,
   walletSidebarWidthContract,
   windowCloseContract,
   windowMaximizeContract,
@@ -140,6 +149,8 @@ import type {
   chatDetectDomainsContract,
   chatDisconnectContract,
   chatLeaveContract,
+  chatResolveContract,
+  chatDmResolveContract,
   chatDmSendContract,
   chatDiscardPendingContract,
   chatMutateContract,
@@ -294,6 +305,8 @@ const electronAPI = {
     invokeChannel<typeof sidebarWidthContract>(IPC_CHANNELS.UPDATE_SIDEBAR_WIDTH, width),
   updateWalletSidebarWidth: (width: number) =>
     invokeChannel<typeof walletSidebarWidthContract>(IPC_CHANNELS.UPDATE_WALLET_SIDEBAR_WIDTH, width),
+  updateBookmarksBarVisibility: (visible: boolean) =>
+    invokeChannel<typeof bookmarksBarVisibilityContract>(IPC_CHANNELS.UPDATE_BOOKMARKS_BAR_VISIBILITY, visible),
 
   // Settings
   clearBrowsingData: () => invokeChannel<typeof clearBrowsingDataContract>(IPC_CHANNELS.CLEAR_BROWSING_DATA),
@@ -413,7 +426,13 @@ const electronAPI = {
       invokeChannel<typeof walletGetHistoryContract>(IPC_CHANNELS.WALLET_GET_HISTORY, limit),
     getJettons: (offset: number) =>
       invokeChannel<typeof walletGetJettonsContract>(IPC_CHANNELS.WALLET_GET_JETTONS, offset),
-    getNfts: (offset: number) => invokeChannel<typeof walletGetNftsContract>(IPC_CHANNELS.WALLET_GET_NFTS, offset),
+    changeNftDns: (request: WalletNftDnsRequest) =>
+      invokeChannel<typeof walletChangeNftDnsContract>(IPC_CHANNELS.WALLET_CHANGE_NFT_DNS, request),
+    nftDns: (address: string) => invokeChannel<typeof walletNftDnsContract>(IPC_CHANNELS.WALLET_NFT_DNS, address),
+    getNfts: (query: RequestArgs<typeof walletGetNftsContract>[0]) =>
+      invokeChannel<typeof walletGetNftsContract>(IPC_CHANNELS.WALLET_GET_NFTS, query),
+    getNftThumbnail: (key: string) =>
+      invokeChannel<typeof walletGetNftThumbnailContract>(IPC_CHANNELS.WALLET_GET_NFT_THUMBNAIL, key),
     clearHistory: () => invokeChannel<typeof walletClearHistoryContract>(IPC_CHANNELS.WALLET_CLEAR_HISTORY),
     exportKey: () => invokeChannel<typeof walletExportKeyContract>(IPC_CHANNELS.WALLET_EXPORT_KEY),
     approvePayment: (paymentId: string) =>
@@ -437,6 +456,8 @@ const electronAPI = {
       ),
     exportMnemonic: (password?: string, id?: string) =>
       invokeChannel<typeof walletExportMnemonicContract>(IPC_CHANNELS.WALLET_EXPORT_MNEMONIC, password, id),
+    estimateReserveKeyFee: () =>
+      invokeChannel<typeof walletEstimateReserveKeyFeeContract>(IPC_CHANNELS.WALLET_ESTIMATE_RESERVE_KEY_FEE),
     publishReserveKeys: (password?: string) =>
       invokeChannel<typeof walletPublishReserveKeysContract>(IPC_CHANNELS.WALLET_PUBLISH_RESERVE_KEYS, password),
     deleteWallet: (password: string, id?: string) =>
@@ -491,6 +512,8 @@ const electronAPI = {
 
   // DNS
   dns: {
+    lookup: (domain: string) => invokeChannel<typeof dnsLookupContract>(IPC_CHANNELS.DNS_LOOKUP, domain),
+    bid: (bid: DnsBid) => invokeChannel<typeof dnsBidContract>(IPC_CHANNELS.DNS_BID, bid),
     resolve: (domain: string) => invokeChannel<typeof dnsResolveContract>(IPC_CHANNELS.DNS_RESOLVE, domain),
   },
 
@@ -499,6 +522,9 @@ const electronAPI = {
       invokeChannel<typeof chatConnectContract>(IPC_CHANNELS.CHAT_CONNECT, room, node),
     send: (roomId: string, text: string) =>
       invokeChannel<typeof chatSendContract>(IPC_CHANNELS.CHAT_SEND, roomId, text),
+    resolve: (reference: string) => invokeChannel<typeof chatResolveContract>(IPC_CHANNELS.CHAT_RESOLVE, reference),
+    dmResolve: (reference: string) =>
+      invokeChannel<typeof chatDmResolveContract>(IPC_CHANNELS.CHAT_DM_RESOLVE, reference),
     dmSend: (peerKey: string, text: string) =>
       invokeChannel<typeof chatDmSendContract>(IPC_CHANNELS.CHAT_DM_SEND, peerKey, text),
     mutate: (

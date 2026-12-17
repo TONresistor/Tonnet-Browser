@@ -39,9 +39,19 @@ export function carryLocalMetadata(local: WalletTransaction, onChain: WalletTran
     (local.reserveKeyRegistration && local.status === 'confirmed') ||
     (onChain.reserveKeyRegistration && onChain.status === 'confirmed')
   if (local.reserveKeyRegistration) onChain.reserveKeyRegistration = true
+  if (local.hash && local.hash === onChain.hash && local.reserveKeyHashes) {
+    onChain.reserveKeyHashes ??= local.reserveKeyHashes
+    onChain.fee ??= local.fee
+  }
   if (local.hash && local.hash === onChain.hash) {
+    if (local.dnsAuctionDomain && local.type === onChain.type) onChain.dnsAuctionDomain ??= local.dnsAuctionDomain
     if (local.type === 'send' && local.jetton && !onChain.jetton) onChain.address = local.address
     onChain.jetton ??= local.jetton
+    if (local.nft || onChain.nft) {
+      if (local.type === 'send' && local.nft && !onChain.nft) onChain.address = local.address
+      onChain.encryptedComment ??= local.encryptedComment
+      if (!onChain.encryptedComment) onChain.comment ??= local.comment
+    }
     onChain.nft ??= local.nft
   }
   if (local.operationId && local.operationState && !onChain.operationState) {
@@ -91,6 +101,11 @@ export function mergeHistory(
   for (const on of onChain) {
     const onCopy: WalletTransaction = { ...on }
     const onKey = historyKey(onCopy)
+
+    if (on.type === 'receive' && on.reserveKeyRegistration) {
+      byKey.delete(onKey)
+      continue
+    }
 
     // Same tx re-fetched: carry an existing x402 label forward.
     const exact = byKey.get(onKey)

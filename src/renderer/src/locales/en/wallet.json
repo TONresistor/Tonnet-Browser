@@ -157,6 +157,7 @@
     "error": "Could not load NFTs. Refresh to retry.",
     "empty": "No NFTs found.",
     "more": "Load more",
+    "sent": "NFT transfer",
     "received": "NFT received"
   },
   "send": {
@@ -200,6 +201,11 @@
     "copyAria": "Copy wallet address to clipboard"
   },
   "history": {
+    "auction": "DNS Auction",
+    "auctionRefund": "DNS Auction Refund",
+    "dnsBid": "DNS Bid",
+    "dnsRefund": "DNS Refund",
+    "domain": "Domain",
     "empty": "No transactions yet",
     "clear": "Clear History",
     "types": {
@@ -434,5 +440,45 @@
     "hash": "Hash",
     "copyHash": "Copy hash",
     "copyAddress": "Copy address"
+  },
+  "nftDns": {
+    "claim": "Claim Domain",
+    "title": "DNS Records",
+    "wallet": "Wallet address",
+    "messenger": "Messenger",
+    "resolver": "Subdomains",
+    "text": "Custom Text",
+    "unknown": "Unknown record",
+    "empty": "No records yet.",
+    "failed": "Could not verify the name or load its records. Reopen the NFT to try again.",
+    "site": "TON Site",
+    "storageBag": "TON Storage",
+    "hints": {
+      "wallet": "Address",
+      "adnl": "ADNL address",
+      "siteStorage": "Bag ID (hex)",
+      "storageBag": "HEX",
+      "resolver": "Resolver address",
+      "messenger": "Public key",
+      "text": "Value"
+    },
+    "category": "Record name",
+    "invalid": "Check the value and record name. The new value must differ from the current one.",
+    "changed": "This name changed. Reopen the NFT before continuing.",
+    "balance": "Insufficient balance for this transaction.",
+    "saving": "Waiting for confirmation…",
+    "pending": "Confirmation pending. Reopen the NFT to check its status.",
+    "error": "Could not complete the operation. Check the wallet and try again.",
+    "renew": "Renew",
+    "renewBy": "Renew by",
+    "unavailable": "Date unavailable",
+    "due": "Renewal due",
+    "transfer": "Transfer",
+    "asset": "NFT",
+    "encryptionUnavailable": "Could not encrypt the comment for this wallet. Nothing was sent.",
+    "invalidRecipient": "Enter a different mainnet wallet address.",
+    "hosting": "Hosting in TON Storage",
+    "remove": "Delete {{record}}",
+    "revert": "Reset {{record}}"
   }
 }

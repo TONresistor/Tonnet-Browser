@@ -695,6 +695,54 @@ describe('Settings Persistence', () => {
     })
   })
 
+  describe('migrateTheme()', () => {
+    it.each(['utya-duck', 'canard-yellow', 'midnight-blue', 'custom:utya-duck'])(
+      'loads %s without changing custom palettes or other preferences',
+      async (theme) => {
+        const { loadSettings, getDefaultSettings } = await import('../index')
+        const { LIGHT_BASE_COLORS } = await import('../../../shared/theme-tokens')
+        const defaults = getDefaultSettings()
+        const customTheme = {
+          id: 'utya-duck',
+          name: 'Utya Duck copy',
+          colors: { ...LIGHT_BASE_COLORS, background: '50 100% 60%', card: '52 100% 65%' },
+          isDark: false,
+          createdAt: 1,
+          updatedAt: 2,
+        }
+        const profile = {
+          ...defaults,
+          appearance: {
+            ...defaults.appearance,
+            theme,
+            customThemes: [customTheme],
+            language: 'fr',
+            defaultZoom: 120,
+            showStatusBar: false,
+            tabOrientation: 'vertical',
+          },
+          general: { ...defaults.general, homepage: 'ton://example.ton' },
+          wallet: { ...defaults.wallet, autoLockMinutes: 15 },
+        }
+        vi.mocked(existsSync).mockReturnValue(true)
+        vi.mocked(readFileSync).mockReturnValue(JSON.stringify({ schemaVersion: 4, ...profile }))
+        const expectedTheme = theme === 'custom:utya-duck' ? theme : 'resistance-dog'
+        const expected = { ...profile, appearance: { ...profile.appearance, theme: expectedTheme } }
+        expect(loadSettings()).toEqual(expected)
+        if (theme !== expectedTheme) {
+          await vi.waitFor(() => expect(atomicFile.writeFile).toHaveBeenCalledOnce())
+          const persisted = JSON.parse(atomicFile.writeFile.mock.calls[0][0])
+          expect(persisted).toEqual({ schemaVersion: 4, ...expected })
+          vi.resetModules()
+          vi.mocked(readFileSync).mockReturnValue(JSON.stringify(persisted))
+          atomicFile.writeFile.mockClear()
+          expect((await import('../index')).loadSettings()).toEqual(expected)
+        }
+        expect(atomicFile.writeFile).not.toHaveBeenCalled()
+      }
+    )
+  })
+
   describe('migrateThemeColors()', () => {
     it('migrates v1 custom themes to independent semantic roles', async () => {
       const { migrateThemeColors } = await import('../index')
@@ -784,7 +832,7 @@ describe('Settings Persistence', () => {
         ...defaults,
         schemaVersion: 3,
         general: { ...defaults.general, homepage: 'ton://example.ton' },
-        appearance: { ...defaults.appearance, theme: 'utya-duck', defaultZoom: 120 },
+        appearance: { ...defaults.appearance, defaultZoom: 120 },
         wallet: { ...defaults.wallet, autoLockMinutes: 15 },
         messenger: { networkEnabled: true },
       }

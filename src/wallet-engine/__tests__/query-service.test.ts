@@ -1,5 +1,7 @@
 import { Address, beginCell } from '@ton/core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mergeHistory } from '../history-merge'
+import { buildReserveKeyBody, RESERVE_KEY_AMOUNT } from '../reserve-keys'
 import type { DnsResolveResult } from '../schemas'
 import { WalletQueryService, type WalletQueryBridge } from '../query-service'
 
@@ -134,6 +136,28 @@ describe('WalletQueryService', () => {
       expect(current.resolveDomain).toHaveBeenCalledTimes(change === 'replacement' ? 1 : 2)
     }
   )
+
+  it('shows one key publication after refresh and retains ordinary transfers of the same value', async () => {
+    const body = buildReserveKeyBody(Address.parse(RAW), Buffer.alloc(64, 1), Buffer.alloc(64, 2))
+      .toBoc()
+      .toString('base64')
+    const message = { source: RAW, destination: RAW, value: RESERVE_KEY_AMOUNT, body }
+    const adapter = bridge({
+      getTransactions: async () => [
+        { hash: 'receipt', lt: '4', now: 10, in_msg: message },
+        { hash: 'publication', lt: '3', now: 10, out_msgs: [message] },
+        { hash: 'self', lt: '2', now: 9, in_msg: { ...message, body: undefined } },
+        { hash: 'other', lt: '1', now: 8, in_msg: { ...message, source: OTHER } },
+      ],
+    })
+    const history = await new WalletQueryService(() => adapter).fetchOnChainHistory(RAW, 10)
+    const cached = { ...history[0], reserveKeyRegistration: undefined }
+    expect(mergeHistory([cached], history, 10)).toMatchObject([
+      { hash: 'publication', type: 'send', reserveKeyRegistration: true },
+      { hash: 'self', type: 'receive' },
+      { hash: 'other', type: 'receive' },
+    ])
+  })
 
   it('converts bridge transactions and rejects malformed timestamps', () => {
     const service = new WalletQueryService(() => bridge())

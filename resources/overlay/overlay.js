@@ -518,6 +518,20 @@ function updateSelection(index) {
   selectedIndex = index
 }
 
+function applyOpaqueSurface(surface, className) {
+  if (!surface) return
+  root.classList.add(className)
+  for (const key of ['background', 'foreground']) {
+    const variable = `--overlay-surface-${key}`
+    const value = surface[key]
+    if (typeof value === 'string' && CSS.supports('color', value)) {
+      root.style.setProperty(variable, value)
+    } else {
+      root.style.removeProperty(variable)
+    }
+  }
+}
+
 window.overlayBridge.onContent((content) => {
   if (!content) {
     root.innerHTML = ''
@@ -530,22 +544,13 @@ window.overlayBridge.onContent((content) => {
   const updatingApproval = content.type === 'approval' && root.classList.contains('modal-mode') && root.childElementCount > 0
   root.className = ''
   if (content.type === 'suggestions' && content.items) {
+    applyOpaqueSurface(content.surface, 'opaque-suggestions')
     renderSuggestions(content.items)
     if (typeof content.selectedIndex === 'number') {
       updateSelection(content.selectedIndex)
     }
   } else if (content.type === 'menu' && content.items) {
-    if (content.surface) {
-      root.classList.add('opaque-menu')
-      for (const key of ['background', 'foreground']) {
-        const value = content.surface[key]
-        if (typeof value === 'string' && CSS.supports('color', value)) {
-          root.style.setProperty(`--menu-${key}`, value)
-        } else {
-          root.style.removeProperty(`--menu-${key}`)
-        }
-      }
-    }
+    applyOpaqueSurface(content.surface, 'opaque-menu')
     renderMenu(content.items)
   } else if (content.type === 'find') {
     renderFind(content)

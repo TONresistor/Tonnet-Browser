@@ -39,7 +39,7 @@ export function SwapIcon({ className }: { className?: string }) {
   )
 }
 
-const CARD_CLASS = 'space-y-2 rounded-2xl border border-border bg-[hsl(var(--elevation-2))] px-3.5 py-2.5'
+const CARD_CLASS = 'space-y-2 rounded-2xl border border-border bg-elevation-2 px-3.5 py-2.5'
 const DISPLAY_DECIMALS = 2
 const SLIPPAGE_PRESETS = [10, SWAP_SLIPPAGE_BPS, 100, 200, MAX_SWAP_SLIPPAGE_BPS]
 const SWAP_AMOUNT_INPUT = /^\d{0,25}(?:[.,]\d{0,2})?$/
@@ -63,14 +63,22 @@ function parseAmount(value: string, decimals: number): string | null {
   return units > 0n ? units.toString() : null
 }
 
-export function SwapSettingsButton({ open, onClick }: { open: boolean; onClick: () => void }) {
+export function SwapSettingsButton({
+  open,
+  onClick,
+  compact = false,
+}: {
+  open: boolean
+  onClick: () => void
+  compact?: boolean
+}) {
   const { t } = useTranslation('wallet')
   return (
     <Button
       type="button"
-      variant="ghost"
-      size="icon"
-      className="size-8 text-muted-foreground hover:text-heading aria-expanded:bg-accent aria-expanded:text-heading"
+      variant={compact ? 'toolbar' : 'ghost'}
+      size={compact ? 'iconCompact' : 'icon'}
+      className={`${compact ? '' : 'size-8 text-muted-foreground hover:text-heading '}aria-expanded:bg-accent aria-expanded:text-heading`}
       title={t('swap.settings')}
       aria-label={t('swap.settings')}
       aria-expanded={open}

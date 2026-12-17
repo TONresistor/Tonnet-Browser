@@ -2,6 +2,8 @@ import { Address } from '@ton/core'
 import { z } from 'zod'
 import type { WalletJetton, WalletNft, WalletTransaction } from '../../shared/ipc-contract/wallet'
 import { isAllowedTonIndexerEndpoint } from '../../shared/schemas'
+import { TON_DNS_ROOT_REGEX } from '../../shared/utils/ton'
+import { dnsCollection } from '../../wallet-engine'
 
 const DEFAULT_TIMEOUT_MS = 15_000
 const ANONYMOUS_REQUEST_INTERVAL_MS = 1_100
@@ -68,6 +70,22 @@ export const TonIndexerNftItemSchema = z
   })
   .passthrough()
 
+const TonDnsNameSchema = z.string().regex(TON_DNS_ROOT_REGEX)
+const WonAuctionSchema = z.object({
+  nft_item_address: z.string(),
+  domain: TonDnsNameSchema,
+  max_bid_address: z.string(),
+  auction_end_time: z.coerce.number().int().positive().safe(),
+  finished: z.literal(true),
+  nft_item: TonIndexerNftItemSchema,
+})
+
+const WonAuctionsPage = z.object({
+  auctions: z.array(z.unknown()),
+  metadata: z.record(z.string(), z.unknown()).nullish(),
+  next_cursor: z.string().nullish(),
+})
+
 const TransactionsResponseSchema = z
   .object({
     transactions: z.array(TonIndexerTransactionSchema).default([]),
@@ -106,6 +124,7 @@ const TokenMetadataSchema = z.object({
           decimals: JettonDecimalsSchema,
           _image_small: z.string().optional(),
           _image_medium: z.string().optional(),
+          domain: TonDnsNameSchema.optional().catch(undefined),
           attributes: z.unknown().optional(),
         })
         .nullish()
@@ -166,7 +185,13 @@ const NftTransferActionSchema = z.object({
       hash: z.string(),
       now: z.number().int().nonnegative(),
       total_fees: DecimalStringSchema.optional(),
-      in_msg: z.object({ source: z.string().nullish(), opcode: z.string().nullish() }).nullish(),
+      in_msg: z
+        .object({
+          source: z.string().nullish(),
+          opcode: z.string().nullish(),
+          message_content: TonIndexerMessageContentSchema.nullish(),
+        })
+        .nullish(),
     })
   ),
   details: z.object({
@@ -212,8 +237,12 @@ function getNftMetadata(
   const collection = collectionAddress
     ? getTokenMetadata(metadata, Address.parse(collectionAddress), 'nft_collections')
     : undefined
+  const dnsKind = dnsCollection(collectionAddress ?? undefined)
+  const domain =
+    dnsKind === 'ton' ? (TonDnsNameSchema.safeParse(content?.domain).data ?? nft?.extra?.domain) : undefined
   return {
-    name: nft?.name ?? DisplayNameSchema.safeParse(content?.name).data,
+    dnsKind,
+    name: domain ?? nft?.name ?? DisplayNameSchema.safeParse(content?.name).data,
     description: nft?.description ?? DescriptionSchema.safeParse(content?.description).data,
     collectionDescription: collection?.description ?? DescriptionSchema.safeParse(collectionContent?.description).data,
     collection: collection?.name ?? DisplayNameSchema.safeParse(collectionContent?.name).data,
@@ -489,6 +518,7 @@ export class TonIndexerClient {
         {
           hash: transfer.hash,
           timestamp: transfer.now * 1000,
+          body: notification?.in_msg?.message_content?.body,
           fee: notification?.total_fees,
           nft: {
             address: item.toRawString(),
@@ -499,6 +529,51 @@ export class TonIndexerClient {
         },
       ]
     })
+  }
+
+  async getWonDnsAuctions(wallet: string) {
+    const owner = Address.parse(wallet)
+    const items = new Map<string, WalletNft & { thumbnailUrl?: string; previewUrl?: string }>()
+    const cursors = new Set<string>()
+    let after: string | undefined
+    do {
+      const page = WonAuctionsPage.parse(
+        await this.http.get('/dns/activeAuctions', {
+          bidder: owner.toRawString(),
+          state: 'won',
+          include_nft_items: 'true',
+          limit: 1000,
+          ...(after && { after }),
+        })
+      )
+      for (const raw of page.auctions) {
+        const auction = WonAuctionSchema.safeParse(raw).data
+        if (!auction || auction.auction_end_time >= Math.floor(this.now() / 1000)) continue
+        const item = auction.nft_item
+        if (!item.init || item.owner_address || !item.collection_address) continue
+        if (!Address.parse(auction.max_bid_address).equals(owner)) continue
+        const address = Address.parse(item.address)
+        if (!address.equals(Address.parse(auction.nft_item_address))) continue
+        const metadata = getNftMetadata(
+          page.metadata,
+          address,
+          item.collection_address,
+          item.content,
+          item.collection?.collection_content
+        )
+        items.set(address.toRawString(), {
+          ...metadata,
+          address: address.toRawString(),
+          name: auction.domain,
+          collectionAddress: item.collection_address,
+          index: item.index ?? undefined,
+        })
+      }
+      after = page.next_cursor ?? undefined
+      if (!after || cursors.has(after)) break
+      cursors.add(after)
+    } while (after)
+    return [...items.values()]
   }
 
   async getNftItems(query: NftItemsQuery): Promise<{

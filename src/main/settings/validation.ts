@@ -17,7 +17,7 @@ import {
   CocoonSettingsPartialSchema,
   MessengerSettingsPartialSchema,
 } from '../../shared/types'
-import { hasExplicitUndefined } from '../../shared/schemas'
+import { hasExplicitUndefined, ThemeTypeSchema } from '../../shared/schemas'
 import { createLogger } from '../../shared/logger'
 const log = createLogger('settings')
 
@@ -136,13 +136,7 @@ export function isValidSettingsObject(obj: unknown): obj is Partial<AppSettings>
 
   const appearance = settings.appearance as Record<string, unknown> | undefined
   if (appearance) {
-    // Accept built-in themes, old legacy names, and custom theme IDs (custom:xxx)
-    if (appearance.theme !== undefined) {
-      const theme = appearance.theme as string
-      const isBuiltIn = ['resistance-dog', 'utya-duck', 'midnight-blue', 'canard-yellow'].includes(theme)
-      const isCustom = typeof theme === 'string' && theme.startsWith('custom:')
-      if (!isBuiltIn && !isCustom) return false
-    }
+    if (appearance.theme !== undefined && !ThemeTypeSchema.safeParse(appearance.theme).success) return false
     if (appearance.defaultZoom !== undefined && typeof appearance.defaultZoom !== 'number') return false
     // customThemes must be an array if present
     if (appearance.customThemes !== undefined && !Array.isArray(appearance.customThemes)) return false

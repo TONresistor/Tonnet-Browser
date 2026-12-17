@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useWalletStore } from '../store'
-import { useWalletNftDetail } from './TransactionList'
+import type { WalletNft } from '@shared/ipc-contract/wallet'
+import type { NftSelection } from './WalletAssetList'
 import type { WalletTransaction } from '@shared/types'
 
 export type SwapAssetSide = 'pay' | 'receive'
@@ -12,6 +13,24 @@ export type WalletContentView =
   | { kind: 'swap'; picker?: SwapAssetSide; settingsOpen?: boolean }
   | { kind: 'receive' }
   | { kind: 'transaction'; transactionId: string }
+
+function useWalletNftDetail(scope: string) {
+  const [selection, setSelection] = useState<{ nft: WalletNft; scope: string } | null>(null)
+  const sourceCard = useRef<HTMLButtonElement>(null)
+  const selectedNft = selection?.scope === scope ? selection.nft : null
+
+  useLayoutEffect(() => {
+    if (selectedNft || !sourceCard.current) return
+    sourceCard.current.focus({ preventScroll: true })
+    sourceCard.current = null
+  }, [selectedNft])
+
+  const openNft: NftSelection = (nft, card) => {
+    sourceCard.current = card
+    setSelection({ nft, scope })
+  }
+  return { selectedNft, openNft, closeNft: () => setSelection(null) }
+}
 
 export function useWalletContentView() {
   const wallet = useWalletStore(

@@ -14,17 +14,14 @@ export interface WindowScopeDeps {
 
 export function attachWindowScope(window: BrowserWindow, proxyPort: number, deps: WindowScopeDeps): IDisposable {
   let disposed = false
-  const shortcuts = new BrowserShortcutController(
-    window,
-    deps.tabManager,
-    new PageFindController(window, deps.tabManager, deps.overlayManager)
-  )
+  const pageFind = new PageFindController(window, deps.tabManager, deps.overlayManager)
+  const shortcuts = new BrowserShortcutController(window, deps.tabManager, pageFind)
   const windowInput = shortcuts.createInputHandler('window')
   const tabInput = shortcuts.createInputHandler('tab')
   const overlayInput = shortcuts.createInputHandler('overlay')
 
   deps.overlayManager.attachWindow(window, overlayInput)
-  deps.tabManager.attachWindow(window, proxyPort, deps.tabDeps, tabInput)
+  deps.tabManager.attachWindow(window, proxyPort, deps.tabDeps, tabInput, () => pageFind.reposition())
   const inputListener = onWebContents(window.webContents, 'before-input-event', windowInput)
   const contextMenu = setupMainContextMenu(window, deps.overlayManager)
 

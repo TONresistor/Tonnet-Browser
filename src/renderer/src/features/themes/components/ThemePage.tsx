@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AlertTriangle } from 'lucide-react'
-import type { BuiltInTheme, ThemeType } from '@shared/defaults'
+import type { ThemeType } from '@shared/defaults'
 import type { CustomTheme } from '@shared/types'
 import { errorMessage } from '@shared/errors'
-import { createThemeFromBase, exportThemeToJson, RESISTANCE_DOG_COLORS, UTYA_DUCK_COLORS } from '@/lib/theme-utils'
+import { createThemeFromBase, exportThemeToJson, RESISTANCE_DOG_COLORS, type ThemeBase } from '@/lib/theme-utils'
 import { downloadTextFile } from '@/lib/download'
 import { useThemeStore } from '../store'
 import { customThemeValue, duplicateThemeDraft, isThemeDraftDirty } from '../model'
@@ -63,13 +63,6 @@ export function ThemePage() {
         colors: RESISTANCE_DOG_COLORS,
         isDark: true,
       },
-      {
-        value: 'utya-duck',
-        name: t('appearance.theme.utyaDuck'),
-        description: t('appearance.theme.utyaDuckDesc'),
-        colors: UTYA_DUCK_COLORS,
-        isDark: false,
-      },
       ...customThemes.map((theme) => ({
         value: customThemeValue(theme.id),
         name: theme.name,
@@ -87,7 +80,7 @@ export function ThemePage() {
   const createDraftForChoice = useCallback(
     (choice: ThemeChoice): CustomTheme => {
       if (choice.customTheme) return { ...choice.customTheme, colors: { ...choice.customTheme.colors } }
-      if (choice.value !== 'resistance-dog' && choice.value !== 'utya-duck') {
+      if (choice.value !== 'resistance-dog') {
         throw new Error(`Cannot edit unknown theme: ${choice.value}`)
       }
       const draft = createThemeFromBase(choice.value, `${choice.name} ${t('themePage.copySuffix')}`)
@@ -177,7 +170,7 @@ export function ThemePage() {
     performWorkspaceAction(action)
   }
 
-  const chooseBase = (base: BuiltInTheme) => {
+  const chooseBase = (base: ThemeBase) => {
     const theme = createThemeFromBase(base, `${t('themeEditor.customThemePrefix')} ${customThemes.length + 1}`)
     editTheme(theme)
   }

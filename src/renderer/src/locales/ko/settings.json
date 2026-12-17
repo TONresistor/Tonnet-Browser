@@ -28,8 +28,7 @@
       "description": "색상 구성표 선택",
       "resistanceDog": "Resistance Dog",
       "resistanceDogDesc": "다크 블루 테마 (기본값)",
-      "utyaDuck": "Utya Duck",
-      "utyaDuckDesc": "밝은 노란색 테마"
+      "lightBaseDesc": "흰색 배경과 파란색 강조색"
     },
     "customThemes": {
       "title": "사용자 정의 테마",
@@ -217,8 +216,9 @@
     "exportBookmarks": "북마크 내보내기",
     "exportBookmarksDesc": "북마크를 JSON 파일로 다운로드",
     "export": "내보내기",
-    "resetBookmarks": "북마크 재설정",
-    "resetBookmarksDesc": "기본 북마크 및 폴더 복원",
+    "resetBookmarks": "모든 북마크 및 폴더 삭제",
+    "resetBookmarksDesc": "이 작업은 되돌릴 수 없습니다.",
+    "resetBookmarksAction": "모두 삭제",
     "reset": "재설정",
     "searchPlaceholder": "북마크 검색...",
     "folders": "폴더",

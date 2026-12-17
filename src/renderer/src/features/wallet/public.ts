@@ -10,6 +10,7 @@ export { discardCreatedWalletBackup, stageCreatedWalletBackup } from './store'
 export const initializeWallet = () => useWalletStore.getState().init()
 export const getWalletSessionRevision = () => useWalletStore.getState().sessionRevision
 export const useWalletCreated = () => useWalletStore((state) => state.isCreated)
+export const useWalletAddress = () => useWalletStore((state) => state.address)
 export const useWalletBalance = () => useWalletStore((state) => state.balance)
 export const sendWalletTip = (address: string, amount: string) => walletClient.send(address, amount)
 

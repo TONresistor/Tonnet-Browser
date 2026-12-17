@@ -28,8 +28,7 @@
       "description": "เลือกโทนสี",
       "resistanceDog": "Resistance Dog",
       "resistanceDogDesc": "ธีมสีน้ำเงินเข้ม (ค่าเริ่มต้น)",
-      "utyaDuck": "Utya Duck",
-      "utyaDuckDesc": "ธีมสีเหลืองสดใส"
+      "lightBaseDesc": "พื้นหลังสีขาวพร้อมส่วนเน้นสีน้ำเงิน"
     },
     "customThemes": {
       "title": "ธีมที่กำหนดเอง",
@@ -217,8 +216,9 @@
     "exportBookmarks": "ส่งออกบุ๊กมาร์ก",
     "exportBookmarksDesc": "ดาวน์โหลดบุ๊กมาร์กเป็นไฟล์ JSON",
     "export": "ส่งออก",
-    "resetBookmarks": "รีเซ็ตบุ๊กมาร์ก",
-    "resetBookmarksDesc": "กลับคืนบุ๊กมาร์กและโฟลเดอร์เริ่มต้น",
+    "resetBookmarks": "ลบบุ๊กมาร์กและโฟลเดอร์ทั้งหมด",
+    "resetBookmarksDesc": "ไม่สามารถย้อนกลับการดำเนินการนี้ได้",
+    "resetBookmarksAction": "ลบทั้งหมด",
     "reset": "รีเซ็ต",
     "searchPlaceholder": "ค้นหาบุ๊กมาร์ก...",
     "folders": "โฟลเดอร์",

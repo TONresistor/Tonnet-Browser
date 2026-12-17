@@ -93,7 +93,7 @@ describe('theme store transactions', () => {
   it('converges on the canonical appearance after Reset All', async () => {
     const { createThemeFromBase } = await import('@/lib/theme-utils')
     const { useThemeStore } = await import('../store')
-    const theme = createThemeFromBase('utya-duck', 'Temporary')
+    const theme = createThemeFromBase('light', 'Temporary')
     useThemeStore.setState({ activeTheme: `custom:${theme.id}`, customThemes: [theme], isLoaded: true })
 
     mocks.listener?.({ reset: true, settings: AppSettingsSchema.parse({}) })

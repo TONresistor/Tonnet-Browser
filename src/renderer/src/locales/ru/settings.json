@@ -28,8 +28,7 @@
       "description": "Выберите цветовую схему",
       "resistanceDog": "Resistance Dog",
       "resistanceDogDesc": "Тёмно-синяя тема (по умолчанию)",
-      "utyaDuck": "Utya Duck",
-      "utyaDuckDesc": "Ярко-жёлтая тема"
+      "lightBaseDesc": "Белый фон с синими акцентами"
     },
     "customThemes": {
       "title": "Пользовательские темы",
@@ -217,8 +216,9 @@
     "exportBookmarks": "Экспорт закладок",
     "exportBookmarksDesc": "Скачать закладки как JSON файл",
     "export": "Экспорт",
-    "resetBookmarks": "Сбросить закладки",
-    "resetBookmarksDesc": "Восстановить закладки и папки по умолчанию",
+    "resetBookmarks": "Удалить все закладки и папки",
+    "resetBookmarksDesc": "Это действие нельзя отменить.",
+    "resetBookmarksAction": "Удалить всё",
     "reset": "Сбросить",
     "searchPlaceholder": "Поиск закладок...",
     "folders": "Папки",

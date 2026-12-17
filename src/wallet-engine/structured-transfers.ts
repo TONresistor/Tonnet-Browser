@@ -48,17 +48,17 @@ export const StructuredTransferItemSchema = z.discriminatedUnion('type', [
 ])
 export type StructuredTransferItem = z.infer<typeof StructuredTransferItemSchema>
 
-function stack(result: unknown): unknown[] {
+export function stack(result: unknown): unknown[] {
   if (!result || typeof result !== 'object') throw new Error('Missing asset contract result')
   const { exit_code, stack } = result as { exit_code?: unknown; stack?: unknown }
   if ((exit_code !== 0 && exit_code !== 1) || !Array.isArray(stack)) throw new Error('Asset get method failed')
   return stack
 }
-function stackAddress(value: unknown): Address {
+export function stackAddress(value: unknown): Address {
   if (typeof value !== 'string') throw new Error('Invalid asset address')
   return Cell.fromBase64(value).beginParse().loadAddress()
 }
-function stackInteger(value: unknown): bigint {
+export function stackInteger(value: unknown): bigint {
   if (typeof value !== 'string' || !/^-?\d+$/.test(value)) throw new Error('Invalid asset integer')
   return BigInt(value)
 }
@@ -107,28 +107,36 @@ export async function resolveStructuredTransfers(
       if (stackInteger(data[0]) !== -1n || !stackAddress(data[3]).equals(sender))
         throw new Error('NFT is not owned by the connected account')
     }
-    if (target.workChain !== 0) throw new Error('Unsupported asset workchain')
-    const forward = BigInt(item.forwardAmount ?? '1')
-    const attached = BigInt(item.attachAmount ?? (50_000_000n + forward).toString())
-    if (attached <= forward || attached >= 1n << 120n)
-      throw new Error('Attached amount must cover forwarding and execution within the coin limit')
-    const body = beginCell()
-      .storeUint(item.type === 'jetton' ? 0x0f8a7ea5 : 0x5fcc3d14, 32)
-      .storeUint(BigInt(item.queryId ?? '0'), 64)
-    if (item.type === 'jetton') body.storeCoins(BigInt(item.amount))
-    body
-      .storeAddress(Address.parse(item.type === 'jetton' ? item.destination : item.newOwner))
-      .storeAddress(item.responseDestination ? Address.parse(item.responseDestination) : sender)
-      .storeMaybeRef(item.customPayload ? Cell.fromBase64(item.customPayload) : null)
-      .storeCoins(forward)
-      .storeBit(Boolean(item.forwardPayload))
-    if (item.forwardPayload) body.storeRef(Cell.fromBase64(item.forwardPayload))
-    messages.push({
-      address: target.toString({ bounceable: true }),
-      amount: attached.toString(),
-      payload: body.endCell().toBoc().toString('base64'),
-    })
+    messages.push(buildAssetTransferMessage(item, sender, target))
   }
   assertCurrent()
   return messages
+}
+
+export function buildAssetTransferMessage(
+  item: Exclude<StructuredTransferItem, { type: 'ton' }>,
+  sender: Address,
+  target: Address
+) {
+  if (target.workChain !== 0) throw new Error('Unsupported asset workchain')
+  const forward = BigInt(item.forwardAmount ?? '1')
+  const attached = BigInt(item.attachAmount ?? (50_000_000n + forward).toString())
+  if (attached <= forward || attached >= 1n << 120n)
+    throw new Error('Attached amount must cover forwarding and execution within the coin limit')
+  const body = beginCell()
+    .storeUint(item.type === 'jetton' ? 0x0f8a7ea5 : 0x5fcc3d14, 32)
+    .storeUint(BigInt(item.queryId ?? '0'), 64)
+  if (item.type === 'jetton') body.storeCoins(BigInt(item.amount))
+  body
+    .storeAddress(Address.parse(item.type === 'jetton' ? item.destination : item.newOwner))
+    .storeAddress(item.responseDestination ? Address.parse(item.responseDestination) : sender)
+    .storeMaybeRef(item.customPayload ? Cell.fromBase64(item.customPayload) : null)
+    .storeCoins(forward)
+    .storeBit(Boolean(item.forwardPayload))
+  if (item.forwardPayload) body.storeRef(Cell.fromBase64(item.forwardPayload))
+  return {
+    address: target.toString({ bounceable: true }),
+    amount: attached.toString(),
+    payload: body.endCell().toBoc().toString('base64'),
+  }
 }

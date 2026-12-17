@@ -3,13 +3,14 @@
  */
 
 import type { WalletState, WalletTransaction } from '../../../shared/types'
+import { createHash } from 'node:crypto'
 import { Address } from '@ton/core'
 import { app, systemPreferences } from 'electron'
 import { IpcBoundaryError, toError, log } from './shared'
 import { emitContractToRenderer } from '../../events/renderer-events'
 import { getMainWindow } from '../../windows/main'
 import { WALLET_HISTORY_DEFAULT_LIMIT } from '../../wallet/constants'
-import { isTonDomain } from '../../../shared/utils/ton'
+import { isTonDomain, TON_DNS_ROOT_REGEX } from '../../../shared/utils/ton'
 import type { ServiceRegistry } from '../../services'
 import {
   walletBalanceUpdatedContract,
@@ -32,11 +33,17 @@ import {
   walletDeleteContract,
   walletExportKeyContract,
   walletExportMnemonicContract,
+  walletEstimateReserveKeyFeeContract,
   walletPublishReserveKeysContract,
   walletGetBalanceContract,
   walletGetHistoryContract,
   walletGetJettonsContract,
+  dnsLookupContract,
+  dnsBidContract,
+  walletChangeNftDnsContract,
+  walletNftDnsContract,
   walletGetNftsContract,
+  walletGetNftThumbnailContract,
   walletImportContract,
   walletDiscoverAccountsContract,
   walletPayForXhrContract,
@@ -75,7 +82,15 @@ import {
   requestWalletTransferApproval,
 } from '../../wallet/wallet-approval'
 import { deriveWalletAccount, discoverWalletAccounts } from '../../wallet/wallet-versions'
-import { WalletDecryptionError, WalletEngineError, WalletSystemStorageError } from '../../../wallet-engine'
+import {
+  WalletDecryptionError,
+  WalletEngineError,
+  WalletSystemStorageError,
+  readNftDns,
+  lookupTonName,
+  prepareTonBid,
+  prepareDnsAction,
+} from '../../../wallet-engine'
 
 import {
   buildWalletSwap,
@@ -760,7 +775,193 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
     return { status: 'ready' as const, jettons, nextOffset: result.nextOffset }
   })
 
-  secureContractHandle(walletGetNftsContract, async (offset) => {
+  secureContractHandle(dnsLookupContract, async (domain) => {
+    const bridge = tonBridgeProviders.wallet.getBridge()
+    if (!bridge) ipcFailure('BRIDGE_DISCONNECTED', 'TON is not connected')
+    return lookupTonName(bridge, domain).catch((error) =>
+      ipcFailure('DNS_RESOLUTION_FAILED', 'Could not verify domain', true, error)
+    )
+  })
+
+  secureContractHandle(dnsBidContract, async (bid) => {
+    const bridge = tonBridgeProviders.wallet.getBridge()
+    if (!bridge) ipcFailure('BRIDGE_DISCONNECTED', 'TON is not connected')
+    const state = walletManager.getState()
+    if (!state.addressRaw || state.isLocked || state.needsPasswordSetup || !state.backupVerified)
+      return 'wallet' as const
+    const session = walletManager.getSessionRevision()
+    const current = () =>
+      session === walletManager.getSessionRevision() && tonBridgeProviders.wallet.getBridge() === bridge
+    const operationId = crypto.randomUUID()
+    const approvalId = 'dns-bid-' + operationId
+    try {
+      const plan = await prepareTonBid(bridge, bid.domain, bid.amount, state.addressRaw, bid)
+      if (!current()) return 'changed' as const
+      const operation = await walletManager.sendTransfer(
+        {
+          operationId,
+          context: 'dns-bid',
+          messages: [plan.message],
+          ...(bid.end && { validUntil: bid.end }),
+        },
+        async (review) => {
+          if (!current()) return false
+          const decision = await requestWalletTransferApproval(
+            overlayManager,
+            {
+              bid: bid.domain,
+              source: formatWalletAddress(review.identity.addressRaw),
+              address: plan.message.address,
+              amount: bid.amount,
+              estimatedFee: review.estimatedFee,
+              readOnly: true,
+            },
+            approvalId
+          )
+          if (decision.action !== 'approve' || !current()) return false
+          await plan.recheck()
+          return current()
+        }
+      )
+      if (operation.phase === 'expired' || operation.execution === 'failed' || operation.execution === 'partial')
+        return 'failed' as const
+      return operation.phase === 'included' ? ('submitted' as const) : ('pending' as const)
+    } catch (error) {
+      if (walletManager.getOperation(operationId)) return 'pending' as const
+      if (error instanceof WalletEngineError) {
+        if (error.code === 'USER_CANCELLED') return 'cancelled' as const
+        if (error.code === 'INSUFFICIENT_BALANCE') return 'balance' as const
+        if (error.code === 'DNS_CHANGED' || error.code === 'TRANSFER_EXPIRED') return 'changed' as const
+        if (error.code === 'TRANSACTION_PENDING') return 'pending' as const
+      }
+      ipcFailure('DNS_BID_FAILED', 'Unable to prepare the bid', false, error)
+    } finally {
+      overlayManager.hide(approvalId)
+    }
+  })
+
+  secureContractHandle(walletNftDnsContract, async (address) => {
+    const session = walletManager.getSessionRevision()
+    const state = walletManager.getState()
+    if (!state.addressRaw || state.isLocked) ipcFailure('WALLET_LOCKED', 'Unlock the wallet first')
+    const bridge = tonBridgeProviders.wallet.getBridge()
+    if (!bridge) ipcFailure('BRIDGE_DISCONNECTED', 'TON is not connected')
+    const { available, owner, winner, ...info } = await readNftDns(bridge, address).catch((error) =>
+      ipcFailure('WALLET_DNS_FAILED', 'Unable to read DNS records', true, error)
+    )
+    if (session !== walletManager.getSessionRevision()) ipcFailure('IDENTITY_CHANGED', 'Wallet session changed')
+    const claimable = winner === state.addressRaw && Boolean(state.backupVerified)
+    return {
+      ...info,
+      session,
+      claimable,
+      editable: claimable || (available && owner === state.addressRaw && Boolean(state.backupVerified)),
+    }
+  })
+
+  secureContractHandle(walletChangeNftDnsContract, async ({ address, session, revision, action }) => {
+    const state = walletManager.getState()
+    const errors = getTransferErrors()
+    if (!state.addressRaw || state.isLocked || state.needsPasswordSetup) ipcFailure('WALLET_LOCKED', errors.locked)
+    if (!state.backupVerified) ipcFailure('WALLET_BACKUP_REQUIRED', errors.backupRequired)
+    const bridge = tonBridgeProviders.wallet.getBridge()
+    if (!bridge) ipcFailure('BRIDGE_DISCONNECTED', errors.disconnected)
+    const checkSession = () => {
+      if (walletManager.getSessionRevision() !== session || tonBridgeProviders.wallet.getBridge() !== bridge)
+        ipcFailure('IDENTITY_CHANGED', errors.identityChanged)
+    }
+    const operationId = crypto.randomUUID()
+    const approvalId = 'wallet-nft-' + operationId
+    try {
+      const plan = await prepareDnsAction(
+        bridge,
+        address,
+        state.addressRaw,
+        revision,
+        action,
+        checkSession,
+        async (to, comment) => {
+          checkSession()
+          const identity = walletManager.getIdentitySnapshot()
+          if (!identity) ipcFailure('IDENTITY_CHANGED', errors.identityChanged)
+          return walletManager.prepareEncryptedComment(to, comment, identity).catch((error) => {
+            checkSession()
+            ipcFailure('ENCRYPTED_COMMENT_UNAVAILABLE', errors.encryptedUnavailable, false, error)
+          })
+        }
+      )
+      checkSession()
+      const operation = await walletManager.sendTransfer(
+        {
+          operationId,
+          context: action.op === 'claim' ? 'dns-claim' : 'nft-dns',
+          messages: [{ ...plan.message, bounce: true }],
+        },
+        async (review) => {
+          checkSession()
+          const decision = await requestWalletTransferApproval(
+            overlayManager,
+            {
+              source: formatWalletAddress(review.identity.addressRaw),
+              address: plan.message.address,
+              amount: plan.message.amount,
+              estimatedFee: review.estimatedFee,
+              readOnly: true,
+              ...(action.op === 'transfer' && { comment: action.comment?.trim(), commentEncrypted: action.encrypted }),
+              dns: plan.review,
+            },
+            approvalId
+          )
+          if (decision.action !== 'approve') return false
+          await plan.check()
+          return true
+        }
+      )
+      if (operation.execution === 'failed' || operation.execution === 'partial' || operation.phase === 'expired')
+        ipcFailure('WALLET_DNS_FAILED', errors.failed)
+      if (operation.phase !== 'included') return 'pending' as const
+      for (const delay of [0, 1500, 3000]) {
+        if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
+        checkSession()
+        const next = await readNftDns(bridge, address).catch(() => null)
+        checkSession()
+        if (next && plan.confirmed(next)) return 'confirmed' as const
+      }
+      return 'pending' as const
+    } catch (error) {
+      if (error instanceof IpcBoundaryError) throw error
+      if (error instanceof WalletEngineError) {
+        if (error.code === 'USER_CANCELLED') return 'cancelled' as const
+        if (error.code === 'INSUFFICIENT_BALANCE') ipcFailure(error.code, errors.balanceLow)
+        if (error.code === 'TRANSACTION_PENDING') ipcFailure(error.code, errors.pending)
+        if (error.code === 'DNS_CHANGED' || error.code === 'INVALID_DNS_RECORD') ipcFailure(error.code, error.message)
+      }
+      if (walletManager.getOperation(operationId)) return 'pending' as const
+      ipcFailure('WALLET_DNS_FAILED', errors.failed, false, error)
+    } finally {
+      overlayManager.hide(approvalId)
+    }
+  })
+
+  const nftImages = new Map<string, { session: number; previewUrl?: string; thumbnailUrl?: string }>()
+  secureContractHandle(walletGetNftThumbnailContract, async (key) => {
+    const source = nftImages.get(key)
+    if (!source || !registry.tonIndexerClient.isEnabled()) return null
+    const check = () => {
+      if (walletManager.getSessionRevision() !== source.session)
+        ipcFailure('IDENTITY_CHANGED', 'Wallet session changed while loading a thumbnail')
+      if (walletManager.getState().isLocked) ipcFailure('WALLET_LOCKED', 'Unlock the wallet first')
+    }
+    check()
+    const preview = await loadAssetImage(source.previewUrl)
+    check()
+    if (preview || !source.thumbnailUrl || source.thumbnailUrl === source.previewUrl) return preview
+    const image = await loadAssetImage(source.thumbnailUrl)
+    check()
+    return image
+  })
+
+  secureContractHandle(walletGetNftsContract, async (query) => {
     const { tonIndexerClient } = registry
     const state = walletManager.getState()
     if (!state.addressRaw) ipcFailure('WALLET_UNAVAILABLE', 'Wallet is not initialized')
@@ -768,27 +969,40 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
     if (!tonIndexerClient.isEnabled()) return { status: 'disabled' as const }
 
     const session = walletManager.getSessionRevision()
-    const result = await tonIndexerClient
-      .getNftItems({ ownerAddress: state.addressRaw, offset, limit: 50 })
-      .catch((error) => {
-        ipcFailure('WALLET_NFTS_FAILED', 'Unable to load NFTs', false, error)
-      })
-    const assertCurrent = () => {
-      if (walletManager.getSessionRevision() !== session)
-        ipcFailure('IDENTITY_CHANGED', 'Wallet session changed while loading NFTs')
-    }
-    assertCurrent()
-    const nfts = await Promise.all(
-      result.nfts.map(async ({ thumbnailUrl, previewUrl, ...nft }) => ({
+    if (typeof query !== 'number' && query.wonForSession !== session)
+      ipcFailure('IDENTITY_CHANGED', 'Wallet session changed while loading NFTs')
+    const page =
+      typeof query === 'number'
+        ? tonIndexerClient.getNftItems({ ownerAddress: state.addressRaw, offset: query, limit: 50 })
+        : tonIndexerClient.getWonDnsAuctions(state.addressRaw).then((won) => ({
+            nfts: won.filter((nft) => nft.dnsKind === 'ton'),
+            nextOffset: null,
+          }))
+    const result = await page.catch((error) => {
+      ipcFailure('WALLET_NFTS_FAILED', 'Unable to load NFTs', false, error)
+    })
+    if (walletManager.getSessionRevision() !== session)
+      ipcFailure('IDENTITY_CHANGED', 'Wallet session changed while loading NFTs')
+    const nfts = result.nfts.map(({ thumbnailUrl, previewUrl, ...nft }) => {
+      let thumbnailKey: string | undefined
+      const local = nft.dnsKind === 'ton' && nft.name && TON_DNS_ROOT_REGEX.test(nft.name)
+      if (!local && (previewUrl || thumbnailUrl)) {
+        thumbnailKey = createHash('sha256')
+          .update(JSON.stringify([session, previewUrl, thumbnailUrl]))
+          .digest('hex')
+        nftImages.delete(thumbnailKey)
+        nftImages.set(thumbnailKey, { session, previewUrl, thumbnailUrl })
+        if (nftImages.size > 1000) nftImages.delete(nftImages.keys().next().value!)
+      }
+      return {
         ...nft,
+        thumbnailKey,
         address: formatWalletAddress(nft.address),
         collectionAddress: nft.collectionAddress ? formatWalletAddress(nft.collectionAddress) : undefined,
         ownerAddress: nft.ownerAddress ? formatWalletAddress(nft.ownerAddress) : undefined,
-        thumbnail: (await loadAssetImage(previewUrl)) ?? (await loadAssetImage(thumbnailUrl)) ?? undefined,
-      }))
-    )
-    assertCurrent()
-    return { status: 'ready' as const, nfts, nextOffset: result.nextOffset }
+      }
+    })
+    return { status: 'ready' as const, session, nfts, nextOffset: result.nextOffset }
   })
 
   secureContractHandle(walletClearHistoryContract, async () => {
@@ -943,6 +1157,19 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
     }
   })
 
+  secureContractHandle(walletEstimateReserveKeyFeeContract, async () => {
+    const { wallet, errors } = getReserveKeyMessages(getSetting('appearance').language)
+    if (!walletManager.getState().backupVerified) ipcFailure('WALLET_BACKUP_REQUIRED', errors.WALLET_BACKUP_REQUIRED)
+    if (!tonBridgeProviders.wallet.getBridge()) ipcFailure('BRIDGE_DISCONNECTED', errors.BRIDGE_DISCONNECTED)
+    try {
+      return await walletManager.estimateReserveKeyFee()
+    } catch (error) {
+      if (error instanceof WalletEngineError && error.code === 'INSUFFICIENT_BALANCE')
+        ipcFailure(error.code, errors.INSUFFICIENT_BALANCE)
+      ipcFailure('TRANSFER_PREFLIGHT_FAILED', wallet.feeError, true, error)
+    }
+  })
+
   secureContractHandle(walletPublishReserveKeysContract, async (password?: string) => {
     const { errors } = getReserveKeyMessages(getSetting('appearance').language)
     const state = walletManager.getState()
@@ -957,7 +1184,7 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
         async ({ address, amount, estimatedFee, mlHash, slhHash }) => {
           const decision = await requestWalletTransferApproval(
             overlayManager,
-            { source: address, address, amount, estimatedFee, readOnly: true, reserveKeys: { mlHash, slhHash } },
+            { address, amount, estimatedFee, readOnly: true, reserveKeys: { mlHash, slhHash } },
             approvalId
           )
           return decision.action === 'approve'

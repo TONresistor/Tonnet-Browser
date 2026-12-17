@@ -3,12 +3,13 @@
  * Browser chrome with tabs, navigation, and content area.
  */
 
-import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { NavigationButtons } from '@/components/browser/NavigationButtons'
 import { AddressBar } from '@/components/browser/AddressBar'
 import { WindowControls } from '@/components/browser/WindowControls'
 import { TabBar } from '@/components/browser/TabBar'
 import { BookmarksBar } from '@/components/browser/BookmarksBar'
+import { useBookmarksStore } from '@/features/bookmarks/store'
 import { StatusBar } from '@/components/browser/StatusBar'
 import { ResizablePanel } from '@/components/browser/ResizablePanel'
 import { LandingPage } from '@/components/pages/LandingPage'
@@ -28,6 +29,7 @@ import { useWalletPageOpen } from '@/features/wallet/public'
 import { WalletSidebar } from '@/features/wallet/components/WalletSidebar'
 import { CocoonSidebar } from '@/features/cocoon/components/CocoonSidebar'
 import { Button } from '@/components/ui/button'
+import { toolbarCapsuleClassName } from '@/components/ui/toolbar-styles'
 import { AppIcon } from '@/components/ui/AppIcon'
 import { useTranslation } from 'react-i18next'
 import { createLogger } from '@/logger'
@@ -50,6 +52,8 @@ function App() {
   const openOrSwitchToTab = useTabsStore((s) => s.openOrSwitchToTab)
   const ensureDefaultTab = useTabsStore((s) => s.ensureDefaultTab)
   const showBookmarksBar = useShowBookmarksBar()
+  const hasBookmarkEntries = useBookmarksStore((state) => state.bookmarks.length > 0 || state.folders.length > 0)
+  const bookmarksBarVisible = showBookmarksBar && hasBookmarkEntries
   const showStatusBar = useShowStatusBar()
   const cocoonEnabled = useCocoonEnabled()
   const tabOrientation = useTabOrientation()
@@ -59,7 +63,7 @@ function App() {
   // Track current sidebar width in real-time during resize
   const [currentSidebarWidth, setCurrentSidebarWidth] = useState(savedSidebarWidth)
   const [walletSidebarOpen, setWalletSidebarOpen] = useState(false)
-  const [walletSidebarWidth, setWalletSidebarWidth] = useState(320)
+  const [walletSidebarWidth, setWalletSidebarWidth] = useState(350)
   const [cocoonSidebarOpen, setCocoonSidebarOpen] = useState(false)
   const [cocoonSidebarWidth, setCocoonSidebarWidth] = useState(320)
   const walletSystemStorageRetry = useRef(
@@ -87,6 +91,12 @@ function App() {
   useEffect(() => {
     setCurrentSidebarWidth(savedSidebarWidth)
   }, [savedSidebarWidth])
+
+  useLayoutEffect(() => {
+    void appShellClient.setBookmarksBarVisibility(bookmarksBarVisible).catch((error: unknown) => {
+      log.error('Failed to sync bookmarks bar visibility:', error)
+    })
+  }, [bookmarksBarVisible])
 
   // Sync right sidebar width with main process. Wallet and Cocoon are mutually
   // exclusive in the same right slot, so the WebContentsView only needs whichever
@@ -161,11 +171,10 @@ function App() {
           <AddressBar />
         </div>
         <div className="flex items-center gap-1">
-          <div className="no-drag flex items-center gap-0.5 rounded-full px-1 py-0.5 glass-surface">
+          <div className={`no-drag ${toolbarCapsuleClassName}`}>
             <Button
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7 rounded-full text-icon hover:text-icon"
+              variant="toolbar"
+              size="iconCompact"
               onClick={() => {
                 setWalletSidebarOpen((v) => !v)
                 setCocoonSidebarOpen(false)
@@ -177,9 +186,8 @@ function App() {
             </Button>
             {cocoonEnabled && (
               <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7 rounded-full text-icon hover:text-icon"
+                variant="toolbar"
+                size="iconCompact"
                 onClick={() => {
                   setCocoonSidebarOpen((v) => !v)
                   setWalletSidebarOpen(false)
@@ -191,9 +199,8 @@ function App() {
               </Button>
             )}
             <Button
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7 rounded-full text-icon hover:text-icon"
+              variant="toolbar"
+              size="iconCompact"
               onClick={() => openOrSwitchToTab('ton://chat')}
               title={t('tooltips.messenger')}
               aria-label={t('tooltips.messenger')}
@@ -201,9 +208,8 @@ function App() {
               <AppIcon name="messenger" className="h-5 w-5" />
             </Button>
             <Button
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7 rounded-full text-icon hover:text-icon"
+              variant="toolbar"
+              size="iconCompact"
               onClick={() => openOrSwitchToTab('ton://storage')}
               title={t('tooltips.storage')}
               aria-label={t('tooltips.storage')}
@@ -211,11 +217,10 @@ function App() {
               <AppIcon name="storage" className="h-4 w-4" />
             </Button>
           </div>
-          <div className="no-drag flex items-center gap-0.5 rounded-full px-1 py-0.5 glass-surface">
+          <div className={`no-drag ${toolbarCapsuleClassName}`}>
             <Button
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7 rounded-full text-icon hover:text-icon"
+              variant="toolbar"
+              size="iconCompact"
               onClick={() => openOrSwitchToTab('ton://settings')}
               title={t('tooltips.settings')}
               aria-label={t('tooltips.settings')}
@@ -233,7 +238,7 @@ function App() {
       </div>
 
       {/* Bookmarks Bar - Full width */}
-      {showBookmarksBar && <BookmarksBar />}
+      {bookmarksBarVisible && <BookmarksBar />}
 
       {/* Main Content Area - Sidebar + Content */}
       <div className="flex flex-1 min-h-0">

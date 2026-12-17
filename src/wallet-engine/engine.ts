@@ -1,5 +1,5 @@
 import { EventEmitter } from 'events'
-import { Address, type Cell } from '@ton/core'
+import { Address, Cell } from '@ton/core'
 import { randomUUID } from 'node:crypto'
 import { sign } from '@ton/crypto'
 import type {
@@ -14,7 +14,8 @@ import type { SecureStorage, VaultPersistence, JournalStore } from './ports'
 import { OperationJournal, intentFingerprint, type WalletOperation } from './journal'
 import { WalletTransfers, type TransferIntent, type TransferAuthorization } from './transactions'
 import { createTonTransferMessage } from './transfer-message'
-import { encodeCommentBody } from './comment'
+import { auctionHistoryFields, resolveAuctionRefunds } from './nft-dns'
+import { encodeCommentBody, readNftTransfer } from './comment'
 import { parseMainnetAddress } from './address-utils'
 import {
   createEncryptedCommentBody,
@@ -49,7 +50,13 @@ import { buildWalletState } from './wallet-state'
 import { WalletIdentityTracker, type WalletIdentitySnapshot } from './wallet-identity'
 import { WalletRuntimeState } from './wallet-runtime-state'
 import { wipeKeypair, wipePublicKey } from './key-memory'
-import { deriveReserveKeyBinding, RESERVE_KEY_AMOUNT } from './reserve-keys'
+import {
+  buildReserveKeyBody,
+  deriveReserveKeyBinding,
+  findReserveKeyPublication,
+  reserveKeyHashes,
+  RESERVE_KEY_AMOUNT,
+} from './reserve-keys'
 
 const RESERVE_KEY_CONTEXT = 'reserve-keys'
 
@@ -702,7 +709,8 @@ export class WalletEngine extends EventEmitter {
     history: WalletTransaction[],
     includeUnmatched: boolean
   ): Promise<WalletTransaction[]> {
-    return (await this.options.enrichHistory?.(address, history, includeUnmatched).catch(() => history)) ?? history
+    const enriched = await resolveAuctionRefunds(this.getBridge(), history, this.history.snapshot())
+    return (await this.options.enrichHistory?.(address, enriched, includeUnmatched).catch(() => enriched)) ?? enriched
   }
 
   getTonConnectAccount(): TonConnectAccount | null {
@@ -955,7 +963,7 @@ export class WalletEngine extends EventEmitter {
         void this.enrichHistory(address, [transaction], false)
           .then((history) => accountHistory.reconcile(history, isCurrent))
           .then((history) => {
-            if (isCurrent())
+            if (isCurrent() && !(transaction.type === 'receive' && transaction.reserveKeyRegistration))
               this.emit(
                 'new-transaction',
                 history.find(
@@ -1141,6 +1149,18 @@ export class WalletEngine extends EventEmitter {
   sendTransfer(intent: TransferIntent, authorize?: TransferAuthorization) {
     return this.transfers.sendTransfer(intent, authorize)
   }
+  async estimateReserveKeyFee(): Promise<string> {
+    this.assertUnlocked()
+    const address = this.walletContract!.address
+    const body = buildReserveKeyBody(address, Buffer.alloc(64), Buffer.alloc(64))
+    const review = await this.previewTransfer({
+      operationId: randomUUID(),
+      messages: [
+        { address: address.toRawString(), amount: RESERVE_KEY_AMOUNT, payload: body.toBoc().toString('base64') },
+      ],
+    })
+    return review.estimatedFee
+  }
   async publishReserveKeys(
     password: string | undefined,
     authorize: (review: {
@@ -1154,16 +1174,10 @@ export class WalletEngine extends EventEmitter {
     this.assertSigningReady()
     const session = this.sessionRevision
     const address = this.walletContract!.address
-    const known = this.snapshot().transactions.find(
-      (transaction) => transaction.reserveKeyRegistration && transaction.status === 'confirmed'
-    )
-    if (known) return known
-    const existing = this.journal
+    const pending = this.journal
       .list()
-      .filter((operation) => operation.context === RESERVE_KEY_CONTEXT)
-      .map((operation) => this.operationTransaction(operation))
-      .find((transaction) => transaction.status !== 'failed')
-    if (existing) return existing
+      .find((op) => op.context === RESERVE_KEY_CONTEXT && this.operationTransaction(op).status === 'pending')
+    if (pending) return this.operationTransaction(pending)
     const vault = this.keyStorage
     const mnemonic = await vault.getMnemonic(await this.resolveVaultPassword(password))
     if (!mnemonic) throw new WalletEngineError('MNEMONIC_UNAVAILABLE', 'This wallet has no TON recovery phrase')
@@ -1175,24 +1189,23 @@ export class WalletEngine extends EventEmitter {
       mnemonic.mnemonic.fill('')
     }
     this.assertWalletSession(session)
-    const destination = address.toString({ bounceable: false })
-    const operation = await this.transfers.sendTransfer(
-      {
-        operationId: randomUUID(),
-        context: RESERVE_KEY_CONTEXT,
-        messages: [
-          { address: destination, amount: RESERVE_KEY_AMOUNT, payload: derived.body.toBoc().toString('base64') },
-        ],
-      },
-      (review) =>
-        authorize({
-          address: destination,
-          amount: RESERVE_KEY_AMOUNT,
-          estimatedFee: review.estimatedFee,
-          mlHash: derived.mlHash,
-          slhHash: derived.slhHash,
-        }),
-      false
+    const bridge = this.getBridge()
+    if (!bridge) throw new WalletEngineError('BRIDGE_DISCONNECTED', 'Bridge not connected')
+    const existing = await findReserveKeyPublication(bridge, address, derived.body, this.sessionAbort.signal)
+    this.assertWalletSession(session)
+    if (existing) {
+      await this.history.reconcile([existing], () => this.sessionRevision === session)
+      this.assertWalletSession(session)
+      return existing
+    }
+    const operation = await this.transfers.publishReserveKeys(derived.body, (review) =>
+      authorize({
+        address: address.toString({ bounceable: false }),
+        amount: RESERVE_KEY_AMOUNT,
+        estimatedFee: review.estimatedFee,
+        mlHash: derived.mlHash,
+        slhHash: derived.slhHash,
+      })
     )
     this.assertWalletSession(session)
     return this.operationTransaction(operation)
@@ -1440,10 +1453,18 @@ export class WalletEngine extends EventEmitter {
       lt: op.transactionLt,
       comment: op.comment,
       commentEncrypted: op.commentEncrypted,
+      ...(op.context === 'dns-bid' &&
+        auctionHistoryFields('send', op.messages[0]?.address, op.messages[0]?.payload, true)),
+      ...(op.context === 'nft-dns' &&
+        readNftTransfer('send', op.account.slice('mainnet:'.length), op.messages[0]?.address, op.messages[0]?.payload)),
       operationId: op.id,
       operationState: op.phase,
       execution: op.execution,
-      ...(op.context === RESERVE_KEY_CONTEXT && { reserveKeyRegistration: true }),
+      ...(op.context === RESERVE_KEY_CONTEXT &&
+        op.messages[0]?.payload && {
+          reserveKeyRegistration: true,
+          reserveKeyHashes: reserveKeyHashes(Cell.fromBase64(op.messages[0].payload)),
+        }),
     }
   }
   async waitForOperation(id: string, timeoutMs = 120_000): Promise<WalletOperation | undefined> {

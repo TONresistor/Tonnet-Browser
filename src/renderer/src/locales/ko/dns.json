@@ -1,5 +1,5 @@
 {
-  "title": "DNS 조회",
+  "title": "TON DNS",
   "searchPlaceholder": ".ton 도메인 입력...",
   "searching": "확인 중...",
   "empty": ".ton 도메인을 입력하여 레코드를 조회하세요",

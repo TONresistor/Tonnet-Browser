@@ -28,8 +28,7 @@
       "description": "Elige el esquema de colores",
       "resistanceDog": "Resistance Dog",
       "resistanceDogDesc": "Tema azul oscuro (predeterminado)",
-      "utyaDuck": "Utya Duck",
-      "utyaDuckDesc": "Tema amarillo brillante"
+      "lightBaseDesc": "Fondo blanco con detalles azules"
     },
     "customThemes": {
       "title": "Temas personalizados",
@@ -217,8 +216,9 @@
     "exportBookmarks": "Exportar marcadores",
     "exportBookmarksDesc": "Descargar marcadores como archivo JSON",
     "export": "Exportar",
-    "resetBookmarks": "Restablecer marcadores",
-    "resetBookmarksDesc": "Restaurar marcadores y carpetas predeterminados",
+    "resetBookmarks": "Eliminar todos los marcadores y carpetas",
+    "resetBookmarksDesc": "Esta acción no se puede deshacer.",
+    "resetBookmarksAction": "Eliminar todo",
     "reset": "Restablecer",
     "searchPlaceholder": "Buscar marcadores...",
     "folders": "Carpetas",
