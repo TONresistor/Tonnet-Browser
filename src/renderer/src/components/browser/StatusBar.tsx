@@ -19,6 +19,9 @@ import { isInternalUrl } from '@/app-shell/internal-routes'
 import { APP_VERSION, PAGE_ZOOM, TON_WALLET_PAGE, TUNNEL_SECTIONS } from '@shared/constants'
 import { IPC_CHANNELS } from '@shared/ipc-channels'
 import { useTranslation } from 'react-i18next'
+import { unreadTotal, useDirectMessageStore } from '@/features/messenger/direct-message-store'
+import { MessagesIcon } from '@/features/messenger/components/chat/tabIcons'
+import { useOpenOrSwitchBrowserTab } from '@/features/browser/navigation'
 import { formatSpeed } from '@/lib/format'
 
 function formatTime(date: Date, locale?: string): string {
@@ -38,6 +41,32 @@ function Clock({ locale }: { locale?: string }) {
     return () => clearInterval(timer)
   }, [])
   return <span className="text-chrome-foreground opacity-60">{formatTime(now, locale)}</span>
+}
+
+function MessengerShortcut() {
+  const { t } = useTranslation('common')
+  const unread = useDirectMessageStore(unreadTotal)
+  const open = useOpenOrSwitchBrowserTab()
+  const label = unread ? t('chatUI.unread', { count: unread }) : t('messengerSidebar.title')
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      className="flex items-center gap-1 text-muted-foreground hover:text-tonsite"
+      onClick={() => {
+        useDirectMessageStore.getState().requestInbox()
+        void open('ton://chat')
+      }}
+    >
+      <MessagesIcon className="size-3.5" />
+      {unread > 0 && (
+        <span className="min-w-4 rounded-full bg-primary px-1 text-[11px] font-semibold leading-4 text-primary-foreground">
+          {unread > 99 ? '99+' : unread}
+        </span>
+      )}
+    </button>
+  )
 }
 
 export const StatusBar = memo(function StatusBar() {
@@ -251,6 +280,8 @@ export const StatusBar = memo(function StatusBar() {
             <Separator />
           </>
         )}
+        <MessengerShortcut />
+        <Separator />
         {walletCreated && (
           <>
             <button

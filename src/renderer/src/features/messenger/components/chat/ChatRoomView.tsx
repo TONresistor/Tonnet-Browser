@@ -6,7 +6,8 @@ import { EmptyState } from '@/components/ui/ios/EmptyState'
 import { useConfirmAction } from '@/hooks/useConfirmAction'
 import { ChatsIcon } from './ChatsIcon'
 import { useTranslation } from 'react-i18next'
-import { SendIcon } from './SendIcon'
+import { ChatComposer } from './ChatComposer'
+import { ChatTimeline, MessageBubble } from './ChatTimeline'
 import { RoomAdminPanel, type RoomMutation } from './RoomAdminPanel'
 import './chat-room-view.css'
 import { IdentityBadge, displayName } from './IdentityBadge'
@@ -44,6 +45,9 @@ interface ChatRoomViewProps {
   onDiscardPending: () => void
   onBack: () => void
   onProfile: () => void
+  unread: number
+  onRead: () => void
+  sending?: { text: string; ts: number }
   onLeave: () => void
   onOpenDm: (message: ChatTimelineMessage) => void
   onMutate: (mutation: RoomMutation) => Promise<boolean>
@@ -72,6 +76,9 @@ function ChatRoomView({
   onDiscardPending,
   onBack,
   onProfile,
+  unread,
+  onRead,
+  sending,
   onLeave,
   onOpenDm,
   onMutate,
@@ -103,9 +110,6 @@ function ChatRoomView({
   }, [room])
 
   useEffect(() => resetDiscardConfirm(), [pending?.eventId, resetDiscardConfirm])
-  useEffect(() => {
-    listRef.current?.scrollTo({ top: listRef.current.scrollHeight })
-  }, [timeline])
 
   const identityLabels = useMemo(() => timelineIdentityLabels(timeline), [timeline])
   const pinnedMessageId = roomState?.pinnedMessages.at(-1)
@@ -155,6 +159,16 @@ function ChatRoomView({
         return text.includes(q) || (item.kind === 'message' && item.identity.name.toLowerCase().includes(q))
       })
     : timeline
+  let firstUnread = -1
+  let remaining = unread
+  for (let i = timeline.length - 1; i >= 0 && remaining > 0; i--) {
+    const item = timeline[i]
+    if (item.kind === 'message' && !item.self) {
+      firstUnread = i
+      remaining--
+    }
+  }
+  const latest = timeline.at(-1)
   const pinned = new Set(roomState?.pinnedMessages ?? [])
 
   const openPinnedMessage = (): void => {
@@ -349,7 +363,15 @@ function ChatRoomView({
             </div>
           )}
 
-          <div ref={listRef} className="messenger-timeline min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-4">
+          <ChatTimeline
+            listRef={listRef}
+            conversation={room}
+            filtered={!!q}
+            unread={unread}
+            onRead={onRead}
+            lastId={sending ? 'sending-' + sending.ts : latest?.eventId}
+            own={!!sending || (latest?.kind === 'message' && latest.self)}
+          >
             {hasOlder && (
               <div className="flex justify-center pb-1">
                 <button
@@ -358,19 +380,19 @@ function ChatRoomView({
                   onClick={() => void onLoadOlder()}
                   className="rounded-full border border-border-subtle px-3 py-1 text-xs text-muted-foreground disabled:opacity-50"
                 >
-                  {loadingOlder ? 'Loading…' : 'Load older messages'}
+                  {loadingOlder ? t('loading') : t('loadOlder')}
                 </button>
               </div>
             )}
             {visible.length === 0 && (q || status !== 'error') && (
               <div className="mt-10 text-center text-sm text-muted-foreground">
-                {q ? 'No matching messages.' : connected ? 'No message yet.' : 'Connecting to the room…'}
+                {q ? t('noMatch') : connected ? t('empty') : t('connectingRoom')}
               </div>
             )}
-            {visible.map((item) => {
+            {visible.map((item, index) => {
               if (item.kind !== 'message') {
                 return (
-                  <div key={item.eventId} className="flex flex-col items-center px-4 py-1 text-center">
+                  <div key={item.eventId} data-event="" className="flex flex-col items-center px-4 py-1 text-center">
                     <span className="text-xs text-muted-foreground">{formatTimelineItem(item, identityLabels)}</span>
                     <span className="mt-0.5 text-[10px] text-muted-foreground/70">
                       {new Date(item.ts).toLocaleTimeString()}
@@ -380,20 +402,15 @@ function ChatRoomView({
               }
               const message = item
               return (
-                <div
+                <MessageBubble
                   key={message.eventId}
-                  data-message-id={message.messageId}
-                  className={cn('flex flex-col', message.self ? 'items-end' : 'items-start')}
-                >
-                  <div
-                    className={cn(
-                      'max-w-[75%] rounded-2xl px-3 py-2 text-sm',
-                      message.self
-                        ? 'bg-primary text-primary-foreground'
-                        : 'border border-border-subtle bg-elevation-2 text-foreground'
-                    )}
-                  >
-                    {!message.self && (
+                  messageId={message.messageId}
+                  ts={message.ts}
+                  text={message.text}
+                  self={message.self}
+                  firstUnread={!q && index === firstUnread}
+                  author={
+                    !message.self && (
                       <div
                         className="mb-0.5 flex items-center gap-1 text-xs font-medium"
                         title={message.identity.domain}
@@ -401,7 +418,7 @@ function ChatRoomView({
                         <button
                           type="button"
                           onClick={() => onOpenDm(message)}
-                          title="Send a direct message"
+                          title={t('sendDirect')}
                           className="min-w-0 truncate cursor-pointer text-left hover:underline"
                           style={{ color: avatarColor(identitySeed(message)) }}
                         >
@@ -409,58 +426,42 @@ function ChatRoomView({
                         </button>
                         <IdentityBadge identity={message.identity} />
                       </div>
-                    )}
-                    <div className="whitespace-pre-wrap break-words">{message.text}</div>
-                  </div>
-                  <div className="mt-0.5 flex items-center gap-1 text-[10px] text-muted-foreground">
-                    {pinned.has(message.messageId) && <Pin className="h-3 w-3" aria-label="Pinned" />}
-                    <span>{new Date(message.ts).toLocaleTimeString()}</span>
-                    {canModerate && (
-                      <button
-                        type="button"
-                        disabled={pending !== null || pendingBusy}
-                        onClick={() =>
-                          void onMutate({
-                            action: pinned.has(message.messageId) ? 'unpin' : 'pin',
-                            messageId: message.messageId,
-                          })
-                        }
-                        aria-label={pinned.has(message.messageId) ? 'Unpin message' : 'Pin message'}
-                        className="rounded-full p-0.5 hover:text-foreground disabled:opacity-40"
-                      >
-                        {pinned.has(message.messageId) ? <PinOff className="h-3 w-3" /> : <Pin className="h-3 w-3" />}
-                      </button>
-                    )}
-                  </div>
-                </div>
+                    )
+                  }
+                  actions={
+                    <>
+                      {pinned.has(message.messageId) && <Pin className="h-3 w-3" aria-label={t('pinned')} />}
+                      {canModerate && (
+                        <button
+                          type="button"
+                          disabled={pending !== null || pendingBusy}
+                          onClick={() =>
+                            void onMutate({
+                              action: pinned.has(message.messageId) ? 'unpin' : 'pin',
+                              messageId: message.messageId,
+                            })
+                          }
+                          aria-label={pinned.has(message.messageId) ? t('unpin') : t('pin')}
+                          className="rounded-full p-0.5 hover:text-foreground disabled:opacity-40"
+                        >
+                          {pinned.has(message.messageId) ? <PinOff className="h-3 w-3" /> : <Pin className="h-3 w-3" />}
+                        </button>
+                      )}
+                    </>
+                  }
+                />
               )
             })}
-          </div>
-          <div className="messenger-composer m-3 mt-0 flex items-center gap-2 rounded-full border border-border-subtle bg-elevation-1 px-3 py-1.5 shadow-panel">
-            <input
-              value={input}
-              onChange={(e) => onInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault()
-                  onSend()
-                }
-              }}
-              disabled={!connected || !canWrite}
-              className="min-w-0 flex-1 bg-transparent px-1.5 py-1 text-sm text-foreground outline-none placeholder:text-muted-foreground/50 disabled:opacity-50"
-              placeholder={connected ? (canWrite ? 'Message…' : 'Admins only') : 'Connecting…'}
-              aria-label="message"
-            />
-            <button
-              type="button"
-              onClick={onSend}
-              disabled={!connected || !canWrite || !input.trim() || pending !== null || pendingBusy}
-              aria-label="Send"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-identity-foreground transition-opacity hover:bg-primary/90 disabled:opacity-40"
-            >
-              <SendIcon className="h-[18px] w-[18px]" />
-            </button>
-          </div>
+            {sending && !q && <MessageBubble text={sending.text} ts={sending.ts} self sending />}
+          </ChatTimeline>
+          <ChatComposer
+            value={input}
+            onChange={onInput}
+            onSend={onSend}
+            disabled={!connected || !canWrite}
+            busy={!!pending || pendingBusy}
+            placeholder={t(connected ? (canWrite ? 'placeholder' : 'adminsOnly') : 'connecting')}
+          />
         </div>
         {canAdmin && roomState && (
           <RoomAdminPanel

@@ -1,9 +1,11 @@
-import { memo, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Check, CircleAlert, Clock3, Copy } from 'lucide-react'
+import { memo, useEffect, useCallback, useRef, useState } from 'react'
+import { ArrowLeft, Check, CircleAlert, Copy } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
 import { IdentityBadge } from './IdentityBadge'
-import { SendIcon } from './SendIcon'
+import { ChatComposer } from './ChatComposer'
+import { ChatTimeline, MessageBubble } from './ChatTimeline'
+import { useDmConversations } from './useDmConversations'
 import { avatarColor, initial } from './util'
 import type { DmConversation, DmMessage } from './useDmConversations'
 
@@ -33,10 +35,8 @@ function DmView({
   const last = conversation.messages.at(-1)
   const lastKey = last?.localId ?? last?.id
 
-  useEffect(() => {
-    listRef.current?.scrollTo({ top: listRef.current.scrollHeight })
-  }, [conversation.peerKey, lastKey])
-
+  const markRead = useDmConversations((s) => s.markRead)
+  const onRead = useCallback(() => markRead(conversation.peerKey), [conversation.peerKey, markRead])
   const [copyState, setCopyState] = useState<'copied' | 'copyFailed' | null>(null)
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(
@@ -45,6 +45,15 @@ function DmView({
     },
     []
   )
+  const unread = conversation.unread ?? 0
+  let remaining = unread
+  let firstUnread = -1
+  for (let i = conversation.messages.length - 1; i >= 0 && remaining > 0; i--) {
+    if (!conversation.messages[i].self) {
+      firstUnread = i
+      remaining--
+    }
+  }
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(conversation.peerKey)
@@ -116,74 +125,53 @@ function DmView({
           {t('messengerProfile.' + copyState)}
         </span>
       )}
-      <div ref={listRef} className="flex-1 space-y-2 overflow-y-auto px-4 py-4">
+      <ChatTimeline
+        listRef={listRef}
+        conversation={conversation.peerKey}
+        lastId={lastKey}
+        own={last?.self}
+        unread={unread}
+        onRead={onRead}
+      >
         {conversation.messages.length === 0 && (
-          <div className="mt-10 text-center text-sm text-muted-foreground">End-to-end encrypted. No message yet.</div>
+          <div className="mt-10 text-center text-sm text-muted-foreground">{t('chatUI.emptyDm')}</div>
         )}
-        {conversation.messages.map((m) => (
-          <div key={m.localId ?? m.id} className={cn('flex flex-col', m.self ? 'items-end' : 'items-start')}>
-            <div
-              className={cn(
-                'max-w-[75%] rounded-2xl px-3 py-2 text-sm',
-                m.self
-                  ? 'bg-primary text-primary-foreground'
-                  : 'border border-border-subtle bg-elevation-2 text-foreground'
-              )}
-            >
-              <div className="whitespace-pre-wrap break-words">{m.text}</div>
-            </div>
-            <div className="mt-0.5 flex items-center gap-1 text-[10px] text-muted-foreground">
-              {new Date(m.ts).toLocaleTimeString()}
-              {m.self &&
-                (m.status === 'sending' ? (
-                  <Clock3 className="size-3" role="img" aria-label={t('dm.sending')} />
-                ) : m.status === 'failed' ? (
-                  <button
-                    type="button"
-                    className="flex items-center gap-1 rounded text-xs font-medium text-destructive hover:underline"
-                    disabled={!connected}
-                    onClick={() => onRetry(m)}
-                  >
-                    <CircleAlert className="size-3" aria-hidden="true" />
-                    {t('buttons.retry')}
-                  </button>
-                ) : m.status === 'uncertain' ? (
-                  <span role="status" className="text-xs">
-                    {t('dm.uncertain')}
-                  </span>
-                ) : (
-                  <Check className="size-3.5 text-primary" role="img" aria-label={t('dm.sent')} />
-                ))}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <div className="m-3 mt-0 flex items-center gap-2 rounded-full border border-border-subtle bg-elevation-1 px-3 py-1.5 shadow-panel">
-        <input
-          value={input}
-          onChange={(e) => onInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault()
-              onSend()
+        {conversation.messages.map((m, i) => (
+          <MessageBubble
+            key={m.localId ?? m.id}
+            text={m.text}
+            ts={m.ts}
+            self={m.self}
+            sending={m.status === 'sending'}
+            unconfirmed={!!m.status}
+            firstUnread={i === firstUnread}
+            actions={
+              m.status === 'failed' ? (
+                <button
+                  type="button"
+                  className="flex items-center gap-1 rounded text-xs font-medium text-destructive hover:underline"
+                  disabled={!connected}
+                  onClick={() => onRetry(m)}
+                >
+                  <CircleAlert className="size-3" aria-hidden="true" />
+                  {t('buttons.retry')}
+                </button>
+              ) : m.status === 'uncertain' ? (
+                <span role="status" className="text-xs">
+                  {t('dm.uncertain')}
+                </span>
+              ) : null
             }
-          }}
-          disabled={!connected}
-          className="min-w-0 flex-1 bg-transparent px-1.5 py-1 text-sm text-foreground outline-none placeholder:text-muted-foreground/50 disabled:opacity-50"
-          placeholder={connected ? 'Message…' : 'Join a room to send…'}
-          aria-label="message"
-        />
-        <button
-          type="button"
-          onClick={onSend}
-          disabled={!connected || !input.trim()}
-          aria-label="Send"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-identity-foreground transition-opacity hover:bg-primary/90 disabled:opacity-40"
-        >
-          <SendIcon className="h-[18px] w-[18px]" />
-        </button>
-      </div>
+          />
+        ))}
+      </ChatTimeline>
+      <ChatComposer
+        value={input}
+        onChange={onInput}
+        onSend={onSend}
+        disabled={!connected}
+        placeholder={t(connected ? 'chatUI.placeholder' : 'chatUI.join')}
+      />
     </div>
   )
 }

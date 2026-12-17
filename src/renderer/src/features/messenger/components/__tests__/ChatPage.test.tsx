@@ -110,9 +110,9 @@ function Application({ showChat = true }: { showChat?: boolean }) {
   return showChat ? <ChatPage /> : null
 }
 
-async function changeInput(input: HTMLInputElement, value: string): Promise<void> {
+async function changeInput(input: HTMLInputElement | HTMLTextAreaElement, value: string): Promise<void> {
   await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, value)
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')?.set?.call(input, value)
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
 }
@@ -541,7 +541,7 @@ describe('ChatPage', () => {
           .click()
       )
       await act(async () => container.querySelector<HTMLElement>('[role="option"]')!.click())
-      const input = container.querySelector<HTMLInputElement>('[aria-label="message"]')!
+      const input = container.querySelector<HTMLTextAreaElement>('[aria-label="message"]')!
       await changeInput(input, 'First message')
       await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click())
       expect(mockElectron.chat.dmSend).toHaveBeenCalledWith(peerKey, 'First message')
@@ -684,7 +684,7 @@ describe('ChatPage', () => {
     })
     await act(async () => {
       Array.from(container.querySelectorAll('button'))
-        .find((button) => button.textContent === 'Messages')!
+        .find((button) => button.textContent?.endsWith('Messages'))!
         .click()
     })
     await act(async () => {
@@ -719,10 +719,11 @@ describe('ChatPage', () => {
     })
     await act(async () => {
       Array.from(container.querySelectorAll('button'))
-        .find((button) => button.textContent === 'Messages')!
+        .find((button) => button.textContent?.endsWith('Messages'))!
         .click()
     })
     expect(container.textContent).toContain('Bob')
+    expect(useDirectMessageStore.getState().conversations['B'.repeat(43)].unread).toBe(2)
     expect(
       useDirectMessageStore.getState().conversations['B'.repeat(43)].messages.map((message) => message.text)
     ).toEqual(['private message', 'received while browsing'])
@@ -731,6 +732,41 @@ describe('ChatPage', () => {
     })
     expect(listeners.get('chat:dm')?.size).toBe(0)
     expect(mockElectron.chat.identity).toHaveBeenCalledTimes(2)
+  })
+
+  it('counts each incoming DM once and opens it from the footer without deleting on cancel', async () => {
+    await act(async () => root?.render(<Application showChat={false} />))
+    const peerKey = 'D'.repeat(43)
+    const message = {
+      id: 'G'.repeat(43),
+      peerKey,
+      identity: { tier: 'identity', name: 'Bob' },
+      text: 'hello',
+      ts: 123,
+      direction: 'received',
+    }
+    await act(async () => {
+      for (const listener of listeners.get('chat:dm') ?? []) {
+        listener(message)
+        listener(message)
+      }
+      useDirectMessageStore.getState().requestInbox()
+      root?.render(<Application />)
+    })
+    expect(useDirectMessageStore.getState().conversations[peerKey].unread).toBe(1)
+    expect(container.querySelector('nav [aria-label="1 unread message"]')).toBeTruthy()
+    const click = async (selector: string) => act(async () => container.querySelector<HTMLElement>(selector)!.click())
+    await click('[aria-label="Open contact profile"]')
+    expect(container.querySelector('.messenger-profile-key')?.textContent).toBe(peerKey)
+    await click('.messenger-profile header button')
+    await click('[aria-label^="Delete conversation"]')
+    await click('[role=alertdialog] button')
+    expect(useDirectMessageStore.getState().conversations[peerKey]).toBeDefined()
+    await act(async () => useDirectMessageStore.getState().markRead(peerKey))
+    expect(container.querySelector('nav [aria-label="1 unread message"]')).toBeNull()
+    await click('[aria-label^="Delete conversation"]')
+    await click('[role=alertdialog] button.bg-destructive')
+    expect(useDirectMessageStore.getState().conversations[peerKey]).toBeUndefined()
   })
 
   it('receives DMs before opening Messenger and scopes them to the client identity', async () => {
@@ -882,7 +918,7 @@ describe('ChatPage', () => {
     })
     await act(async () => root?.render(<ChatPage />))
     await act(async () => (container.querySelector('[role="option"]') as HTMLElement).click())
-    const input = container.querySelector('[aria-label="message"]') as HTMLInputElement
+    const input = container.querySelector('[aria-label="message"]') as HTMLTextAreaElement
     await changeInput(input, 'new draft')
     expect(container.textContent).toContain('Delivery result unknown')
     expect(container.textContent).toContain(PENDING.summary)
@@ -953,7 +989,7 @@ describe('ChatPage', () => {
     })
     await act(async () => root?.render(<ChatPage />))
     await act(async () => (container.querySelector('[role="option"]') as HTMLElement).click())
-    const input = container.querySelector('[aria-label="message"]') as HTMLInputElement
+    const input = container.querySelector('[aria-label="message"]') as HTMLTextAreaElement
     await changeInput(input, 'draft kept during discard')
 
     await act(async () => {
@@ -984,7 +1020,7 @@ describe('ChatPage', () => {
     mockElectron.chat.pending.mockResolvedValueOnce({ pending: PENDING })
     await act(async () => root?.render(<ChatPage />))
     await act(async () => (container.querySelector('[role="option"]') as HTMLElement).click())
-    const input = container.querySelector('[aria-label="message"]') as HTMLInputElement
+    const input = container.querySelector('[aria-label="message"]') as HTMLTextAreaElement
     await changeInput(input, 'original pending message')
     await act(async () => {
       ;(container.querySelector('[aria-label="Send"]') as HTMLElement).click()
@@ -1036,11 +1072,18 @@ describe('ChatPage', () => {
     )
     await act(async () => root?.render(<ChatPage />))
     await act(async () => (container.querySelector('[role="option"]') as HTMLElement).click())
-    const input = container.querySelector('[aria-label="message"]') as HTMLInputElement
+    const input = container.querySelector('[aria-label="message"]') as HTMLTextAreaElement
+    await changeInput(input, 'first')
+    const newline = new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true })
+    input.dispatchEvent(newline)
+    expect(newline.defaultPrevented).toBe(false)
+    expect(mockElectron.chat.send).not.toHaveBeenCalled()
     await changeInput(input, 'first message')
     await act(async () => {
       ;(container.querySelector('[aria-label="Send"]') as HTMLButtonElement).click()
     })
+    expect(container.querySelector('[aria-label="Sending"]')).toBeTruthy()
+    expect(container.querySelector('.whitespace-pre-wrap')?.textContent).toBe('first message')
     await changeInput(input, 'newer draft')
     await act(async () => {
       ;(container.querySelector('[aria-label="Send"]') as HTMLButtonElement).click()
@@ -1050,7 +1093,14 @@ describe('ChatPage', () => {
     expect(mockElectron.chat.send).toHaveBeenCalledTimes(1)
     expect(mockElectron.chat.leave).not.toHaveBeenCalled()
 
-    await act(async () => resolveSend({ sent: true, item: { ...RECOVERED, text: 'first message' } }))
+    const item = { ...RECOVERED, text: 'first message' }
+    await act(async () => {
+      for (const listener of listeners.get('chat:timeline') ?? []) listener(item)
+    })
+    expect(container.querySelectorAll('[data-event]')).toHaveLength(1)
+    await act(async () => resolveSend({ sent: true, item }))
+    expect(container.querySelectorAll('[data-event]')).toHaveLength(1)
+    expect(container.querySelector('[aria-label="Sending"]')).toBeNull()
     expect(input.value).toBe('newer draft')
   })
 })

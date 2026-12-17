@@ -15,12 +15,17 @@ export interface DmConversation {
   peerKey: string
   name: string
   domain?: string
+  unread?: number
   messages: DmMessage[]
 }
 
 interface DirectMessageState {
   identityKey: string | null
   conversations: Record<string, DmConversation>
+  inboxRequested: boolean
+  requestInbox: () => void
+  consumeInbox: () => void
+  markRead: (peerKey: string) => void
   receive: (message: IpcEventMap['chat:dm'][0]) => void
   beginSend: (peerKey: string, text: string, retryId?: string) => string | null
   finishSend: (peerKey: string, localId: string, result: { id: string; ts?: number } | 'failed' | 'uncertain') => void
@@ -51,18 +56,38 @@ function withMessage(conversation: DmConversation, message: DmMessage): DmConver
   return { ...conversation, messages: [...conversation.messages, message].slice(-500) }
 }
 
+export function unreadTotal(state: DirectMessageState): number {
+  return Object.values(state.conversations).reduce((sum, dm) => sum + (dm.unread ?? 0), 0)
+}
+
 export const useDirectMessageStore = create<DirectMessageState>()((set, get) => ({
   identityKey: null,
   conversations: {},
+  inboxRequested: false,
+  requestInbox: () => set({ inboxRequested: true }),
+  consumeInbox: () => set({ inboxRequested: false }),
+  markRead: (peerKey) =>
+    set((state) => {
+      const current = state.conversations[peerKey]
+      return current?.unread
+        ? { conversations: { ...state.conversations, [peerKey]: { ...current, unread: 0 } } }
+        : state
+    }),
   receive: (message) =>
     set((state) => {
       const peerKey = message.peerKey
       if (!peerKey) return state
       const current = state.conversations[peerKey] ?? { peerKey, name: message.identity.name, messages: [] }
+      if (message.id && current.messages.some((item) => item.id === message.id)) return state
       const profile =
         message.direction === 'sent'
           ? current
-          : { ...current, name: message.identity.name, domain: message.identity.domain }
+          : {
+              ...current,
+              name: message.identity.name,
+              domain: message.identity.domain,
+              unread: (current.unread ?? 0) + 1,
+            }
       const next = withMessage(profile, {
         id: message.id,
         text: message.text,
@@ -118,6 +143,7 @@ export const useDirectMessageStore = create<DirectMessageState>()((set, get) => 
         name: identity.name,
         domain: identity.domain,
         messages: conversations[peerKey]?.messages ?? [],
+        unread: conversations[peerKey]?.unread ?? 0,
       }
       return { conversations }
     })

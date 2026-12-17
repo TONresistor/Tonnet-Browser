@@ -4,6 +4,7 @@ import type { ChatPendingOperation, ChatRoomPresence, ChatRoomState } from '@sha
 import { useTranslation } from 'react-i18next'
 import { ChatProfile } from './chat/ChatProfile'
 import { ConfirmationSheet } from './MessengerSection'
+import { unreadTotal } from '../direct-message-store'
 import ChatSidebar, { type SidebarTab } from './chat/ChatSidebar'
 import ChatRoomView from './chat/ChatRoomView'
 import DmView from './chat/DmView'
@@ -30,9 +31,20 @@ function ChatPage(): React.JSX.Element {
     id: string
     name: string
   } | null>(null)
+  const [readSeq, setReadSeq] = useState<number | null>(null)
+  const [sending, setSending] = useState<{ room: string; ts: number; text: string; after: number } | null>(null)
+  const totalUnread = useDmConversations(unreadTotal)
   const { rooms, remove, canonicalize, updateName } = useFollowedRooms()
   const { previews, update: updatePreview } = useRoomPreviews()
-  const { conversations, beginSend, finishSend, open: openDm, remove: removeDm } = useDmConversations()
+  const {
+    conversations,
+    inboxRequested,
+    consumeInbox,
+    beginSend,
+    finishSend,
+    open: openDm,
+    remove: removeDm,
+  } = useDmConversations()
 
   const [room, setRoom] = useState<string>('')
   const [roomListOnly, setRoomListOnly] = useState(false)
@@ -110,6 +122,9 @@ function ChatPage(): React.JSX.Element {
     connectedKeyRef.current = null
     pendingTimelineRef.current.clear()
     setTimeline([])
+    setReadSeq(null)
+    setSending(null)
+    setInput('')
     setHasOlder(true)
     setLoadingOlder(false)
     setRoomState(null)
@@ -133,6 +148,7 @@ function ChatPage(): React.JSX.Element {
           connectedKeyRef.current = `${res.room} ${node}`
           roomRef.current = res.room
           setRoomState(res.state)
+          setReadSeq(res.timeline.items.at(-1)?.seqno ?? 0)
           setPresence(res.presence)
           setTimeline(mergeTimelineItems(res.timeline.items, pendingTimelineRef.current.get(res.room) ?? []))
           setPendingOperation(res.pending)
@@ -197,6 +213,7 @@ function ChatPage(): React.JSX.Element {
           setRoom(event.room)
         }
         setRoomState(event.state)
+        setReadSeq((seq) => seq ?? event.timeline.items.at(-1)?.seqno ?? 0)
         setPresence(event.presence)
         const first = timelineRef.current[0]
         const incomingFirst = event.timeline.items[0]
@@ -297,6 +314,19 @@ function ChatPage(): React.JSX.Element {
     return Object.values(conversations).sort((a, b) => last(b) - last(a))
   }, [conversations])
 
+  const [inboxVisit, setInboxVisit] = useState(0)
+  useEffect(() => {
+    if (!inboxRequested) return
+    consumeInbox()
+    setConfirmation(null)
+    setTab('messages')
+    setProfile(null)
+    const next = dmList.find((dm) => dm.unread)
+    if (next) {
+      setActiveDm(next.peerKey)
+      setInboxVisit((n) => n + 1)
+    }
+  }, [inboxRequested, consumeInbox, dmList])
   useEffect(() => {
     setConfirmation(null)
     setProfile(null)
@@ -374,6 +404,8 @@ function ChatPage(): React.JSX.Element {
     }
     const token = beginCanonical(targetRoom)
     if (token === null) return
+    const outgoing = { room: targetRoom, text, ts: Date.now(), after: timelineRef.current.at(-1)?.seqno ?? 0 }
+    setSending(outgoing)
     setInput('')
     setError(null)
     try {
@@ -392,6 +424,7 @@ function ChatPage(): React.JSX.Element {
       await refreshPending(targetRoom).catch(() => {})
       if (roomRef.current === targetRoom) setError(e instanceof Error ? e.message : String(e))
     } finally {
+      setSending((current) => (current === outgoing ? null : current))
       finishCanonical(targetRoom, token)
     }
   }, [beginCanonical, finishCanonical, input, pendingOperation, refreshPending, status, roomState, t])
@@ -467,6 +500,24 @@ function ChatPage(): React.JSX.Element {
     }
   }, [timeline, loadingOlder, hasOlder])
 
+  const roomUnread = useMemo(() => {
+    if (readSeq === null) return 0
+    let count = 0
+    for (let i = timeline.length - 1; i >= 0 && timeline[i].seqno > readSeq; i--) {
+      const item = timeline[i]
+      if (item.kind === 'message' && !item.self) count++
+    }
+    return count
+  }, [timeline, readSeq])
+  const markRoomRead = useCallback(() => setReadSeq(timelineRef.current.at(-1)?.seqno ?? 0), [])
+  const optimistic =
+    sending &&
+    sending.room === room &&
+    !timeline.some(
+      (item) => item.seqno > sending.after && item.kind === 'message' && item.self && item.text === sending.text
+    )
+      ? sending
+      : undefined
   const ownKey = identity?.identityKey
   const canAdmin = Boolean(ownKey && (ownKey === roomState?.roomId || roomState?.admins.includes(ownKey)))
   const canModerate = Boolean(canAdmin || (ownKey && roomState?.moderators.includes(ownKey)))
@@ -521,6 +572,8 @@ function ChatPage(): React.JSX.Element {
             />
           )
         }
+        roomUnread={roomUnread}
+        totalUnread={totalUnread}
         rooms={rooms}
         previews={previews}
         dms={dmList}
@@ -558,6 +611,7 @@ function ChatPage(): React.JSX.Element {
 
       {activeDm && conversations[activeDm] ? (
         <DmView
+          key={activeDm + ':' + inboxVisit}
           onProfile={() => {
             setTab('messages')
             setProfile('contact')
@@ -588,6 +642,9 @@ function ChatPage(): React.JSX.Element {
           pendingRoomName={pendingRoomName}
           roomState={roomState}
           onlineUsers={online}
+          sending={optimistic}
+          unread={roomUnread}
+          onRead={markRoomRead}
           onProfile={() => {
             setTab('room')
             setProfile('room')

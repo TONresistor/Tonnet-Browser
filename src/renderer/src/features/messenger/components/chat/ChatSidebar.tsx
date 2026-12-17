@@ -19,6 +19,8 @@ interface ChatSidebarProps {
   profile: ReactNode
   confirmation: ReactNode
   roomListOnly: boolean
+  roomUnread: number
+  totalUnread: number
   rooms: FollowedRoom[]
   previews: Record<string, RoomPreview>
   dms: DmConversation[]
@@ -51,13 +53,33 @@ function readSidebarWidth(): number {
   return Number.isFinite(v) && v >= SIDEBAR_MIN && v <= SIDEBAR_MAX ? v : 280
 }
 
+function UnreadBadge({ count, active, tab = false }: { count: number; active: boolean; tab?: boolean }) {
+  const { t } = useTranslation('common')
+  if (!count) return null
+  return (
+    <span
+      aria-label={t('chatUI.unread', { count })}
+      className={cn(
+        'grid shrink-0 place-items-center rounded-full px-1 text-[11px] font-semibold leading-none tabular-nums',
+        tab ? 'absolute left-[calc(50%+5px)] top-[7px] h-[17px] min-w-[17px] ring-2' : 'h-[18px] min-w-[18px]',
+        active
+          ? 'bg-primary-foreground text-primary ring-primary'
+          : 'bg-primary text-primary-foreground ring-elevation-1'
+      )}
+    >
+      {count > 99 ? '99+' : count}
+    </span>
+  )
+}
 function ChatRow({
+  unread,
   item,
   active,
   preview,
   onSelect,
   onRemove,
 }: {
+  unread: number
   item: FollowedRoom | DmConversation
   active: boolean
   preview?: RoomPreview
@@ -149,6 +171,7 @@ function ChatRow({
           >
             {subtitle}
           </span>
+          <UnreadBadge count={unread} active={active} />
         </div>
       </div>
     </div>
@@ -161,6 +184,8 @@ function ChatSidebar({
   profile,
   confirmation,
   roomListOnly,
+  roomUnread,
+  totalUnread,
   rooms,
   previews,
   dms,
@@ -353,6 +378,7 @@ function ChatSidebar({
                       <ChatRow
                         key={r.room}
                         item={r}
+                        unread={r.room === activeRoom ? roomUnread : 0}
                         active={!roomListOnly && !activeDm && r.room === activeRoom}
                         preview={previews[r.room]}
                         onSelect={() => onSelect(r)}
@@ -375,6 +401,7 @@ function ChatSidebar({
                       <ChatRow
                         key={d.peerKey}
                         item={d}
+                        unread={d.unread ?? 0}
                         active={d.peerKey === activeDm}
                         onSelect={() => {
                           resetLookup()
@@ -411,6 +438,7 @@ function ChatSidebar({
               <span className="grid h-7 w-12 place-items-center">
                 <Icon className="size-5" />
               </span>
+              {id === 'messages' && <UnreadBadge count={totalUnread} active={active} tab />}
               {t(label)}
             </button>
           )
