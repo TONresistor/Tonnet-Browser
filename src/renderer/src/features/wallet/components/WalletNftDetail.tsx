@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef } from 'react'
-import { ArrowLeft, X } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { WalletNft } from '@shared/ipc-contract/wallet'
 import { Button } from '@/components/ui/button'
@@ -9,6 +9,7 @@ import { AssetThumbnail } from './WalletAssetList'
 import { useWalletNftDns } from '../useWalletNftDns'
 import { NftSendForm } from './SendForm'
 import { WalletNftDns } from './WalletNftDns'
+import { WalletSidebarNavigationHeader } from './WalletSidebarNavigationHeader'
 
 export function WalletNftDetail({
   nft,
@@ -123,21 +124,14 @@ export function WalletNftDetail({
       }}
     >
       {compact && (
-        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
-          {backControl}
-          {onClose && (
-            <Button
-              type="button"
-              variant="glass"
-              size="icon"
-              className="size-8"
-              onClick={onClose}
-              aria-label={t('common:buttons.close')}
-            >
-              <X className="size-3.5" aria-hidden="true" />
-            </Button>
-          )}
-        </header>
+        <WalletSidebarNavigationHeader
+          as="header"
+          title={t('tabs.nfts')}
+          onBack={back}
+          backButtonRef={backButton}
+          backDisabled={transferring && dns.saving}
+          onClose={onClose}
+        />
       )}
       {transferring && dns.info && (
         <div className={cn('min-h-0 flex-1 overflow-auto', compact ? 'p-4' : 'p-5')}>

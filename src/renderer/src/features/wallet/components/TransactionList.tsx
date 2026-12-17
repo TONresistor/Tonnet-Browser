@@ -240,7 +240,10 @@ export function WalletOverviewTabs({
               tabIndex={activeTab === tab ? 0 : -1}
               variant="ghost"
               size="sm"
-              className={cn('flex-1', activeTab === tab && 'bg-card text-foreground shadow-sm')}
+              className={cn(
+                'flex-1 hover:text-foreground',
+                activeTab === tab ? 'bg-card text-foreground shadow-sm hover:bg-card' : 'hover:bg-card/45'
+              )}
               onClick={() => setActiveTab(tab)}
               onKeyDown={navigateTabs}
             >

@@ -9,6 +9,7 @@ const walletMock = vi.hoisted(() => ({
   getJettons: vi.fn(),
   nftDns: vi.fn(),
   changeNftDns: vi.fn(),
+  getSwapAssets: vi.fn(),
   getNfts: vi.fn(),
   getWonDnsAuctions: vi.fn(),
   getNftThumbnail: vi.fn(),
@@ -48,6 +49,7 @@ vi.mock('@/features/wallet/client', () => ({
     getJettons: walletMock.getJettons,
     nftDns: walletMock.nftDns,
     changeNftDns: walletMock.changeNftDns,
+    getSwapAssets: walletMock.getSwapAssets,
     getNfts: walletMock.getNfts,
     getWonDnsAuctions: walletMock.getWonDnsAuctions,
     getNftThumbnail: walletMock.getNftThumbnail,
@@ -127,6 +129,7 @@ describe('wallet transaction navigation', () => {
     walletMock.getJettons.mockReset()
     walletMock.nftDns.mockReset()
     walletMock.changeNftDns.mockReset()
+    walletMock.getSwapAssets.mockReset().mockResolvedValue([])
     walletMock.getNfts.mockReset()
     walletMock.getWonDnsAuctions.mockReset()
     walletMock.getNftThumbnail.mockReset()
@@ -210,6 +213,104 @@ describe('wallet transaction navigation', () => {
       expect(receive.getAttribute('aria-expanded')).toBe('false')
     }
   )
+
+  it('keeps the send draft with either confirmation Back action without changing the surrounding navigation', async () => {
+    const { WalletSidebar } = await import('../WalletSidebar')
+    const onClose = vi.fn()
+    walletMock.getJettons.mockResolvedValue({ status: 'ready', jettons: [], nextOffset: null })
+    const render = () => root.render(<WalletSidebar onClose={onClose} />)
+    await act(async () => render())
+    const caption = (label: string) =>
+      Array.from(container.querySelectorAll('button')).find((button) => button.textContent === label)!
+    const named = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
+    const input = (id: string) => container.querySelector<HTMLInputElement | HTMLTextAreaElement>(`#${id}`)!
+    const set = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+      const prototype =
+        field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+      Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(field, value)
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+
+    await act(async () => caption('tabs.send').click())
+    const destination = `0:${'88'.repeat(32)}`
+    await act(async () => {
+      set(input('send-to'), destination)
+      set(input('send-amount'), '0.02')
+      set(input('send-comment'), 'Draft memo')
+    })
+    await act(async () => caption('send.reviewButton').click())
+    expect(caption('send.confirm')).toBeTruthy()
+    walletMock.state.isSending = true
+    await act(async () => render())
+    await act(async () => named('send.back').click())
+    expect(caption('send.sending')).toBeTruthy()
+    walletMock.state.isSending = false
+    await act(async () => render())
+
+    for (const back of [() => named('send.back'), () => caption('send.back')]) {
+      await act(async () => back().click())
+      expect(input('send-to').value).toBe(destination)
+      expect(input('send-amount').value).toBe('0.02')
+      expect(input('send-comment').value).toBe('Draft memo')
+      await act(async () => caption('send.reviewButton').click())
+      expect(caption('send.confirm')).toBeTruthy()
+    }
+
+    await act(async () => named('common:buttons.close').click())
+    expect(onClose).toHaveBeenCalledOnce()
+    await act(async () => named('send.back').click())
+    await act(async () => named('send.back').click())
+    expect(input('send-to')).toBeNull()
+    expect(caption('tabs.send')).toBeTruthy()
+    expect(walletMock.state.send).not.toHaveBeenCalled()
+  })
+
+  it('keeps the Swap settings and picker actions in the same sidebar navigation as Send', async () => {
+    const { WalletSidebar } = await import('../WalletSidebar')
+    const onClose = vi.fn()
+    walletMock.getJettons.mockResolvedValue({ status: 'ready', jettons: [], nextOffset: null })
+    await act(async () => root.render(<WalletSidebar onClose={onClose} />))
+    const caption = (label: string) =>
+      Array.from(container.querySelectorAll('button')).find((button) => button.textContent === label)!
+    const named = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
+    const back = () => named('send.back')
+    const row = () => back().parentElement!.parentElement!
+
+    await act(async () => caption('tabs.send').click())
+    const sendLayout = row().className
+    expect(row().textContent).toBe('tabs.send')
+    await act(async () => back().click())
+    await act(async () => caption('tabs.swap').click())
+    const settings = named('swap.settings')
+    const close = named('common:buttons.close')
+    expect(row().className).toBe(sendLayout)
+    expect(row().textContent).toBe('tabs.swap')
+    expect(settings.parentElement).toBe(close.parentElement)
+    expect(settings.getAttribute('aria-expanded')).toBe('false')
+
+    await act(async () => settings.click())
+    expect(row().textContent).toBe('swap.settings')
+    expect(settings.getAttribute('aria-expanded')).toBe('true')
+    await act(async () => back().click())
+    expect(row().textContent).toBe('tabs.swap')
+    expect(settings.getAttribute('aria-expanded')).toBe('false')
+
+    await act(async () => named('swap.payAsset: GRAM').click())
+    expect(row().textContent).toBe('swap.payAsset')
+    expect(row().querySelector('[aria-label="swap.settings"]')).toBeNull()
+    expect(walletMock.getSwapAssets).toHaveBeenCalledOnce()
+    await act(async () => back().click())
+    expect(row().textContent).toBe('tabs.swap')
+    await act(async () => named('swap.receiveAsset').click())
+    expect(row().textContent).toBe('swap.receiveAsset')
+    expect(row().querySelector('[aria-label="swap.settings"]')).toBeNull()
+    await act(async () => back().click())
+    await act(async () => close.click())
+    expect(onClose).toHaveBeenCalledOnce()
+    await act(async () => back().click())
+    expect(container.textContent).toContain('page.openFull')
+    expect(walletMock.state.send).not.toHaveBeenCalled()
+  })
 
   it('ignores stale discovery results after editing a recovery phrase', async () => {
     const { WalletPage } = await import('../WalletPage')
@@ -494,6 +595,70 @@ describe('wallet transaction navigation', () => {
     expect(container.querySelector('.ton-dns-artwork text')?.textContent).toBe('alice.ton')
   })
 
+  it('keeps the compact NFT back control focused and guards both Back and Escape during a transfer', async () => {
+    const { WalletNftDetail } = await import('../WalletNftDetail')
+    const onBack = vi.fn()
+    const onClose = vi.fn()
+    const nft = { address: 'item', dnsKind: 'ton' as const, name: 'alice.ton' }
+    walletMock.nftDns.mockResolvedValue({
+      name: nft.name,
+      kind: 'ton',
+      editable: true,
+      session: 1,
+      revision: 'rev',
+      records: [],
+    })
+    let finishTransfer!: (result: 'cancelled') => void
+    walletMock.changeNftDns.mockReturnValue(
+      new Promise<'cancelled'>((resolve) => {
+        finishTransfer = resolve
+      })
+    )
+    await act(async () =>
+      root.render(<WalletNftDetail compact nft={nft} onBack={onBack} onClose={onClose} onTransferred={vi.fn()} />)
+    )
+    const detail = container.querySelector('section[aria-labelledby]')!
+    const header = detail.querySelector('header')!
+    const back = header.querySelector<HTMLButtonElement>('button[aria-label="send.back"]')!
+    const button = (label: string) =>
+      Array.from(detail.querySelectorAll('button')).find((item) => item.textContent === label)!
+    const escape = () => detail.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    expect(header.textContent).toBe('tabs.nfts')
+    expect(container.querySelector('h2')?.textContent).toBe(nft.name)
+    expect(document.activeElement).toBe(back)
+
+    await act(async () => button('nftDns.transfer').click())
+    expect(detail.getAttribute('aria-label')).toBe('nftDns.transfer')
+    expect(document.activeElement).toBe(back)
+    const recipient = detail.querySelector<HTMLInputElement>('#send-to')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(recipient, '0:' + '88'.repeat(32))
+      recipient.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => button('send.reviewButton').click())
+    expect(back.disabled).toBe(true)
+    await act(async () => {
+      back.click()
+      escape()
+    })
+    expect(detail.querySelector('#send-to')).toBe(recipient)
+    expect(onBack).not.toHaveBeenCalled()
+    await act(async () => finishTransfer('cancelled'))
+    expect(back.disabled).toBe(false)
+    await act(async () => {
+      escape()
+    })
+    expect(detail.querySelector('#send-to')).toBeNull()
+    expect(onBack).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(back)
+    await act(async () => {
+      escape()
+    })
+    expect(onBack).toHaveBeenCalledOnce()
+    await act(async () => header.querySelector<HTMLButtonElement>('button[aria-label="common:buttons.close"]')!.click())
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
   it.each(['ton', 'telegram'] as const)(
     'manages %s records in the existing NFT view and preserves them on cancellation',
     async (kind) => {
@@ -585,7 +750,9 @@ describe('wallet transaction navigation', () => {
         expect.objectContaining({ action: { op: 'transfer', recipient: target, comment: 'hello', encrypted: true } })
       )
       expect(recipient.value).toBe(target)
-      await act(async () => button('send.back')!.click())
+      const back =
+        container.querySelector<HTMLButtonElement>('header button[aria-label="send.back"]') ?? button('send.back')
+      await act(async () => back!.click())
       expect(records.closest('[hidden]')).toBeNull()
       expect(container.querySelector('#send-to')).toBeNull()
       walletMock.changeNftDns.mockResolvedValueOnce('cancelled')

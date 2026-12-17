@@ -4,7 +4,7 @@
  */
 
 import { errorMessage } from '@shared/errors'
-import { useState, useEffect, useId, memo } from 'react'
+import { useState, useEffect, useId, useCallback, useImperativeHandle, memo, type Ref } from 'react'
 import type { WalletJetton, WalletNft, WalletSendJetton } from '@shared/ipc-contract/wallet'
 import { UI_NOTIFICATION_TIMEOUT_MS, WALLET_MAX_COMMENT_BYTES } from '@shared/constants'
 import { ArrowLeft, LoaderCircle, CheckCircle2, ChevronDown } from 'lucide-react'
@@ -33,7 +33,13 @@ function truncateAddress(addr: string | undefined): string {
   return `${addr.slice(0, 6)}...${addr.slice(-4)}`
 }
 
+export interface SendFormHandle {
+  /** Consume Back while reviewing so the parent does not discard the draft. */
+  backFromConfirmation(): boolean
+}
+
 interface SendFormProps {
+  ref?: Ref<SendFormHandle>
   onSend: (
     to: string,
     amount: string,
@@ -255,7 +261,7 @@ export function NftSendForm({
   )
 }
 
-export const SendForm = memo(function SendForm({ onSend, isSending, error, balance }: SendFormProps) {
+export const SendForm = memo(function SendForm({ ref, onSend, isSending, error, balance }: SendFormProps) {
   const { t } = useTranslation('wallet')
   const { to, setTo, toValid, recipientField } = useRecipientField(isSending)
   // Keep the raw draft: dropping a separator while typing can change the amount.
@@ -292,6 +298,12 @@ export const SendForm = memo(function SendForm({ onSend, isSending, error, balan
   }, [])
   const { commentField, trimmedComment, encryptedComment, commentTooLong, resetComment } = useTransferComment(isSending)
   const [confirming, setConfirming] = useState(false)
+  const backFromConfirmation = useCallback(() => {
+    if (!confirming) return false
+    if (!isSending) setConfirming(false)
+    return true
+  }, [confirming, isSending])
+  useImperativeHandle(ref, () => ({ backFromConfirmation }), [backFromConfirmation])
   const [success, setSuccess] = useState(false)
   const amountValid = amountUnits > 0n
   const invalidAmount = amount !== '' && !amountValid
@@ -392,14 +404,8 @@ export const SendForm = memo(function SendForm({ onSend, isSending, error, balan
 
         {error && <p className="text-sm text-destructive">{error}</p>}
 
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            variant="glass"
-            className="flex-1"
-            onClick={() => setConfirming(false)}
-            disabled={isSending}
-          >
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="glass" className="flex-1" onClick={backFromConfirmation} disabled={isSending}>
             <ArrowLeft className="h-4 w-4 mr-1.5" aria-hidden="true" />
             {t('send.back')}
           </Button>

@@ -3,14 +3,14 @@
  * Shows balance, address, quick actions, and recent transactions.
  */
 
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useRef } from 'react'
 import { X, RefreshCw, ExternalLink, ArrowLeft } from 'lucide-react'
 import { AppIcon } from '@/components/ui/AppIcon'
 import { useWalletStore } from '../store'
 import { useOpenOrSwitchBrowserTab } from '@/features/browser/navigation'
 import { WalletOverviewTabs } from './TransactionList'
 import { WalletNftDetail } from './WalletNftDetail'
-import { SendForm } from './SendForm'
+import { SendForm, type SendFormHandle } from './SendForm'
 import { SwapForm, SwapSettingsButton } from './SwapForm'
 import { WalletBalancePanel } from './ReceivePanel'
 import { TransactionDetailView } from './TransactionDetailView'
@@ -26,6 +26,7 @@ import { WalletForgotPasswordScreen } from './WalletForgotPasswordScreen'
 import { openWalletRecoverySettings } from '@/features/settings/public'
 import { WalletSystemStorageGate } from './WalletSystemStorageGate'
 import { WalletSelector } from './WalletSelector'
+import { WalletSidebarNavigationHeader } from './WalletSidebarNavigationHeader'
 import { WalletReserveKeys } from './WalletReserveKeys'
 
 interface WalletSidebarProps {
@@ -42,6 +43,7 @@ function WalletSidebarContent({ onClose }: WalletSidebarProps) {
   const needsPreviousPassword = useWalletStore((state) => state.accounts.needsPreviousPassword)
   const [previousPassword, setPreviousPassword] = useState('')
   const content = useWalletContentView()
+  const sendForm = useRef<SendFormHandle>(null)
   const { wallet, scope, view, selectedTransaction, swapSettingsOpen, showSwapSettings, swapPicker, showSwapPicker } =
     content
   const { selectedNft, closeNft } = content.nft
@@ -186,75 +188,83 @@ function WalletSidebarContent({ onClose }: WalletSidebarProps) {
   const swapTitle = swapPicker
     ? t(swapPicker === 'pay' ? 'swap.payAsset' : 'swap.receiveAsset')
     : t(swapSettingsOpen ? 'swap.settings' : 'tabs.swap')
-  const swapNavigationClass = 'size-8 text-muted-foreground hover:text-heading'
 
   return (
     <div className="relative flex h-full flex-col bg-elevation-1">
       <div className="flex min-h-0 flex-1 flex-col" inert={Boolean(selectedNft)}>
-        {/* Header */}
-        <div className="relative px-4 py-3 border-b border-border flex items-center justify-between">
-          <div className="flex min-w-0 items-center gap-2">
-            {!showingOverview ? (
-              <Button
-                variant={showingSwap ? 'ghost' : 'glass'}
-                size="icon"
-                className={showingSwap ? swapNavigationClass : 'size-8'}
-                onClick={content.goBack}
-                title={t('send.back')}
-                aria-label={t('send.back')}
-              >
-                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              </Button>
-            ) : (
-              <AppIcon name="wallet" className="h-4 w-4 shrink-0 text-icon" />
-            )}
-            <span
-              className={`min-w-0 text-sm font-semibold text-heading ${showingSwap ? 'pointer-events-none absolute inset-x-20 top-1/2 -translate-y-1/2 truncate text-center' : ''}`}
-            >
-              {showingOverview ? (
-                <WalletSelector />
-              ) : view.kind === 'send' ? (
-                t('tabs.send')
-              ) : showingSwap ? (
-                swapTitle
-              ) : selectedTransaction ? (
-                selectedTransaction.dnsAuctionDomain ? (
-                  t(selectedTransaction.type === 'receive' ? 'history.auctionRefund' : 'history.auction')
-                ) : (
-                  t(`history.types.${selectedTransaction.type}`)
-                )
+        {view.kind === 'send' || showingSwap ? (
+          <WalletSidebarNavigationHeader
+            title={showingSwap ? swapTitle : t('tabs.send')}
+            onBack={() => {
+              if (view.kind === 'send' && sendForm.current?.backFromConfirmation()) return
+              content.goBack()
+            }}
+            onClose={onClose}
+            action={
+              showingSwap && !swapPicker ? (
+                <SwapSettingsButton
+                  compact
+                  open={swapSettingsOpen}
+                  onClick={() => showSwapSettings(!swapSettingsOpen)}
+                />
+              ) : undefined
+            }
+          />
+        ) : (
+          <div className="relative px-4 py-3 border-b border-border flex items-center justify-between">
+            <div className="flex min-w-0 items-center gap-2">
+              {!showingOverview ? (
+                <Button
+                  variant="glass"
+                  size="icon"
+                  className="size-8"
+                  onClick={content.goBack}
+                  title={t('send.back')}
+                  aria-label={t('send.back')}
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                </Button>
               ) : (
-                t('page.title')
+                <AppIcon name="wallet" className="h-4 w-4 shrink-0 text-icon" />
               )}
-            </span>
-          </div>
-          <div className={showingSwap ? 'flex shrink-0 items-center' : `shrink-0 ${toolbarCapsuleClassName}`}>
-            {showingOverview && (
+              <span className="min-w-0 text-sm font-semibold text-heading">
+                {showingOverview ? (
+                  <WalletSelector />
+                ) : selectedTransaction ? (
+                  selectedTransaction.dnsAuctionDomain ? (
+                    t(selectedTransaction.type === 'receive' ? 'history.auctionRefund' : 'history.auction')
+                  ) : (
+                    t(`history.types.${selectedTransaction.type}`)
+                  )
+                ) : (
+                  t('page.title')
+                )}
+              </span>
+            </div>
+            <div className={`shrink-0 ${toolbarCapsuleClassName}`}>
+              {showingOverview && (
+                <Button
+                  variant="toolbar"
+                  size="iconCompact"
+                  onClick={content.refresh}
+                  title={t('page.refresh')}
+                  aria-label={t('page.refresh')}
+                >
+                  <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              )}
               <Button
                 variant="toolbar"
                 size="iconCompact"
-                onClick={content.refresh}
-                title={t('page.refresh')}
-                aria-label={t('page.refresh')}
+                onClick={onClose}
+                title={t('common:buttons.close')}
+                aria-label={t('common:buttons.close')}
               >
-                <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
               </Button>
-            )}
-            {showingSwap && !swapPicker && (
-              <SwapSettingsButton open={swapSettingsOpen} onClick={() => showSwapSettings(!swapSettingsOpen)} />
-            )}
-            <Button
-              variant={showingSwap ? 'ghost' : 'toolbar'}
-              size={showingSwap ? 'icon' : 'iconCompact'}
-              className={showingSwap ? swapNavigationClass : undefined}
-              onClick={onClose}
-              title={t('common:buttons.close')}
-              aria-label={t('common:buttons.close')}
-            >
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
-            </Button>
+            </div>
           </div>
-        </div>
+        )}
 
         {showingOverview && (
           <>
@@ -281,7 +291,7 @@ function WalletSidebarContent({ onClose }: WalletSidebarProps) {
 
         {view.kind === 'send' && (
           <div className="flex-1 overflow-auto p-4">
-            <SendForm onSend={send} isSending={isSending} error={error} balance={balance} />
+            <SendForm ref={sendForm} onSend={send} isSending={isSending} error={error} balance={balance} />
           </div>
         )}
 
