@@ -13,6 +13,8 @@ import type { BrowserWindow } from 'electron'
 import type { TabStorageState } from './tabs-storage'
 import type { ViewRegistry } from './view-registry'
 
+import { transferStorageListingOwnership } from './storage-file-browser-theme'
+
 const log = createLogger('tabs')
 
 const REOPEN_TTL_MS = 30_000
@@ -226,6 +228,7 @@ export async function rebuildViewsForIsolation(
       manager.views.replace(item.tabId, item.next, item.events)
       const cachedBrowser = manager.storage.fileBrowserCache.get(item.previous.webContents.id)
       if (cachedBrowser) manager.storage.fileBrowserCache.set(item.next.webContents.id, cachedBrowser)
+      transferStorageListingOwnership(item.previous.webContents, item.next.webContents, item.url)
       closeTabView(manager, item.previous, 'privacy isolation change')
       if (manager.views.activeViewId === item.tabId && manager.window) {
         activateTabView(manager, item.tabId, item.next)

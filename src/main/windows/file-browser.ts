@@ -6,6 +6,7 @@
 import { randomBytes } from 'crypto'
 import { escapeHtml, jsonForScript } from './page-templates'
 import { renderLottieBoot } from './lottie'
+import { STORAGE_THEME_STYLE } from './storage-file-browser-theme'
 
 // --- File type detection ---
 
@@ -276,6 +277,7 @@ export function generateFileBrowserPage(
       .file-table .col-size { font-size: 11.5px; width: 74px; }
     }
   </style>
+  ${STORAGE_THEME_STYLE}
 </head>
 <body>
   <div class="card">

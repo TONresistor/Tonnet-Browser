@@ -5,6 +5,7 @@
 
 import { WebContentsView } from 'electron'
 import { loadStorageBrowser, loadErrorPage } from './tabs-storage'
+import { refreshStorageFileListingTheme } from './storage-file-browser-theme'
 import { extractFavicon } from './browser-view'
 import { createLogger } from '../../shared/logger'
 import { emitContractToRenderer } from '../events/renderer-events'
@@ -136,7 +137,12 @@ export function setupViewEventListeners(view: WebContentsView, tabId: string, de
       const isCurrent = deps.captureNavigation(tabId, view)
       if (!isCurrent()) return
       const pageUrl = view.webContents.getURL()
-      if (isInternalPresentationUrl(pageUrl)) return
+      if (isInternalPresentationUrl(pageUrl)) {
+        await refreshStorageFileListingTheme(view.webContents).catch((error) => {
+          log.debug('Storage theme refresh ended during navigation:', error)
+        })
+        return
+      }
       const domain = URL.parse(pageUrl)?.hostname
       // Empty pages can only fall back to Storage if the proxy found a bag.
       // Check those first, without waiting for a second network request for the icon.

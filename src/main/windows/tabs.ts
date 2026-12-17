@@ -53,6 +53,7 @@ import {
   setupViewEvents,
 } from './tabs-view-lifecycle'
 import { loadBagFileFor, loadStorageBagFor } from './tabs-storage-navigation'
+import { refreshStorageFileListingTheme } from './storage-file-browser-theme'
 import { PageZoomController } from './page-zoom'
 import type { WebContentsInputHandler } from './browser-shortcuts'
 
@@ -236,6 +237,11 @@ export class TabManager {
   onAppearanceSettingsChanged(settings?: AppearanceSettings): void {
     invalidateAppearanceCache()
     this.refreshActivePageBounds(settings)
+    for (const view of this.views.values()) {
+      void refreshStorageFileListingTheme(view.webContents, settings).catch((error) => {
+        log.debug('Storage theme refresh ended during navigation:', error)
+      })
+    }
   }
 
   private refreshActivePageBounds(settings?: AppearanceSettings): void {

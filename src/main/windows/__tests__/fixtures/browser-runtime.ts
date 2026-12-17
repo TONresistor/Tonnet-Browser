@@ -637,7 +637,10 @@ void app
     const pageFind = new PageFindController(window, manager, overlays)
     const bagPath = join(profile, 'storage', 'a'.repeat(64))
     await mkdir(bagPath, { recursive: true })
-    await writeFile(join(bagPath, 'file.html'), '<!doctype html><title>Storage fixture</title><body>Local file</body>')
+    await writeFile(
+      join(bagPath, 'file.html'),
+      '<!doctype html><title>Storage fixture</title><style id="storage-explorer-theme"></style><body>Local file</body>'
+    )
     manager.attachWindow(
       window,
       address.port,
@@ -645,7 +648,14 @@ void app
         overlayManager: overlays,
         proxyManager: new EventEmitter(),
         storageManager: {
-          getBagDetails: async () => ({ path: bagPath, dir_name: '', files: [{ name: 'file.html' }] }),
+          getBagDetails: async () => ({
+            path: bagPath,
+            dir_name: '',
+            files: [
+              { name: 'file.html', size: 125 },
+              { name: 'notes/readme.txt', size: 55 },
+            ],
+          }),
         },
         historyManager: { addEntry() {} },
         paymentInterceptor: { consumeXhrPaymentToken: () => null, registerOnSession() {} },
@@ -959,6 +969,40 @@ void app
       if (process.platform !== 'linux') assert.equal(metric?.sandboxed, true)
       await second.executeJavaScriptInIsolatedWorld(999, [{ code: 'window.__isolationProbe = true; undefined' }])
       assert.equal(await second.executeJavaScript('typeof window.__isolationProbe'), 'undefined')
+      await settings.apply({ appearance: { theme: 'custom:runtime-light', customThemes: appearance.customThemes } })
+      await manager.loadStorageBag('test', 'a'.repeat(64))
+      const listing = manager.getActiveView()!.webContents
+      assert.equal(
+        await listing.executeJavaScript('getComputedStyle(document.body).backgroundColor'),
+        'rgb(242, 245, 248)',
+        'the generated listing starts in the selected theme'
+      )
+      await listing.executeJavaScript("document.querySelector('.folder-link').click()")
+      assert.equal(await listing.executeJavaScript("document.querySelector('.current').textContent"), 'notes')
+      const listingUrl = listing.getURL()
+      await settings.apply({ appearance: { theme: 'resistance-dog' } })
+      await until(
+        () => listing.executeJavaScript("getComputedStyle(document.body).backgroundColor === 'rgb(16, 23, 30)'"),
+        'open listing returns to the stock theme without refreshing'
+      )
+      assert.equal(listing.getURL(), listingUrl)
+      assert.equal(await listing.executeJavaScript("document.querySelector('.current').textContent"), 'notes')
+
+      await manager.loadBagFile('test', 'a'.repeat(64), 'file.html')
+      const bagFile = manager.getActiveView()!.webContents
+      await settings.apply({ appearance: { theme: 'custom:runtime-light' } })
+      assert.equal(
+        await bagFile.executeJavaScript("document.getElementById('storage-explorer-theme').textContent"),
+        '',
+        'content owned by a bag never receives the browser theme'
+      )
+      await manager.loadStorageBag('test', 'a'.repeat(64))
+      assert.equal(
+        await manager.getActiveView()!.webContents.executeJavaScript('getComputedStyle(document.body).backgroundColor'),
+        'rgb(242, 245, 248)',
+        'the cached listing uses the current theme when reopened'
+      )
+      report('PASS: Storage listing follows the saved theme without losing its folder; bag files stay isolated')
       await manager.loadBagFile('test', 'a'.repeat(64), 'file.html')
       assert(manager.getActiveView()!.webContents.getURL().startsWith('file:'))
       assert.equal(await manager.getActiveView()!.webContents.executeJavaScript('typeof require'), 'undefined')

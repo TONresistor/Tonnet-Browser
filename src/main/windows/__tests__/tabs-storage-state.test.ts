@@ -2,6 +2,10 @@ import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('electron', () => ({ WebContentsView: class {} }))
+vi.mock('../storage-file-browser-theme', () => ({
+  loadStorageFileListing: (wc: { loadURL(url: string): Promise<void> }, html: string) =>
+    wc.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`),
+}))
 vi.mock('../file-browser', () => ({ generateLoadingPage: () => 'loading', generateFileBrowserPage: () => 'browser' }))
 
 import {
