@@ -198,7 +198,7 @@ export function WalletRecoveryScreen({
 }) {
   const { t } = useTranslation('wallet')
   return (
-    <div className="h-full bg-background-secondary overflow-auto" style={{ fontFamily: 'Inter, sans-serif' }}>
+    <div className="h-full bg-background-secondary overflow-auto">
       <div className="p-8 max-w-4xl mx-auto">
         <div className="mb-8 flex items-center gap-3">
           <AppIcon name="wallet" className="h-6 w-6 text-icon" />

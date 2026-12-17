@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@plugin './resistance-dog-palette.ts';
 
 @source "../../**/*.{ts,tsx}";
 
@@ -123,38 +124,10 @@
 @layer base {
   :root,
   [data-theme='resistance-dog'] {
-    /* Resistance Dog Theme (Default) */
-    --background: 213 22% 18%; /* #242d38 */
-    --background-secondary: 210 32% 9%; /* #0e1621 */
-    --foreground: 0 0% 96%; /* #f5f5f5 */
-    --heading: 0 0% 96%;
-    --chrome-foreground: 0 0% 96%;
-    --icon: 0 0% 96%;
-    --card: 210 24% 18%; /* #232e3c */
-    --card-foreground: 0 0% 96%;
+    /* Resistance Dog materials. Base palette colors are emitted by resistance-dog-palette.ts. */
     --popover: 210 24% 18%; /* #232e3c */
     --popover-foreground: 0 0% 96%;
-    --primary: 200 100% 36%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 210 24% 18%; /* #232e3c */
-    --secondary-foreground: 0 0% 96%;
-    --muted: 210 22% 15%; /* #1b2734 */
-    --muted-foreground: 210 16% 60%;
-    --accent: 200 100% 36%;
-    --accent-foreground: 0 0% 100%;
-    --destructive: 356 75% 52%;
-    --destructive-foreground: 0 0% 100%;
-    --border: 210 22% 22%; /* #2b3d4f */
-    --input: 210 24% 18%; /* #232e3c */
-    --ring: 200 100% 36%;
     --radius: 0.5rem;
-    /* Status colors */
-    --success: 145 55% 58%; /* #59cf8a - soft green */
-    --success-foreground: 210 32% 9%;
-    --warning: 38 92% 50%; /* #f59e0b */
-    --warning-foreground: 0 0% 0%;
-    --info: 199 89% 48%; /* #0ea5e9 */
-    --info-foreground: 210 32% 9%;
 
     --scrim: 0 0% 0%;
     --identity-foreground: 0 0% 100%;

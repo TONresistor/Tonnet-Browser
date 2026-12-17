@@ -113,7 +113,7 @@ export function StorageFileViewerPage({ bagId, filePath }: { bagId: string; file
   for (let i = start; i < end; i++) visible.push(i)
 
   return (
-    <div className="flex h-full flex-col bg-background-secondary" style={{ fontFamily: 'Inter, sans-serif' }}>
+    <div className="flex h-full flex-col bg-background-secondary">
       {/* Header */}
       <header className="flex shrink-0 items-center gap-3 border-b border-border-subtle px-4 py-3">
         <button

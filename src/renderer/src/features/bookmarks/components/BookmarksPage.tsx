@@ -262,7 +262,7 @@ export const BookmarksPage = memo(function BookmarksPage() {
   }
 
   return (
-    <div className="flex h-full bg-background-secondary" style={{ fontFamily: 'Inter, sans-serif' }}>
+    <div className="flex h-full bg-background-secondary">
       <DndContext
         sensors={sensors}
         collisionDetection={bookmarkCollisionDetection}

@@ -186,7 +186,7 @@ export function HistoryPage() {
 
   return (
     <ErrorBoundary>
-      <div className="h-full overflow-auto bg-background-secondary" style={{ fontFamily: 'Inter, sans-serif' }}>
+      <div className="h-full overflow-auto bg-background-secondary">
         <div className="mx-auto max-w-3xl p-5">
           {/* Header */}
           <div className="mb-4 flex items-center gap-2">

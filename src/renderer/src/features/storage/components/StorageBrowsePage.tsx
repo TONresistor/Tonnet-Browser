@@ -154,7 +154,7 @@ export function StorageBrowsePage({ bagId }: { bagId: string }) {
   }
 
   return (
-    <div className="flex h-full bg-background-secondary" style={{ fontFamily: 'Inter, sans-serif' }}>
+    <div className="flex h-full bg-background-secondary">
       {/* Floating sidebar: bag list */}
       <aside className={`m-3 flex w-[260px] shrink-0 flex-col overflow-hidden ${sidebarPanelSurfaceClassName}`}>
         <div className="flex items-center justify-between px-4 pb-2 pt-4">

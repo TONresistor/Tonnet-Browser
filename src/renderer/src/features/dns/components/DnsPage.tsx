@@ -396,10 +396,7 @@ function DnsPage() {
       result.wallet ||
       Object.keys(result.text_records ?? {}).length)
   return (
-    <div
-      className="flex h-full flex-col overflow-auto bg-background-secondary"
-      style={{ fontFamily: 'Inter, sans-serif' }}
-    >
+    <div className="flex h-full flex-col overflow-auto bg-background-secondary">
       <header
         className={cn(
           'flex shrink-0 items-center px-5 py-4 sm:px-6',

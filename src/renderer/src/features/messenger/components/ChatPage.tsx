@@ -540,10 +540,7 @@ function ChatPage(): React.JSX.Element {
   const isDelete = confirmation?.kind === 'dm'
 
   return (
-    <div
-      className="flex h-full w-full bg-background-secondary text-foreground"
-      style={{ fontFamily: 'Inter, sans-serif' }}
-    >
+    <div className="flex h-full w-full bg-background-secondary text-foreground">
       <ChatSidebar
         tab={tab}
         setTab={(next) => {
