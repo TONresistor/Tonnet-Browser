@@ -542,7 +542,7 @@ export const BookmarksPage = memo(function BookmarksPage() {
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="text-[17px] font-semibold text-heading mb-2">{t('bookmarks.resetBookmarks')}</h3>
-            <p className="text-sm text-muted-foreground mb-6">{t('bookmarks.deleteFolderConfirm')}</p>
+            <p className="text-sm text-muted-foreground mb-6">{t('bookmarks.resetBookmarksDesc')}</p>
             <div className="flex gap-3">
               <button
                 className="flex-1 rounded-full border border-border-subtle bg-surface-hover py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-surface-active"
@@ -554,7 +554,7 @@ export const BookmarksPage = memo(function BookmarksPage() {
                 className="flex-1 rounded-full bg-destructive py-2.5 text-sm font-medium text-destructive-foreground transition-colors hover:bg-destructive/90"
                 onClick={handleReset}
               >
-                {t('bookmarks.confirm')}
+                {t('bookmarks.resetBookmarksAction')}
               </button>
             </div>
           </div>
