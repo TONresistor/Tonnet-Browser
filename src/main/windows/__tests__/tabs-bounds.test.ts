@@ -3,7 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { UI_DIMENSIONS } from '../../../shared/constants'
 import { AppearanceSettingsSchema } from '../../../shared/schemas'
 import { getSetting } from '../../settings'
-import { invalidateAppearanceCache, updateSidebarBounds, updateViewBounds } from '../tabs-bounds'
+import {
+  invalidateAppearanceCache,
+  setBookmarksBarVisibility,
+  updateSidebarBounds,
+  updateViewBounds,
+} from '../tabs-bounds'
 
 vi.mock('../../settings', () => ({ getSetting: vi.fn() }))
 
@@ -34,9 +39,10 @@ describe('status bar space in tab view bounds', () => {
     const { view, win, contentBounds, setBounds } = createLayout()
     const shown = AppearanceSettingsSchema.parse({
       tabOrientation: layout.tabOrientation,
-      showBookmarksBar: layout.showBookmarksBar,
+      showBookmarksBar: true,
       sidebarWidth: 240,
     })
+    setBookmarksBarVisibility(win, layout.showBookmarksBar)
     const hidden = { ...shown, showStatusBar: false }
     const rightPanelWidth = 280
     const coordinates = { x: layout.left, y: layout.top, width: contentBounds.width - layout.left - rightPanelWidth }
@@ -64,6 +70,7 @@ describe('status bar space in tab view bounds', () => {
 
   it('preserves the chosen status bar space when resizing vertical tabs', () => {
     const { view, win, setBounds } = createLayout()
+    setBookmarksBarVisibility(win, true)
     const top = NAVBAR_HEIGHT + BOOKMARKS_HEIGHT
     const appearance = AppearanceSettingsSchema.parse({ tabOrientation: 'vertical', showStatusBar: false })
     vi.mocked(getSetting).mockReturnValue(appearance)

@@ -476,6 +476,7 @@ void app
     await window.loadURL('data:text/html,<body>Runtime fixture</body>')
 
     const { OverlayManager } = await import('../../overlay-manager')
+    const { PageFindController } = await import('../../page-find')
     const { LIGHT_BASE_COLORS } = await import('../../../../shared/theme-tokens')
     const overlayDirectory = join(process.cwd(), 'resources', 'overlay')
     protocol.handle('app', (request) => {
@@ -612,9 +613,11 @@ void app
         surface: { background: 'rgb(35, 46, 60)', foreground: 'rgb(245, 245, 245)' },
       })
       await check(wallet, 'rgb(35, 46, 60)', 'rgb(245, 245, 245)', 'none', 'Wallet keeps its explicit surface')
-    } finally {
+      overlays.hide('wallet-menu')
+    } catch (error) {
       overlays.destroy()
       protocol.unhandle('app')
+      throw error
     }
     report('PASS: address and page context menus follow the theme; pooled Glass and Wallet menus stay unchanged')
 
@@ -631,22 +634,25 @@ void app
       send(channel, ...args)
     }
     const manager = new TabManager()
+    const pageFind = new PageFindController(window, manager, overlays)
     const bagPath = join(profile, 'storage', 'a'.repeat(64))
     await mkdir(bagPath, { recursive: true })
     await writeFile(join(bagPath, 'file.html'), '<!doctype html><title>Storage fixture</title><body>Local file</body>')
-    manager.attachWindow(window, address.port, {
-      overlayManager: {
-        hideAll() {},
-        show() {
-          return false
+    manager.attachWindow(
+      window,
+      address.port,
+      {
+        overlayManager: overlays,
+        proxyManager: new EventEmitter(),
+        storageManager: {
+          getBagDetails: async () => ({ path: bagPath, dir_name: '', files: [{ name: 'file.html' }] }),
         },
-        hide() {},
-      },
-      proxyManager: new EventEmitter(),
-      storageManager: { getBagDetails: async () => ({ path: bagPath, dir_name: '', files: [{ name: 'file.html' }] }) },
-      historyManager: { addEntry() {} },
-      paymentInterceptor: { consumeXhrPaymentToken: () => null, registerOnSession() {} },
-    } as never)
+        historyManager: { addEntry() {} },
+        paymentInterceptor: { consumeXhrPaymentToken: () => null, registerOnSession() {} },
+      } as never,
+      undefined,
+      () => pageFind.reposition()
+    )
     try {
       await manager.createTab('test', 'http://alpha.ton/one')
       const view = manager.getActiveView()!
@@ -669,6 +675,77 @@ void app
         proxyManager: { isActive: () => false },
         storageManager: { isActive: () => false },
       } as ConstructorParameters<typeof SettingsCoordinator>[0])
+      const emptyBar = view.getBounds()
+      await settings.apply({ appearance: { showBookmarksBar: true } })
+      assert.deepEqual(view.getBounds(), emptyBar, 'A saved preference alone must not reserve a blank row')
+      manager.updateBookmarksBarVisibility(true)
+      assert.deepEqual(view.getBounds(), {
+        ...emptyBar,
+        y: emptyBar.y + UI_DIMENSIONS.BOOKMARKS_HEIGHT,
+        height: emptyBar.height - UI_DIMENSIONS.BOOKMARKS_HEIGHT,
+      })
+      manager.updateBookmarksBarVisibility(false)
+      assert.deepEqual(view.getBounds(), emptyBar, 'Removing the last entry reclaims the row immediately')
+      report('PASS: rendered bookmarks bar alone reserves space in the native page')
+
+      // Chromium search results depend on a visible widget. Supply a deterministic result to
+      // exercise real overlay geometry and renderer state without revealing the fixture window.
+      const nativeFind = wc.findInPage
+      let findRequest = 0
+      wc.findInPage = (query, options) => {
+        assert.equal(query, 'FindFixture')
+        assert.equal(options?.forward, true)
+        const requestId = ++findRequest
+        const activeMatchOrdinal = options?.findNext ? 2 : 1
+        queueMicrotask(() => wc.emit('found-in-page', {}, { requestId, activeMatchOrdinal, matches: 2 }))
+        return requestId
+      }
+      assert(pageFind.show())
+      const findView = window.contentView.children.at(-1)! as WebContentsView
+      const findContents = findView.webContents
+      await until(() => findContents.executeJavaScript("!!document.querySelector('.find-input')"), 'Find input')
+      await findContents.executeJavaScript("document.querySelector('.find-input').value = 'FindFixture'")
+      assert(overlays.handleAction(findContents, 'query', { query: 'FindFixture' }))
+      await until(
+        () => findContents.executeJavaScript("document.querySelector('.find-count').textContent === '1/2'"),
+        'settled Find matches'
+      )
+      await findContents.executeJavaScript("document.querySelector('[data-action=next]').focus()")
+      const readFind = () =>
+        findContents.executeJavaScript(`JSON.stringify([
+        document.querySelector('.find-input').value,
+        document.querySelector('.find-count').textContent,
+        document.activeElement?.getAttribute('data-action')
+      ])`)
+      const findState = await readFind()
+      assert.equal(findState, JSON.stringify(['FindFixture', '1/2', 'next']))
+      show('unrelated-menu')
+      const unrelatedView = window.contentView.children.at(-1)! as WebContentsView
+      const unrelatedBounds = unrelatedView.getBounds()
+      for (const width of [350, 320, 410, 0]) {
+        manager.updateWalletSidebarWidth(width)
+        const page = view.getBounds()
+        const expectedWidth = Math.max(1, Math.min(360, page.width - 24))
+        assert.deepEqual(findView.getBounds(), {
+          x: page.x + page.width - expectedWidth - 12,
+          y: page.y + 12,
+          width: expectedWidth,
+          height: 48,
+        })
+        assert.deepEqual(unrelatedView.getBounds(), unrelatedBounds)
+        assert.equal(await readFind(), findState)
+        assert.equal(findRequest, 1, 'Moving the panel must not run another search')
+      }
+      overlays.hide('unrelated-menu')
+      assert(overlays.handleAction(findContents, 'next', {}))
+      await until(
+        () => findContents.executeJavaScript("document.querySelector('.find-count').textContent === '2/2'"),
+        'Find next match after moving the panel'
+      )
+      pageFind.close()
+      wc.findInPage = nativeFind
+      report('PASS: Find reanchors across right-panel changes without losing the query, results, or focused control')
+
       const withStatusBar = view.getBounds()
       await settings.apply({ appearance: { showStatusBar: false } })
       assert.deepEqual(view.getBounds(), {
@@ -888,7 +965,10 @@ void app
       assert(manager.sessions.getTabDomain('test') === `bag:${'a'.repeat(64)}`)
       report('PASS: domain and Storage-file session isolation preserved')
     } finally {
+      pageFind.dispose()
       manager.dispose()
+      overlays.destroy()
+      protocol.unhandle('app')
       window.destroy()
       server.closeAllConnections()
       server.close()

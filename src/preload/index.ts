@@ -134,6 +134,7 @@ import type {
 } from '../shared/ipc-contract/bridge'
 import type {
   sidebarWidthContract,
+  bookmarksBarVisibilityContract,
   walletSidebarWidthContract,
   windowCloseContract,
   windowMaximizeContract,
@@ -304,6 +305,8 @@ const electronAPI = {
     invokeChannel<typeof sidebarWidthContract>(IPC_CHANNELS.UPDATE_SIDEBAR_WIDTH, width),
   updateWalletSidebarWidth: (width: number) =>
     invokeChannel<typeof walletSidebarWidthContract>(IPC_CHANNELS.UPDATE_WALLET_SIDEBAR_WIDTH, width),
+  updateBookmarksBarVisibility: (visible: boolean) =>
+    invokeChannel<typeof bookmarksBarVisibilityContract>(IPC_CHANNELS.UPDATE_BOOKMARKS_BAR_VISIBILITY, visible),
 
   // Settings
   clearBrowsingData: () => invokeChannel<typeof clearBrowsingDataContract>(IPC_CHANNELS.CLEAR_BROWSING_DATA),

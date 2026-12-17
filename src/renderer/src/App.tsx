@@ -3,12 +3,13 @@
  * Browser chrome with tabs, navigation, and content area.
  */
 
-import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { NavigationButtons } from '@/components/browser/NavigationButtons'
 import { AddressBar } from '@/components/browser/AddressBar'
 import { WindowControls } from '@/components/browser/WindowControls'
 import { TabBar } from '@/components/browser/TabBar'
 import { BookmarksBar } from '@/components/browser/BookmarksBar'
+import { useBookmarksStore } from '@/features/bookmarks/store'
 import { StatusBar } from '@/components/browser/StatusBar'
 import { ResizablePanel } from '@/components/browser/ResizablePanel'
 import { LandingPage } from '@/components/pages/LandingPage'
@@ -51,6 +52,8 @@ function App() {
   const openOrSwitchToTab = useTabsStore((s) => s.openOrSwitchToTab)
   const ensureDefaultTab = useTabsStore((s) => s.ensureDefaultTab)
   const showBookmarksBar = useShowBookmarksBar()
+  const hasBookmarkEntries = useBookmarksStore((state) => state.bookmarks.length > 0 || state.folders.length > 0)
+  const bookmarksBarVisible = showBookmarksBar && hasBookmarkEntries
   const showStatusBar = useShowStatusBar()
   const cocoonEnabled = useCocoonEnabled()
   const tabOrientation = useTabOrientation()
@@ -88,6 +91,12 @@ function App() {
   useEffect(() => {
     setCurrentSidebarWidth(savedSidebarWidth)
   }, [savedSidebarWidth])
+
+  useLayoutEffect(() => {
+    void appShellClient.setBookmarksBarVisibility(bookmarksBarVisible).catch((error: unknown) => {
+      log.error('Failed to sync bookmarks bar visibility:', error)
+    })
+  }, [bookmarksBarVisible])
 
   // Sync right sidebar width with main process. Wallet and Cocoon are mutually
   // exclusive in the same right slot, so the WebContentsView only needs whichever
@@ -229,7 +238,7 @@ function App() {
       </div>
 
       {/* Bookmarks Bar - Full width */}
-      {showBookmarksBar && <BookmarksBar />}
+      {bookmarksBarVisible && <BookmarksBar />}
 
       {/* Main Content Area - Sidebar + Content */}
       <div className="flex flex-1 min-h-0">

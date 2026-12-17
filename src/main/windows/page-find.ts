@@ -105,10 +105,15 @@ export class PageFindController {
     this.requestId = target.findInPage(this.query, { forward, findNext })
   }
 
-  private render(selectAll: boolean): boolean {
-    if (!this.target) return false
+  reposition(): void {
+    const bounds = this.getBounds()
+    if (bounds) this.overlayManager.updateBounds(OVERLAY_ID, bounds)
+  }
+
+  private getBounds(): Electron.Rectangle | null {
+    if (!this.target || this.target.isDestroyed()) return null
     const view = this.tabManager.getActiveView()
-    if (!view || view.webContents !== this.target) return false
+    if (!view || view.webContents !== this.target) return null
 
     const viewBounds = view.getBounds()
     const width = Math.max(1, Math.min(OVERLAY_WIDTH, viewBounds.width - OVERLAY_MARGIN * 2))
@@ -118,10 +123,15 @@ export class PageFindController {
       Math.min(viewBounds.x + viewBounds.width - width - OVERLAY_MARGIN, windowWidth - width)
     )
     const y = viewBounds.y + OVERLAY_MARGIN
+    return { x, y, width, height: OVERLAY_HEIGHT }
+  }
 
+  private render(selectAll: boolean): boolean {
+    const bounds = this.getBounds()
+    if (!bounds) return false
     return this.overlayManager.show(
       OVERLAY_ID,
-      { x, y, width, height: OVERLAY_HEIGHT },
+      bounds,
       {
         type: 'find',
         query: this.query,

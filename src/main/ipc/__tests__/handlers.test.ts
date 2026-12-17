@@ -463,6 +463,7 @@ function createMockRegistry(): ServiceRegistry {
       reloadActivePage: vi.fn(() => true),
       stopActivePage: vi.fn(() => true),
       updateSidebarWidth: vi.fn(),
+      updateBookmarksBarVisibility: vi.fn(),
       updateWalletSidebarWidth: vi.fn(),
       onAppearanceSettingsChanged: vi.fn(),
       updateProxyPort: vi.fn(() => Promise.resolve()),
@@ -546,6 +547,15 @@ describe('IPC Handlers', () => {
       expect(mockRegistry.tabManager.reloadActivePage).not.toHaveBeenCalled()
     }
   )
+
+  it('accepts only a boolean bookmarks-bar update from the browser shell', async () => {
+    const update = mockHandlers.get(IPC_CHANNELS.UPDATE_BOOKMARKS_BAR_VISIBILITY)!
+    await expect(update(createMockEvent(), true)).resolves.toEqual({ success: true })
+    await expect(update(createMockEvent(), 'true')).resolves.toMatchObject({ ok: false })
+    mockMainWindow.webContents.mainFrame.url = 'https://example.invalid/'
+    await expect(update(createMockEvent(), false)).resolves.toMatchObject({ ok: false })
+    expect(mockRegistry.tabManager.updateBookmarksBarVisibility).toHaveBeenCalledExactlyOnceWith(true)
+  })
 
   it('clears TON Connect sessions before tab browsing data', async () => {
     const session = { clearCache: vi.fn(), clearStorageData: vi.fn() }

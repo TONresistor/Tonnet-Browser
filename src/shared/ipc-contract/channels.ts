@@ -150,6 +150,7 @@ export const WINDOW_CHANNELS = {
   close: 'window:close',
   sidebarWidth: 'update-sidebar-width',
   walletSidebarWidth: 'update-wallet-sidebar-width',
+  bookmarksBarVisibility: 'update-bookmarks-bar-visibility',
 } as const
 export const CHAT_CHANNELS = {
   connect: 'chat:connect',

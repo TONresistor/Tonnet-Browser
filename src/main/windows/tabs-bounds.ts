@@ -6,18 +6,25 @@
 import { WebContentsView, BrowserWindow } from 'electron'
 import { UI_DIMENSIONS } from '../../shared/constants'
 import { getSetting, type AppearanceSettings } from '../settings'
+import { APPEARANCE_CACHE_VALIDITY_MS as CACHE_VALIDITY_MS } from './constants'
 
 const { TABBAR_HEIGHT, NAVBAR_HEIGHT, BOOKMARKS_HEIGHT, STATUSBAR_HEIGHT, DEFAULT_SIDEBAR_WIDTH } = UI_DIMENSIONS
 
 // Cache for appearance settings to avoid redundant getSetting() calls during resize
 interface AppearanceCache {
-  showBookmarksBar: boolean
   showStatusBar: boolean
   isVertical: boolean
   timestamp: number
 }
 let appearanceCache: AppearanceCache | null = null
-import { APPEARANCE_CACHE_VALIDITY_MS as CACHE_VALIDITY_MS } from './constants'
+// The shell reports the rendered row, not just the bookmarks-bar preference.
+const bookmarksBarVisibility = new WeakMap<BrowserWindow, boolean>()
+
+export function setBookmarksBarVisibility(win: BrowserWindow, visible: boolean): boolean {
+  if ((bookmarksBarVisibility.get(win) ?? false) === visible) return false
+  bookmarksBarVisibility.set(win, visible)
+  return true
+}
 
 /** Invalidate the appearance cache (call when settings change). */
 export function invalidateAppearanceCache(): void {
@@ -30,7 +37,6 @@ export function getAppearanceSettings(settings?: AppearanceSettings): Appearance
 
   if (settings) {
     appearanceCache = {
-      showBookmarksBar: settings.showBookmarksBar ?? false,
       showStatusBar: settings.showStatusBar,
       isVertical: settings.tabOrientation === 'vertical',
       timestamp: now,
@@ -44,7 +50,6 @@ export function getAppearanceSettings(settings?: AppearanceSettings): Appearance
 
   const appearance: AppearanceSettings = getSetting('appearance')
   appearanceCache = {
-    showBookmarksBar: appearance.showBookmarksBar ?? false,
     showStatusBar: appearance.showStatusBar,
     isVertical: appearance.tabOrientation === 'vertical',
     timestamp: now,
@@ -80,7 +85,7 @@ export function updateSidebarBounds(
 function setPageBounds(
   view: WebContentsView,
   win: BrowserWindow,
-  { isVertical, showBookmarksBar, showStatusBar }: AppearanceCache,
+  { isVertical, showStatusBar }: AppearanceCache,
   sidebarWidth: number,
   walletSidebarWidth: number
 ): void {
@@ -89,7 +94,7 @@ function setPageBounds(
   if (!isVertical) {
     chromeHeight += TABBAR_HEIGHT
   }
-  if (showBookmarksBar) {
+  if (bookmarksBarVisibility.get(win)) {
     chromeHeight += BOOKMARKS_HEIGHT
   }
 
