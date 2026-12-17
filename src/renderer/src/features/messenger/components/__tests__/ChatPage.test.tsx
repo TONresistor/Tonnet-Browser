@@ -192,146 +192,184 @@ describe('ChatPage', () => {
     expect(container.textContent).not.toContain('Connecting to the room')
   })
 
-  it('shows manual DNS instructions only on request and copies category and value separately', async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined)
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
-    await act(async () => root?.render(<ChatPage />))
-    await act(async () => {
-      Array.from(container.querySelectorAll('button'))
-        .find((button) => button.textContent === 'Profile')!
-        .click()
-    })
-    expect(container.textContent).not.toContain('Required DNS record')
-    expect(container.querySelector('[aria-label="Copy DNS value"]')).toBeNull()
-    await act(async () =>
-      Array.from(container.querySelectorAll('button'))
-        .find((button) => button.textContent === 'Add manually')!
-        .click()
-    )
-    expect(container.querySelector('a[href="https://t.me/resistancetoolsbot"]')).not.toBeNull()
-    expect(container.textContent).toContain('Add record → Text')
-    const category = container.querySelector('[aria-label="Copy DNS category"]') as HTMLButtonElement
-    const value = container.querySelector('[aria-label="Copy DNS value"]') as HTMLButtonElement
-    await act(async () => category.click())
-    expect(writeText).toHaveBeenLastCalledWith('msg_id')
-    await act(async () => value.click())
-    expect(writeText).toHaveBeenLastCalledWith('a'.repeat(43))
-    expect(value.title).toBe('Copied')
-  })
-
-  it.each(['alice.ton', 'team_member.t.me'])(
-    'keeps the %s transaction available until DNS verification succeeds',
-    async (domain) => {
-      const txUrl = `ton://transfer/${'E'.repeat(48)}?bin=abc&amount=20000000`
-      const identity = { identityKey: 'a'.repeat(43), name: '' }
-      mockElectron.chat.prepareDomainLink.mockResolvedValueOnce({
+  describe('Messenger profile', () => {
+    const txUrl = `ton://transfer/${'E'.repeat(48)}?bin=abc&amount=20000000`
+    const button = (label: string) =>
+      Array.from(container.querySelectorAll('button')).find(
+        (element) => (element.getAttribute('aria-label') ?? element.textContent) === label
+      )!
+    const submitName = () =>
+      act(async () => {
+        container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+      })
+    beforeEach(() => {
+      mockElectron.chat.resolve.mockImplementation(async (domain: string) => ({ domain }))
+      mockElectron.chat.prepareDomainLink.mockReset().mockImplementation(async (domain: string) => ({
         domain,
         category: 'msg_id',
-        key: identity.identityKey,
+        key: 'a'.repeat(43),
         owner: 'owner',
         txUrl,
-      })
-      let resolveVerification!: (value: unknown) => void
-      mockElectron.chat.claimDomain.mockReturnValueOnce(
-        new Promise((resolve) => {
-          resolveVerification = resolve
-        })
-      )
-      mockElectron.chat.claimDomain.mockResolvedValueOnce({ ok: true, identity: { ...identity, domain } })
-      const writeText = vi.fn().mockResolvedValue(undefined)
-      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
-      const button = (label: string) =>
-        Array.from(container.querySelectorAll('button')).find((element) => element.textContent === label)!
+      }))
+    })
+
+    it('checks an existing record without preparing a transaction', async () => {
+      const domain = 'alice.ton'
+      const identity = { identityKey: 'a'.repeat(43), name: '', domain }
+      mockElectron.chat.resolve
+        .mockResolvedValueOnce({ domain, peerKey: 'b'.repeat(43) })
+        .mockResolvedValueOnce({ domain, peerKey: identity.identityKey })
+      mockElectron.chat.claimDomain.mockResolvedValueOnce({ ok: true, identity })
       await act(async () => root?.render(<ChatPage />))
       await act(async () => button('Profile').click())
-      await changeInput(container.querySelector('[aria-label="TON domain"]')!, ` ${domain.toUpperCase()} `)
-      vi.useFakeTimers()
-      const verificationStart = Date.now()
-      await act(async () =>
-        container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-      )
-      expect(mockElectron.chat.prepareDomainLink).toHaveBeenCalledWith(domain)
-      await vi.waitFor(() => expect(qr.toDataURL).toHaveBeenCalledWith(txUrl, expect.any(Object)))
+      await act(async () => button('Link a TON name').click())
+      await changeInput(container.querySelector('[aria-label="TON name"]')!, domain)
+      await submitName()
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain('different Messenger key')
       expect(mockElectron.chat.claimDomain).not.toHaveBeenCalled()
-      expect(container.textContent).not.toContain('Linked')
-      await act(async () => button('Copy transaction link').click())
-      expect(writeText).toHaveBeenCalledWith(txUrl)
-      await act(async () => button('Open in wallet').click())
-      expect(mockElectron.chat.openDomainLink).toHaveBeenCalledWith(txUrl)
-      await act(async () => button('Add manually').click())
-      await act(async () => button('Back to QR code').click())
-      await act(async () => vi.advanceTimersByTimeAsync(4999 - (Date.now() - verificationStart)))
-      expect(mockElectron.chat.claimDomain).not.toHaveBeenCalled()
-      await act(async () => vi.advanceTimersByTimeAsync(1))
-      expect(mockElectron.chat.claimDomain).toHaveBeenCalledTimes(1)
-      await act(async () => vi.advanceTimersByTimeAsync(20_000))
-      expect(mockElectron.chat.claimDomain).toHaveBeenCalledTimes(1)
-      await act(async () =>
-        resolveVerification({ ok: false, reason: 'identity domain does not resolve to this identity', identity })
-      )
-      expect(container.textContent).toContain('Waiting for confirmation')
-      expect(container.querySelector('[role="alert"]')).toBeNull()
-      expect(container.querySelector('img[alt="Scan to update the domain DNS record"]')).not.toBeNull()
-      await act(async () => vi.advanceTimersByTimeAsync(5000))
-      expect(mockElectron.chat.claimDomain).toHaveBeenLastCalledWith(domain)
-      expect(container.textContent).not.toContain('Linked')
-      expect(container.textContent).toContain('Remove')
-      expect(container.querySelector('img[alt="Scan to update the domain DNS record"]')).toBeNull()
-      await act(async () => vi.advanceTimersByTimeAsync(15_000))
-      expect(mockElectron.chat.claimDomain).toHaveBeenCalledTimes(2)
-    }
-  )
-
-  it('bounds manual verification to ten minutes and stops when leaving the flow', async () => {
-    mockElectron.chat.claimDomain.mockResolvedValue({
-      ok: false,
-      reason: 'identity domain does not resolve to this identity',
+      await submitName()
+      expect(mockElectron.chat.prepareDomainLink).not.toHaveBeenCalled()
+      await act(async () => button('Linked name').click())
+      expect(container.querySelector('[role="alertdialog"]')?.textContent).toContain(domain)
+      await act(async () => button('Cancel').click())
+      expect(mockElectron.chat.clearDomain).not.toHaveBeenCalled()
     })
-    const button = (label: string) =>
-      Array.from(container.querySelectorAll('button')).find((element) => element.textContent === label)!
-    await act(async () => root?.render(<ChatPage />))
-    await act(async () => button('Profile').click())
-    vi.useFakeTimers()
-    await changeInput(container.querySelector('[aria-label="TON domain"]')!, 'alice.ton')
-    await act(async () => button('Add manually').click())
-    await act(async () => vi.advanceTimersByTimeAsync(10 * 60 * 1000))
-    expect(button('Retry verification')).toBeDefined()
-    const attempts = mockElectron.chat.claimDomain.mock.calls.length
-    await act(async () => vi.advanceTimersByTimeAsync(15_000))
-    expect(mockElectron.chat.claimDomain).toHaveBeenCalledTimes(attempts)
-    await act(async () => button('Retry verification').click())
-    await act(async () => vi.advanceTimersByTimeAsync(5000))
-    expect(mockElectron.chat.claimDomain).toHaveBeenCalledTimes(attempts + 1)
-    await act(async () => root?.unmount())
-    root = null
-    await act(async () => vi.advanceTimersByTimeAsync(15_000))
-    expect(mockElectron.chat.claimDomain).toHaveBeenCalledTimes(attempts + 1)
-  })
 
-  it('ignores a prepared transaction returned after an identity reset', async () => {
-    let resolve!: (value: unknown) => void
-    mockElectron.chat.prepareDomainLink.mockReturnValueOnce(
-      new Promise((done) => {
-        resolve = done
+    it('shows manual DNS instructions only on request and copies category and value separately', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined)
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+      await act(async () => root?.render(<ChatPage />))
+      await act(async () => button('Profile').click())
+      const copy = container.querySelector<HTMLButtonElement>('[aria-label="Copy public key"]')!
+      expect(Array.from(copy.querySelectorAll('code span'), (part) => part.textContent?.length)).toEqual([
+        4, 4, 6, 4, 4, 4, 4, 5, 4, 4,
+      ])
+      await act(async () => copy.click())
+      expect(writeText).toHaveBeenLastCalledWith('a'.repeat(43))
+      expect(container.querySelector('[aria-label="TON name"]')).toBeNull()
+      await act(async () => button('Link a TON name').click())
+      await changeInput(container.querySelector('[aria-label="TON name"]')!, 'alice.ton')
+      await submitName()
+      expect(button('Copy DNS value').closest('[role="tabpanel"]')?.hasAttribute('hidden')).toBe(true)
+      await act(async () => button('Manual').click())
+      expect(button('Copy DNS value').closest('[role="tabpanel"]')?.hasAttribute('hidden')).toBe(false)
+      expect(container.querySelector('a[href="https://t.me/resistancetoolsbot"]')).toBeNull()
+      expect(container.textContent).toContain('Add a new text record.')
+      const category = container.querySelector('[aria-label="Copy DNS category"]') as HTMLButtonElement
+      const value = container.querySelector('[aria-label="Copy DNS value"]') as HTMLButtonElement
+      await act(async () => category.click())
+      expect(writeText).toHaveBeenLastCalledWith('msg_id')
+      await act(async () => value.click())
+      expect(writeText).toHaveBeenLastCalledWith('a'.repeat(43))
+      expect(value.title).toBe('Copied')
+    })
+
+    it.each(['alice.ton', 'team_member.t.me'])(
+      'keeps the %s transaction available until DNS verification succeeds',
+      async (domain) => {
+        const identity = { identityKey: 'a'.repeat(43), name: '' }
+        let resolveVerification!: (value: unknown) => void
+        mockElectron.chat.claimDomain.mockReturnValueOnce(
+          new Promise((resolve) => {
+            resolveVerification = resolve
+          })
+        )
+        mockElectron.chat.claimDomain.mockResolvedValueOnce({ ok: true, identity: { ...identity, domain } })
+        const writeText = vi.fn().mockResolvedValue(undefined)
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+        await act(async () => root?.render(<ChatPage />))
+        await act(async () => button('Profile').click())
+        await act(async () => button('Link a TON name').click())
+        await changeInput(container.querySelector('[aria-label="TON name"]')!, ` ${domain.toUpperCase()} `)
+        vi.useFakeTimers()
+        const verificationStart = Date.now()
+        await submitName()
+        expect(mockElectron.chat.prepareDomainLink).toHaveBeenCalledWith(domain)
+        await vi.waitFor(() => expect(qr.toDataURL).toHaveBeenCalledWith(txUrl, expect.any(Object)))
+        expect(mockElectron.chat.claimDomain).not.toHaveBeenCalled()
+        expect(container.textContent).not.toContain('Linked')
+        await act(async () => button('Copy link').click())
+        expect(writeText).toHaveBeenCalledWith(txUrl)
+        await act(async () => button('Open in wallet').click())
+        expect(mockElectron.chat.openDomainLink).toHaveBeenCalledWith(txUrl)
+        await act(async () => button('Manual').click())
+        await act(async () => button('QR code').click())
+        await act(async () => vi.advanceTimersByTimeAsync(4999 - (Date.now() - verificationStart)))
+        expect(mockElectron.chat.claimDomain).not.toHaveBeenCalled()
+        await act(async () => vi.advanceTimersByTimeAsync(1))
+        expect(mockElectron.chat.claimDomain).toHaveBeenCalledTimes(1)
+        await act(async () => vi.advanceTimersByTimeAsync(20_000))
+        expect(mockElectron.chat.claimDomain).toHaveBeenCalledTimes(1)
+        await act(async () =>
+          resolveVerification({ ok: false, reason: 'identity domain does not resolve to this identity', identity })
+        )
+        expect(container.textContent).toContain('Waiting for confirmation')
+        expect(container.querySelector('[role="alert"]')).toBeNull()
+        expect(container.querySelector('img[alt="Scan to update the domain DNS record"]')).not.toBeNull()
+        await act(async () => vi.advanceTimersByTimeAsync(5000))
+        expect(mockElectron.chat.claimDomain).toHaveBeenLastCalledWith(domain)
+        expect(button('Linked name')).toBeDefined()
+        expect(container.textContent).toContain(domain)
+        expect(container.querySelector('img[alt="Scan to update the domain DNS record"]')).toBeNull()
+        await act(async () => vi.advanceTimersByTimeAsync(15_000))
+        expect(mockElectron.chat.claimDomain).toHaveBeenCalledTimes(2)
+      }
+    )
+
+    it('bounds manual verification to ten minutes and stops when leaving the flow', async () => {
+      mockElectron.chat.claimDomain.mockResolvedValue({
+        ok: false,
+        reason: 'identity domain does not resolve to this identity',
+        identity: { identityKey: 'a'.repeat(43), name: '' },
       })
-    )
-    await act(async () => root?.render(<ChatPage />))
-    await act(async () =>
-      Array.from(container.querySelectorAll('button'))
-        .find((element) => element.textContent === 'Profile')!
-        .click()
-    )
-    await changeInput(container.querySelector('[aria-label="TON domain"]')!, 'alice.ton')
-    await act(async () =>
-      container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-    )
-    await act(async () => {
-      for (const listener of listeners.get('chat:identity-changed') ?? [])
-        listener({ identityKey: 'b'.repeat(43), name: '' })
+      await act(async () => root?.render(<ChatPage />))
+      await act(async () => button('Profile').click())
+      await act(async () => button('Link a TON name').click())
+      vi.useFakeTimers()
+      await changeInput(container.querySelector('[aria-label="TON name"]')!, 'alice.ton')
+      await submitName()
+      await act(async () => button('Manual').click())
+      await act(async () => vi.advanceTimersByTimeAsync(10 * 60 * 1000))
+      expect(button('Retry verification')).toBeDefined()
+      const attempts = mockElectron.chat.claimDomain.mock.calls.length
+      await act(async () => vi.advanceTimersByTimeAsync(15_000))
+      expect(mockElectron.chat.claimDomain).toHaveBeenCalledTimes(attempts)
+      await act(async () => button('Retry verification').click())
+      await act(async () => vi.advanceTimersByTimeAsync(5000))
+      expect(mockElectron.chat.claimDomain).toHaveBeenCalledTimes(attempts + 1)
+      await act(async () => button('Back').click())
+      expect(container.querySelector<HTMLInputElement>('[aria-label="TON name"]')?.value).toBe('alice.ton')
+      await act(async () => button('Profile').click())
+      expect(button('Copy public key')).toBeDefined()
+      await act(async () => vi.advanceTimersByTimeAsync(15_000))
+      expect(mockElectron.chat.claimDomain).toHaveBeenCalledTimes(attempts + 1)
     })
-    await act(async () => resolve({ domain: 'alice.ton', key: 'a'.repeat(43), txUrl: 'stale transaction' }))
-    expect(qr.toDataURL).not.toHaveBeenCalled()
-    expect(container.querySelector('[aria-label="TON domain"]')).not.toBeNull()
+
+    it('ignores a prepared transaction returned after an identity reset', async () => {
+      let resolve!: (value: unknown) => void
+      mockElectron.chat.prepareDomainLink.mockReturnValueOnce(
+        new Promise((done) => {
+          resolve = done
+        })
+      )
+      await act(async () => root?.render(<ChatPage />))
+      await act(async () =>
+        Array.from(container.querySelectorAll('button'))
+          .find((element) => element.textContent === 'Profile')!
+          .click()
+      )
+      await act(async () => button('Link a TON name').click())
+      await changeInput(container.querySelector('[aria-label="TON name"]')!, 'alice.ton')
+      await submitName()
+      await act(async () => {
+        for (const listener of listeners.get('chat:identity-changed') ?? [])
+          listener({ identityKey: 'b'.repeat(43), name: '' })
+      })
+      await act(async () => resolve({ domain: 'alice.ton', key: 'a'.repeat(43), txUrl: 'stale transaction' }))
+      expect(qr.toDataURL).not.toHaveBeenCalled()
+      await act(async () => button('Link a TON name').click())
+      expect(container.querySelector('[aria-label="TON name"]')).not.toBeNull()
+    })
   })
 
   it('keeps the TON DNS alias visible while resolving the canonical room', async () => {

@@ -46,42 +46,52 @@ function readSidebarWidth(): number {
   return Number.isFinite(v) && v >= SIDEBAR_MIN && v <= SIDEBAR_MAX ? v : 280
 }
 
-function RoomRow({
-  room,
+function ChatRow({
+  item,
   active,
   preview,
   onSelect,
   onRemove,
 }: {
-  room: FollowedRoom
+  item: FollowedRoom | DmConversation
   active: boolean
   preview?: RoomPreview
-  onSelect: (room: FollowedRoom) => void
-  onRemove: (room: string) => void
+  onSelect: () => void
+  onRemove: () => void
 }): React.JSX.Element {
-  const label = room.name || room.alias || roomLabel(room.room)
-  const time = preview ? formatChatTime(preview.ts) : ''
-  const subtitle = preview?.text ?? room.alias ?? room.room
+  const { t } = useTranslation('common')
+  const direct = 'peerKey' in item
+  const seed = direct ? item.peerKey : item.room
+  const label = direct ? item.name : item.name || item.alias || roomLabel(item.room)
+  const last = direct ? item.messages.at(-1) : preview
+  const time = last ? formatChatTime(last.ts) : ''
+  const subtitle = last
+    ? 'self' in last && last.self
+      ? t('messengerSidebar.you', { text: last.text })
+      : last.text
+    : direct
+      ? t('messengerSidebar.noMessage')
+      : (item.alias ?? item.room)
   return (
     <div
       role="option"
       aria-selected={active}
       tabIndex={0}
-      onClick={() => onSelect(room)}
+      onClick={onSelect}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
+        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
           e.preventDefault()
-          onSelect(room)
+          onSelect()
         }
       }}
       className={cn(
-        'group flex cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2 transition-colors',
+        'group flex cursor-pointer items-center gap-2.5 rounded-card px-2.5 py-2 transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
         active ? 'bg-primary' : 'hover:bg-surface-hover'
       )}
     >
       <span
-        className="grid h-12 w-12 shrink-0 place-items-center rounded-full text-[17px] font-semibold text-identity-foreground"
-        style={{ backgroundColor: avatarColor(room.room) }}
+        className="grid size-11 shrink-0 place-items-center rounded-full text-base font-semibold text-identity-foreground"
+        style={{ backgroundColor: avatarColor(seed) }}
       >
         {initial(label)}
       </span>
@@ -89,8 +99,9 @@ function RoomRow({
         <div className="flex items-center gap-2">
           <span
             className={cn(
-              'min-w-0 flex-1 truncate text-[15px] font-semibold',
-              active ? 'text-primary-foreground' : 'text-foreground'
+              'min-w-0 flex-1 truncate text-[15px] font-semibold leading-5',
+              active ? 'text-primary-foreground' : 'text-foreground',
+              direct && !item.domain && label.startsWith('#') && 'font-mono'
             )}
           >
             {label}
@@ -98,8 +109,8 @@ function RoomRow({
           {time && (
             <span
               className={cn(
-                'shrink-0 text-[11px] tabular-nums group-hover:hidden',
-                active ? 'text-primary-foreground/70' : 'text-muted-foreground'
+                'shrink-0 text-xs tabular-nums group-focus-visible:hidden group-has-focus-visible:hidden group-hover:hidden',
+                active ? 'text-primary-foreground' : 'text-muted-foreground'
               )}
             >
               {time}
@@ -109,11 +120,13 @@ function RoomRow({
             type="button"
             onClick={(e) => {
               e.stopPropagation()
-              onRemove(room.room)
+              onRemove()
             }}
-            aria-label={`Unfollow ${label}`}
+            aria-label={t(direct ? 'messengerSidebar.deleteConversation' : 'messengerSidebar.unfollow', {
+              name: label,
+            })}
             className={cn(
-              'hidden shrink-0 rounded-full p-1 transition-colors group-hover:block',
+              '-my-0.5 hidden size-6 shrink-0 place-items-center rounded-full transition-colors group-focus-visible:grid focus-visible:grid group-hover:grid focus-visible:outline-2 focus-visible:outline-current',
               active
                 ? 'text-identity-foreground/80 hover:bg-identity-foreground/20 hover:text-identity-foreground'
                 : 'text-muted-foreground hover:bg-destructive/10 hover:text-destructive'
@@ -122,90 +135,12 @@ function RoomRow({
             <X className="h-4 w-4" strokeWidth={2.5} />
           </button>
         </div>
-        <div className={cn('truncate text-[13px]', active ? 'text-primary-foreground/75' : 'text-muted-foreground')}>
-          {subtitle}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function DmRow({
-  dm,
-  active,
-  onSelect,
-  onRemove,
-}: {
-  dm: DmConversation
-  active: boolean
-  onSelect: (address: string) => void
-  onRemove: (address: string) => void
-}): React.JSX.Element {
-  const last = dm.messages[dm.messages.length - 1]
-  const time = last ? formatChatTime(last.ts) : ''
-  const subtitle = last ? (last.self ? `You: ${last.text}` : last.text) : 'No message yet'
-  return (
-    <div
-      role="option"
-      aria-selected={active}
-      tabIndex={0}
-      onClick={() => onSelect(dm.peerKey)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault()
-          onSelect(dm.peerKey)
-        }
-      }}
-      className={cn(
-        'group flex cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2 transition-colors',
-        active ? 'bg-primary' : 'hover:bg-surface-hover'
-      )}
-    >
-      <span
-        className="grid h-12 w-12 shrink-0 place-items-center rounded-full text-[17px] font-semibold text-identity-foreground"
-        style={{ backgroundColor: avatarColor(dm.peerKey) }}
-      >
-        {initial(dm.name)}
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <span
-            className={cn(
-              'min-w-0 flex-1 truncate text-[15px] font-semibold',
-              active ? 'text-primary-foreground' : 'text-foreground',
-              dm.domain ? 'lowercase' : 'font-mono'
-            )}
-          >
-            {dm.name}
-          </span>
-          {time && (
-            <span
-              className={cn(
-                'shrink-0 text-[11px] tabular-nums group-hover:hidden',
-                active ? 'text-primary-foreground/70' : 'text-muted-foreground'
-              )}
-            >
-              {time}
-            </span>
+        <div
+          className={cn(
+            'mt-0.5 truncate text-[13px] leading-[18px]',
+            active ? 'text-primary-foreground' : 'text-muted-foreground'
           )}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              onRemove(dm.peerKey)
-            }}
-            aria-label={`Delete conversation with ${dm.name}`}
-            className={cn(
-              'hidden shrink-0 rounded-full p-1 transition-colors group-hover:block',
-              active
-                ? 'text-identity-foreground/80 hover:bg-identity-foreground/20 hover:text-identity-foreground'
-                : 'text-muted-foreground hover:bg-destructive/10 hover:text-destructive'
-            )}
-          >
-            <X className="h-4 w-4" strokeWidth={2.5} />
-          </button>
-        </div>
-        <div className={cn('truncate text-[13px]', active ? 'text-primary-foreground/75' : 'text-muted-foreground')}>
+        >
           {subtitle}
         </div>
       </div>
@@ -246,6 +181,7 @@ function ChatSidebar({
   }, [ownKey])
   const [composing, setComposing] = useState(false)
   const [tab, setTab] = useState<SidebarTab>('room')
+  const [profileVisit, setProfileVisit] = useState(0)
   const [query, setQuery] = useState('')
   const [width, setWidth] = useState(readSidebarWidth)
   const [resizing, setResizing] = useState(false)
@@ -333,116 +269,108 @@ function ChatSidebar({
       style={{ width }}
       className="relative m-3 flex shrink-0 flex-col overflow-hidden rounded-panel border border-border-subtle bg-elevation-1 shadow-panel"
     >
-      <div className="relative flex items-center justify-center px-4 pb-2 pt-4">
-        <h2 className="text-lg font-semibold tracking-tight text-heading">
-          {tab === 'profile' ? 'Profile' : 'Messenger'}
-        </h2>
-        {tab !== 'profile' && (
-          <button
-            type="button"
-            onClick={() => {
-              resetLookup()
-              setComposing(true)
-            }}
-            aria-label={t('newChat.title')}
-            title={t('newChat.title')}
-            className="absolute right-3 flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
-          >
-            <SquarePen className="h-[18px] w-[18px]" />
-          </button>
-        )}
-      </div>
-
-      {tab !== 'profile' && (
-        <div className="px-2.5 pb-2">
-          <div className="flex items-center gap-2 rounded-full bg-elevation-2 px-3.5 py-2">
-            <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
-            <input
-              value={query}
-              onChange={(e) => {
-                resetLookup()
-                setQuery(e.target.value)
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing) void resolve()
-              }}
-              placeholder={tab === 'messages' ? t('dmSearch.placeholder') : 'Search'}
-              aria-label="Search chats"
-              className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/50"
-            />
-          </div>
-          {canResolve && (
+      {tab === 'profile' ? (
+        <MessengerSection visit={profileVisit} onIdentityChange={onIdentityChange} />
+      ) : (
+        <>
+          <div className="relative flex h-14 shrink-0 items-center justify-center px-4">
+            <h2 className="text-lg font-semibold tracking-tight text-heading">{t('messengerSidebar.title')}</h2>
             <button
               type="button"
-              disabled={lookingUp || !ownKey}
-              onClick={() => void resolve()}
-              className="mt-2 flex w-full items-center gap-2 rounded-card px-3 py-2 text-sm font-medium text-primary hover:bg-surface-hover disabled:opacity-60"
+              onClick={() => {
+                resetLookup()
+                setComposing(true)
+              }}
+              aria-label={t('newChat.title')}
+              title={t('newChat.title')}
+              className="absolute right-2 flex size-9 items-center justify-center rounded-full text-foreground-secondary transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
             >
-              <SquarePen className="size-4" />
-              {lookingUp ? t('dmSearch.pending') : t('dmSearch.open')}
+              <SquarePen className="h-[18px] w-[18px]" />
             </button>
-          )}
-          {lookupError && (
-            <div role="alert" className="px-3 py-2 text-xs text-destructive">
-              {lookupError}
+          </div>
+          <div className="px-3 pb-2">
+            <div className="flex h-9 items-center gap-2 rounded-full border border-border-subtle bg-elevation-2 px-3 focus-within:border-ring focus-within:ring-1 focus-within:ring-ring">
+              <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
+              <input
+                value={query}
+                onChange={(e) => {
+                  resetLookup()
+                  setQuery(e.target.value)
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) void resolve()
+                }}
+                placeholder={tab === 'messages' ? t('dmSearch.placeholder') : t('messengerSidebar.search')}
+                aria-label={t('messengerSidebar.searchChats')}
+                className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+              />
             </div>
-          )}
-        </div>
+            {canResolve && (
+              <button
+                type="button"
+                disabled={lookingUp || !ownKey}
+                onClick={() => void resolve()}
+                className="mt-2 flex min-h-9 w-full items-center gap-2 rounded-card px-3 py-2 text-left text-sm font-medium text-foreground hover:bg-surface-hover focus-visible:outline-ring disabled:opacity-60"
+              >
+                <SquarePen className="size-4 shrink-0 text-primary" />
+                {lookingUp ? t('dmSearch.pending') : t('dmSearch.open')}
+              </button>
+            )}
+            {lookupError && (
+              <div role="alert" className="px-3 py-2 text-[13px] leading-5 text-destructive">
+                {lookupError}
+              </div>
+            )}
+          </div>
+          <div className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-3">
+            {tab === 'room' &&
+              (filteredRooms.length === 0 ? (
+                <div className="px-2 py-8 text-pretty text-center text-sm leading-5 text-muted-foreground">
+                  {rooms.length === 0 ? t('newChat.empty') : t('messengerSidebar.noMatches')}
+                </div>
+              ) : (
+                <div role="listbox" aria-label={t('newChat.room')} className="space-y-0.5 py-1">
+                  {filteredRooms.map((r) => (
+                    <ChatRow
+                      key={r.room}
+                      item={r}
+                      active={!activeDm && r.room === activeRoom}
+                      preview={previews[r.room]}
+                      onSelect={() => onSelect(r)}
+                      onRemove={() => onRemove(r.room)}
+                    />
+                  ))}
+                </div>
+              ))}
+
+            {tab === 'messages' &&
+              (filteredDms.length === 0 ? (
+                canResolve ? null : (
+                  <div className="px-2 py-8 text-pretty text-center text-sm leading-5 text-muted-foreground">
+                    {dms.length === 0 ? t('dmSearch.empty') : t('messengerSidebar.noMatches')}
+                  </div>
+                )
+              ) : (
+                <div role="listbox" aria-label={t('messengerSidebar.direct')} className="space-y-0.5 py-1">
+                  {filteredDms.map((d) => (
+                    <ChatRow
+                      key={d.peerKey}
+                      item={d}
+                      active={d.peerKey === activeDm}
+                      onSelect={() => {
+                        resetLookup()
+                        onSelectDm(d.peerKey)
+                      }}
+                      onRemove={() => onRemoveDm(d.peerKey)}
+                    />
+                  ))}
+                </div>
+              ))}
+          </div>
+        </>
       )}
 
-      <div className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-2.5">
-        {tab === 'room' &&
-          (filteredRooms.length === 0 ? (
-            <div className="px-3 py-8 text-center text-[13px] text-muted-foreground">
-              {rooms.length === 0 ? t('newChat.empty') : 'No matches.'}
-            </div>
-          ) : (
-            <div role="listbox" aria-label={t('newChat.room')} className="space-y-0.5 py-1">
-              {filteredRooms.map((r) => (
-                <RoomRow
-                  key={r.room}
-                  room={r}
-                  active={!activeDm && r.room === activeRoom}
-                  preview={previews[r.room]}
-                  onSelect={onSelect}
-                  onRemove={onRemove}
-                />
-              ))}
-            </div>
-          ))}
-
-        {tab === 'messages' &&
-          (filteredDms.length === 0 ? (
-            canResolve ? null : (
-              <div className="px-3 py-8 text-center text-[13px] text-muted-foreground">
-                {dms.length === 0 ? t('dmSearch.empty') : 'No matches.'}
-              </div>
-            )
-          ) : (
-            <div role="listbox" aria-label="Direct messages" className="space-y-0.5 py-1">
-              {filteredDms.map((d) => (
-                <DmRow
-                  key={d.peerKey}
-                  dm={d}
-                  active={d.peerKey === activeDm}
-                  onSelect={(key) => {
-                    resetLookup()
-                    onSelectDm(key)
-                  }}
-                  onRemove={onRemoveDm}
-                />
-              ))}
-            </div>
-          ))}
-
-        {tab === 'profile' && (
-          <div className="py-1">
-            <MessengerSection onIdentityChange={onIdentityChange} />
-          </div>
-        )}
-      </div>
-
-      <nav className="flex border-t border-border-subtle" aria-label="Messenger sections">
+      <nav className="flex shrink-0 border-t border-border-subtle" aria-label={t('messengerSidebar.sections')}>
         {TABS.map(({ id, label, Icon }) => {
           const active = tab === id
           return (
@@ -451,15 +379,19 @@ function ChatSidebar({
               type="button"
               onClick={() => {
                 resetLookup()
+                if (active && id === 'profile') setProfileVisit((n) => n + 1)
                 setTab(id)
               }}
               aria-current={active}
               className={cn(
-                'flex flex-1 flex-col items-center gap-1 py-2.5 text-[10px] font-medium transition-colors',
-                active ? 'text-primary' : 'text-muted-foreground hover:text-foreground'
+                'relative isolate flex h-16 min-w-0 flex-1 flex-col items-center justify-center text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+                active ? 'text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
               )}
             >
-              <Icon className="h-[18px] w-[18px]" />
+              {active && <span aria-hidden="true" className="absolute inset-1 -z-10 rounded-full bg-primary" />}
+              <span className="grid h-7 w-12 place-items-center">
+                <Icon className="size-5" />
+              </span>
               {t(label)}
             </button>
           )
@@ -484,7 +416,7 @@ function ChatSidebar({
       <div
         role="separator"
         aria-orientation="vertical"
-        aria-label="Resize sidebar"
+        aria-label={t('messengerSidebar.resize')}
         onMouseDown={(e) => {
           e.preventDefault()
           setResizing(true)

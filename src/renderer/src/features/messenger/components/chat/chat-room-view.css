@@ -38,3 +38,241 @@
     margin-left: 0.75rem;
   }
 }
+
+.messenger-profile {
+  container: messenger-profile / size;
+}
+
+.messenger-profile button:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: -2px;
+}
+
+.messenger-profile-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable both-edges;
+  scroll-padding: 8px;
+  padding: 0 4px 10px;
+}
+
+.messenger-profile-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+
+.messenger-profile-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.messenger-profile-scroll::-webkit-scrollbar-thumb {
+  background: var(--color-muted-foreground);
+  border-radius: var(--radius-pill);
+}
+
+.messenger-profile-copy {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 12px 10px;
+  text-align: left;
+}
+
+.messenger-profile-record,
+.messenger-profile-copy.public-key {
+  overflow: hidden;
+  border-radius: 13px;
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-elevation-2);
+}
+
+.messenger-profile-copy.public-key:hover {
+  border-color: var(--color-border-strong);
+}
+
+.messenger-profile-copy.public-key {
+  padding: 10px 12px;
+  gap: 5px;
+}
+
+.messenger-profile-record .messenger-profile-copy:hover {
+  background: var(--color-surface-hover);
+}
+
+.messenger-profile-record .messenger-profile-copy:first-child {
+  position: relative;
+  justify-content: center;
+  min-height: 42px;
+  padding-block: 0;
+}
+
+.messenger-profile-record .messenger-profile-copy:first-child::after {
+  content: '';
+  position: absolute;
+  inset: auto 12px 0;
+  height: 1px;
+  background: var(--color-border-subtle);
+}
+
+.messenger-profile-record .messenger-profile-copy > span {
+  color: color-mix(in srgb, var(--color-foreground) 54%, var(--color-muted-foreground));
+}
+
+.messenger-profile-record .lucide-copy {
+  color: color-mix(in srgb, var(--color-foreground) 34%, var(--color-muted-foreground));
+}
+
+.messenger-profile-key {
+  display: grid;
+  grid-template-columns: 4ch 4ch 6ch 4ch 4ch;
+  justify-content: space-between;
+  font:
+    500 clamp(11px, 5cqw, 13px) / 20px ui-monospace,
+    Menlo,
+    Monaco,
+    monospace;
+  font-variant-ligatures: none;
+  white-space: nowrap;
+  text-align: center;
+}
+
+.messenger-profile-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 43px;
+  border-radius: var(--radius-pill);
+  padding: 8px 12px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 19px;
+}
+
+.messenger-profile-action:disabled {
+  opacity: 0.45;
+}
+
+.messenger-profile-tabs {
+  position: sticky;
+  top: 0;
+  display: flex;
+  gap: 2px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-card);
+  padding: 4px;
+  background: var(--color-muted);
+  box-shadow:
+    0 -10px 0 10px var(--color-elevation-1),
+    0 5px 0 var(--color-elevation-1);
+  z-index: 1;
+}
+
+.messenger-profile-tabs button {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: var(--radius-item);
+  min-height: 34px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-muted-foreground);
+}
+
+.messenger-profile-tabs button[aria-selected='true'] {
+  background: var(--color-elevation-4);
+  color: var(--color-heading);
+}
+
+.messenger-profile-tabs button[aria-selected='true'] svg {
+  color: color-mix(in srgb, var(--color-tonsite) 60%, var(--color-heading));
+}
+
+.messenger-profile-qr {
+  display: grid;
+  place-items: center;
+  width: min(172px, 100%);
+  aspect-ratio: 1;
+  margin: 0 auto 10px;
+  overflow: hidden;
+  border-radius: 17px;
+}
+
+.messenger-profile-scroll:has(.messenger-profile-tabs) {
+  scroll-padding-top: 50px;
+}
+
+.messenger-profile-action:enabled:hover {
+  filter: brightness(1.1);
+}
+
+@container messenger-profile (max-width: 277px) {
+  .messenger-profile header {
+    padding-inline: 8px;
+  }
+  .messenger-profile header button {
+    gap: 3px;
+    font-size: 12px;
+  }
+  .messenger-profile header svg {
+    width: 16px;
+    height: 16px;
+  }
+  .messenger-profile h3 {
+    font-size: 18px;
+  }
+  .messenger-profile-picker {
+    gap: 8px;
+    padding: 9px 10px;
+  }
+  .messenger-profile-copy {
+    padding-inline: 9px;
+  }
+  .messenger-profile-copy.public-key {
+    padding: 10px;
+  }
+  .messenger-profile-tabs {
+    margin-bottom: 12px;
+  }
+  .messenger-profile form p:not([role]),
+  .messenger-profile input::placeholder {
+    font-size: 12px;
+  }
+  .messenger-profile form > div {
+    padding-left: 10px;
+  }
+
+  .messenger-profile-key {
+    font-size: clamp(11px, 4.75cqw, 12.5px);
+  }
+
+  .messenger-profile-tabs button {
+    font-size: 12px;
+    gap: 4px;
+  }
+
+  .messenger-profile-action {
+    font-size: 13px;
+    padding-inline: 7px;
+  }
+}
+
+@container messenger-profile (max-height: 525px) {
+  .messenger-profile-scroll:has(.messenger-profile-tabs) {
+    scroll-padding-top: 4px;
+  }
+
+  .messenger-profile-tabs {
+    position: static;
+    box-shadow: none;
+  }
+
+  .messenger-profile-qr {
+    width: min(158px, 100%);
+  }
+}
