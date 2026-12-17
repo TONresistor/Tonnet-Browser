@@ -4,7 +4,7 @@
  */
 
 import { errorMessage } from '@shared/errors'
-import { useState, useEffect, memo } from 'react'
+import { useState, useEffect, useId, memo } from 'react'
 import type { WalletJetton, WalletNft, WalletSendJetton } from '@shared/ipc-contract/wallet'
 import { UI_NOTIFICATION_TIMEOUT_MS, WALLET_MAX_COMMENT_BYTES } from '@shared/constants'
 import { ArrowLeft, LoaderCircle, CheckCircle2, ChevronDown } from 'lucide-react'
@@ -47,8 +47,9 @@ interface SendFormProps {
 }
 
 function parseAssetAmount(value: string, decimals: number): bigint {
-  if (!/^\d{1,37}(\.\d*)?$/.test(value)) return 0n
-  const [whole, fraction = ''] = value.split('.')
+  const match = /^(\d{1,37})(?:[.,](\d+))?$/.exec(value)
+  if (!match) return 0n
+  const [, whole, fraction = ''] = match
   if (fraction.length > decimals) return 0n
   const units = BigInt(whole + fraction.padEnd(decimals, '0'))
   return units < 1n << 120n ? units : 0n
@@ -257,7 +258,9 @@ export function NftSendForm({
 export const SendForm = memo(function SendForm({ onSend, isSending, error, balance }: SendFormProps) {
   const { t } = useTranslation('wallet')
   const { to, setTo, toValid, recipientField } = useRecipientField(isSending)
+  // Keep the raw draft: dropping a separator while typing can change the amount.
   const [amount, setAmount] = useState('')
+  const amountErrorId = useId()
   const [jettons, setJettons] = useState<WalletJetton[]>([])
   const [selectedMaster, setSelectedMaster] = useState('')
   const jetton = jettons.find((asset) => asset.master === selectedMaster)
@@ -291,6 +294,7 @@ export const SendForm = memo(function SendForm({ onSend, isSending, error, balan
   const [confirming, setConfirming] = useState(false)
   const [success, setSuccess] = useState(false)
   const amountValid = amountUnits > 0n
+  const invalidAmount = amount !== '' && !amountValid
   const exceedsBalance = amountUnits > assetBalance
   const canProceed = toValid && amountValid && !exceedsBalance && !commentTooLong
 
@@ -298,14 +302,6 @@ export const SendForm = memo(function SendForm({ onSend, isSending, error, balan
     const maxNano = jetton ? assetBalance : assetBalance > TX_FEE_RESERVE_NANO ? assetBalance - TX_FEE_RESERVE_NANO : 0n
     if (maxNano > 0n) {
       setAmount(jetton ? formatJettonBalance(maxNano.toString(), decimals) : formatTonAmount(maxNano.toString()))
-    }
-  }
-
-  const handleAmountChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = e.target.value
-    // Allow only digits and one dot
-    if (/^(\d*\.?\d*)$/.test(val)) {
-      setAmount(val)
     }
   }
 
@@ -432,11 +428,12 @@ export const SendForm = memo(function SendForm({ onSend, isSending, error, balan
           <Input
             id="send-amount"
             value={amount}
-            onChange={handleAmountChange}
+            onChange={(event) => setAmount(event.target.value)}
             placeholder="0.0"
             inputMode="decimal"
-            className={cn('pr-40', amount && !amountValid && 'border-destructive focus-visible:ring-destructive')}
-            aria-invalid={amount ? !amountValid : undefined}
+            className={cn('pr-40', invalidAmount && 'border-destructive focus-visible:ring-destructive')}
+            aria-invalid={invalidAmount || undefined}
+            aria-describedby={invalidAmount ? amountErrorId : undefined}
           />
           <div className="absolute inset-y-1 right-1 flex items-center gap-1.5">
             <button
@@ -470,7 +467,11 @@ export const SendForm = memo(function SendForm({ onSend, isSending, error, balan
             </div>
           </div>
         </div>
-        {amount && !amountValid && <p className="text-xs text-destructive">{t('send.invalidAmount')}</p>}
+        {invalidAmount && (
+          <p id={amountErrorId} className="text-xs text-destructive">
+            {t('send.invalidAmount')}
+          </p>
+        )}
         {exceedsBalance && <p className="text-xs text-destructive">{t('send.insufficientBalance')}</p>}
         <p className="text-xs text-muted-foreground">
           {jetton ? t('send.jettonFee') : t('send.feeNote', { fee: '~0.01' })}
