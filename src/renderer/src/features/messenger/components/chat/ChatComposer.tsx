@@ -56,7 +56,7 @@ export function ChatComposer({ value, onChange, onSend, placeholder, disabled, b
         disabled={!canSend}
         onClick={onSend}
         aria-label={t('send')}
-        className="grid size-8 shrink-0 place-items-center rounded-full bg-primary text-identity-foreground hover:bg-primary/90 disabled:opacity-40"
+        className="grid size-8 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-40"
       >
         <SendIcon className="size-5" />
       </button>

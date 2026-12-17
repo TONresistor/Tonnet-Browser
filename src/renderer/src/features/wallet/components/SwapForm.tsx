@@ -39,7 +39,7 @@ export function SwapIcon({ className }: { className?: string }) {
   )
 }
 
-const CARD_CLASS = 'space-y-2 rounded-2xl border border-border bg-[hsl(var(--elevation-2))] px-3.5 py-2.5'
+const CARD_CLASS = 'space-y-2 rounded-2xl border border-border bg-elevation-2 px-3.5 py-2.5'
 const DISPLAY_DECIMALS = 2
 const SLIPPAGE_PRESETS = [10, SWAP_SLIPPAGE_BPS, 100, 200, MAX_SWAP_SLIPPAGE_BPS]
 const SWAP_AMOUNT_INPUT = /^\d{0,25}(?:[.,]\d{0,2})?$/

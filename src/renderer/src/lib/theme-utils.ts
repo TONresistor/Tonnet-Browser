@@ -115,24 +115,8 @@ export function parseHsl(hsl: string): { h: number; s: number; l: number } {
 const DERIVED_THEME_PROPERTIES = [
   '--popover',
   '--popover-foreground',
-  '--surface',
-  '--surface-hover',
-  '--surface-active',
-  '--border-subtle',
-  '--border-medium',
-  '--border-strong',
-  '--foreground-secondary',
-  '--foreground-muted',
-  '--shadow-color',
   '--primary-glow',
   '--destructive-glow',
-  '--button-highlight',
-  '--glass-blur',
-  '--glass-tint',
-  '--glass-wash',
-  '--glass-border',
-  '--glass-shadow',
-  '--glass-highlight',
   '--elevation-0',
   '--elevation-1',
   '--elevation-2',
@@ -155,29 +139,12 @@ export function applyCustomTheme(theme: CustomTheme): void {
 
   // Set custom theme marker
   root.setAttribute('data-theme', `custom:${theme.id}`)
+  root.setAttribute('data-theme-tone', theme.isDark ? 'dark' : 'light')
 
   THEME_TOKEN_KEYS.forEach((key) => root.style.setProperty(THEME_TOKEN_CSS_VARIABLES[key], theme.colors[key]))
 
   root.style.setProperty('--popover', theme.colors.card)
   root.style.setProperty('--popover-foreground', theme.colors.cardForeground)
-
-  // Handle surface variants based on isDark
-  const surfaceBase = theme.isDark ? '0 0% 100%' : '0 0% 0%'
-  root.style.setProperty('--surface', `${surfaceBase} / 0.06`)
-  root.style.setProperty('--surface-hover', `${surfaceBase} / 0.08`)
-  root.style.setProperty('--surface-active', `${surfaceBase} / 0.12`)
-
-  // Border opacity variants
-  root.style.setProperty('--border-subtle', `${surfaceBase} / 0.1`)
-  root.style.setProperty('--border-medium', `${surfaceBase} / 0.15`)
-  root.style.setProperty('--border-strong', `${surfaceBase} / 0.25`)
-
-  // Text opacity variants
-  root.style.setProperty('--foreground-secondary', `${surfaceBase} / 0.8`)
-  root.style.setProperty('--foreground-muted', `${surfaceBase} / 0.6`)
-
-  // Shadow base
-  root.style.setProperty('--shadow-color', '0 0% 0%')
 
   // Glow colors (parse primary and destructive for glow)
   const primaryHsl = parseHsl(theme.colors.primary)
@@ -188,23 +155,6 @@ export function applyCustomTheme(theme: CustomTheme): void {
     `hsla(${destructiveHsl.h}, ${destructiveHsl.s}%, ${destructiveHsl.l}%, 0.3)`
   )
 
-  // Button highlight
-  root.style.setProperty('--button-highlight', 'rgba(255, 255, 255, 0.2)')
-
-  root.style.setProperty('--glass-blur', '12px')
-  root.style.setProperty('--glass-tint', theme.isDark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(0, 0, 0, 0.04)')
-  root.style.setProperty('--glass-wash', theme.isDark ? 'rgba(255, 255, 255, 0.03)' : 'rgba(0, 0, 0, 0.02)')
-  root.style.setProperty('--glass-border', theme.isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.1)')
-  root.style.setProperty(
-    '--glass-shadow',
-    theme.isDark
-      ? '0 4px 24px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.08)'
-      : '0 4px 24px rgba(0, 0, 0, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.5)'
-  )
-  root.style.setProperty(
-    '--glass-highlight',
-    theme.isDark ? 'inset 0 1px 0 rgba(255, 255, 255, 0.15)' : 'inset 0 1px 0 rgba(255, 255, 255, 0.4)'
-  )
   root.style.setProperty('--elevation-0', theme.colors.backgroundSecondary)
   root.style.setProperty('--elevation-1', theme.colors.background)
   root.style.setProperty('--elevation-2', theme.colors.card)
@@ -218,6 +168,7 @@ export function applyCustomTheme(theme: CustomTheme): void {
 export function removeCustomTheme(): void {
   const root = document.documentElement
 
+  root.removeAttribute('data-theme-tone')
   CUSTOM_THEME_PROPERTIES.forEach((property) => root.style.removeProperty(property))
 }
 

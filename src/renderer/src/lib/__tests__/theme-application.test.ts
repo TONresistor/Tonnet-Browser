@@ -21,6 +21,7 @@ const lightTheme: CustomTheme = {
 afterEach(() => {
   document.documentElement.style.cssText = ''
   document.documentElement.removeAttribute('data-theme')
+  document.documentElement.removeAttribute('data-theme-tone')
 })
 
 describe('custom theme application', () => {
@@ -41,7 +42,9 @@ describe('custom theme application', () => {
     expect(style.getPropertyValue('--elevation-2')).toBe(lightTheme.colors.card)
     expect(style.getPropertyValue('--elevation-3')).not.toBe('')
     expect(style.getPropertyValue('--elevation-4')).not.toBe('')
-    expect(style.getPropertyValue('--glass-tint')).toBe('rgba(0, 0, 0, 0.04)')
+    expect(document.documentElement.dataset.themeTone).toBe('light')
+    expect(style.getPropertyValue('--surface-hover')).toBe('')
+    expect(style.getPropertyValue('--glass-tint')).toBe('')
   })
 
   it('cleans only properties owned by the theme resolver', () => {
@@ -53,7 +56,7 @@ describe('custom theme application', () => {
 
     expect(style.getPropertyValue('--background')).toBe('')
     expect(style.getPropertyValue('--icon')).toBe('')
-    expect(style.getPropertyValue('--glass-tint')).toBe('')
+    expect(document.documentElement.dataset.themeTone).toBeUndefined()
     expect(style.getPropertyValue('--elevation-4')).toBe('')
     expect(style.getPropertyValue('--unrelated-runtime-value')).toBe('keep-me')
   })
@@ -66,12 +69,17 @@ describe('custom theme application', () => {
       isDark: true,
     }
 
-    applyThemeSelection('custom:persisted-dark', [darkTheme])
+    applyThemeSelection('custom:light-custom', [lightTheme, darkTheme])
+    expect(document.documentElement.dataset.themeTone).toBe('light')
+
+    applyThemeSelection('custom:persisted-dark', [lightTheme, darkTheme])
+    expect(document.documentElement.dataset.themeTone).toBe('dark')
     expect(document.documentElement.dataset.theme).toBe('custom:persisted-dark')
     expect(document.documentElement.style.getPropertyValue('--background')).toBe(darkTheme.colors.background)
 
     applyThemeSelection('resistance-dog', [darkTheme])
     expect(document.documentElement.dataset.theme).toBe('resistance-dog')
+    expect(document.documentElement.dataset.themeTone).toBeUndefined()
     expect(document.documentElement.style.getPropertyValue('--background')).toBe('')
   })
 })

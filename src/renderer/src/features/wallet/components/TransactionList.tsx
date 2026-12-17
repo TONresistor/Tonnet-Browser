@@ -225,7 +225,7 @@ export function WalletOverviewTabs({
       <div
         className={cn(
           'sticky top-0 z-[1] pb-2',
-          transactionList.compact ? 'bg-[hsl(var(--elevation-1))]' : 'bg-background-secondary'
+          transactionList.compact ? 'bg-elevation-1' : 'bg-background-secondary'
         )}
       >
         <div role="tablist" aria-label={t('page.title')} className="flex gap-1 rounded-lg bg-muted p-1">

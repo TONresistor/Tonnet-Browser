@@ -27,7 +27,7 @@ import type { CocoonRecoveryAllResult, RecoveryEntry, RecoveryPhase } from '@sha
 
 const log = createLogger('cocoon:recovery-panel')
 
-const PANEL_CLASS = 'rounded-lg border border-border-strong bg-[hsl(var(--elevation-2))] shadow-sm'
+const PANEL_CLASS = 'rounded-lg border border-border-strong bg-elevation-2 shadow-sm'
 const PANEL_MUTED_TEXT = 'text-foreground-muted'
 
 const POLL_MS = 15_000
@@ -128,7 +128,7 @@ export const RecoveryPanel = memo(function RecoveryPanel() {
           type="button"
           variant="outline"
           size="sm"
-          className="h-8 rounded-md border-0 bg-[hsl(var(--elevation-3))] px-2.5 text-foreground shadow-none hover:bg-accent/40 hover:text-foreground"
+          className="h-8 rounded-md border-0 bg-elevation-3 px-2.5 text-foreground shadow-none hover:bg-accent/40 hover:text-foreground"
           disabled={busy !== null}
           onClick={() => refresh().catch((e) => log.warn('manual refresh failed', e))}
           title={t('cocoon.recovery.refresh')}

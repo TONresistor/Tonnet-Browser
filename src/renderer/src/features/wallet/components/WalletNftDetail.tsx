@@ -113,7 +113,7 @@ export function WalletNftDetail({
       aria-label={transferring ? t('nftDns.transfer') : undefined}
       className={cn(
         'absolute inset-0 z-10 flex min-h-0 flex-col overflow-hidden',
-        compact ? 'bg-[hsl(var(--elevation-1))]' : 'bg-background-secondary'
+        compact ? 'bg-elevation-1' : 'bg-background-secondary'
       )}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {

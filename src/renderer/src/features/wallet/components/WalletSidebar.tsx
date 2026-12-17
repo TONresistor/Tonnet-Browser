@@ -106,7 +106,7 @@ function WalletSidebarContent({ onClose }: WalletSidebarProps) {
 
   if (!isCreated) {
     return (
-      <div className="flex flex-col h-full bg-[hsl(var(--elevation-1))] border-l border-border">
+      <div className="flex flex-col h-full bg-elevation-1 border-l border-border">
         {/* Header */}
         <div className="px-4 py-3 border-b border-border flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -189,7 +189,7 @@ function WalletSidebarContent({ onClose }: WalletSidebarProps) {
   const swapNavigationClass = 'size-8 text-muted-foreground hover:text-heading'
 
   return (
-    <div className="relative flex h-full flex-col bg-[hsl(var(--elevation-1))]">
+    <div className="relative flex h-full flex-col bg-elevation-1">
       <div className="flex min-h-0 flex-1 flex-col" inert={Boolean(selectedNft)}>
         {/* Header */}
         <div className="relative px-4 py-3 border-b border-border flex items-center justify-between">

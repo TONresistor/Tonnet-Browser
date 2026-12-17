@@ -203,7 +203,7 @@ export const StatusBar = memo(function StatusBar() {
 
   return (
     <footer
-      className="flex items-center justify-between px-3 py-1 bg-[hsl(var(--elevation-0))] border-t border-border text-xs text-chrome-foreground"
+      className="flex items-center justify-between px-3 py-1 bg-elevation-0 border-t border-border text-xs text-chrome-foreground"
       role="contentinfo"
     >
       <div className="flex items-center gap-3">

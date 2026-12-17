@@ -133,22 +133,18 @@
     --identity-foreground: 0 0% 100%;
     --switch-thumb: 0 0% 100%;
 
-    /* Surface variants (white with opacity for dark theme) */
-    --surface: 0 0% 100% / 0.06;
-    --surface-hover: 0 0% 100% / 0.08;
-    --surface-active: 0 0% 100% / 0.12;
+    /* Shared surface, border and text recipes. Light themes invert the overlay ink. */
+    --theme-overlay-ink: 0 0% 100%;
+    --surface: var(--theme-overlay-ink) / 0.06;
+    --surface-hover: var(--theme-overlay-ink) / 0.08;
+    --surface-active: var(--theme-overlay-ink) / 0.12;
 
-    /* Border opacity variants */
-    --border-subtle: 0 0% 100% / 0.1;
-    --border-medium: 0 0% 100% / 0.15;
-    --border-strong: 0 0% 100% / 0.25;
+    --border-subtle: var(--theme-overlay-ink) / 0.1;
+    --border-medium: var(--theme-overlay-ink) / 0.15;
+    --border-strong: var(--theme-overlay-ink) / 0.25;
 
-    /* Text opacity variants */
-    --foreground-secondary: 0 0% 100% / 0.8;
-    --foreground-muted: 0 0% 100% / 0.6;
-
-    /* Shadow base */
-    --shadow-color: 0 0% 0%;
+    --foreground-secondary: var(--theme-overlay-ink) / 0.8;
+    --foreground-muted: var(--theme-overlay-ink) / 0.6;
 
     /* Glow colors for shadows */
     --primary-glow: rgba(0, 122, 184, 0.4);
@@ -160,7 +156,6 @@
     /* Glass material */
     --glass-blur: 12px;
     --glass-tint: rgba(255, 255, 255, 0.07);
-    --glass-wash: rgba(255, 255, 255, 0.03);
     --glass-border: rgba(255, 255, 255, 0.12);
     --glass-shadow: 0 4px 24px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.08);
     --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.15);
@@ -171,6 +166,14 @@
     --elevation-2: 210 24% 16%;
     --elevation-3: 210 22% 20%;
     --elevation-4: 210 20% 24%;
+  }
+
+  :root[data-theme-tone='light'] {
+    --theme-overlay-ink: 0 0% 0%;
+    --glass-tint: rgba(0, 0, 0, 0.04);
+    --glass-border: rgba(0, 0, 0, 0.1);
+    --glass-shadow: 0 4px 24px rgba(0, 0, 0, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+    --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.4);
   }
 
   body {
@@ -227,17 +230,6 @@
   backdrop-filter: blur(var(--glass-blur)) saturate(1.4);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.4);
   border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-shadow);
-}
-
-/* Glass card (elevated glass with stronger tint) */
-.glass-card {
-  position: relative;
-  background: var(--glass-tint);
-  backdrop-filter: blur(var(--glass-blur)) saturate(1.4);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.4);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-container);
   box-shadow: var(--glass-shadow);
 }
 

@@ -93,7 +93,7 @@ export function WalletSystemStorageGate({
 
   if (variant === 'sidebar') {
     return (
-      <div className="flex h-full flex-col border-l border-border bg-[hsl(var(--elevation-1))]">
+      <div className="flex h-full flex-col border-l border-border bg-elevation-1">
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <div className="flex items-center gap-2">
             <AppIcon name="wallet" className="h-4 w-4 text-icon" />
