@@ -86,8 +86,9 @@ function ChatRoomView({
 }: ChatRoomViewProps): React.JSX.Element {
   const { t } = useTranslation('common', { keyPrefix: 'chatUI' })
   const listRef = useRef<HTMLDivElement>(null)
-  const [searchOpen, setSearchOpen] = useState(false)
-  const [searchQuery, setSearchQuery] = useState('')
+  const [searchQuery, setSearchQuery] = useState<string | null>(null)
+  const searchOpen = searchQuery !== null
+  const closeSearch = () => setSearchQuery(null)
   const [adminOpen, setAdminOpen] = useState(false)
   const adminButtonRef = useRef<HTMLButtonElement>(null)
   const adminPanelId = useId()
@@ -102,8 +103,7 @@ function ChatRoomView({
 
   useEffect(() => {
     setAdminOpen(false)
-    setSearchOpen(false)
-    setSearchQuery('')
+    setSearchQuery(null)
     setPinnedRequest(null)
     pinnedRequestNonceRef.current = 0
     pinnedLoadCursorRef.current = null
@@ -152,7 +152,7 @@ function ChatRoomView({
 
   const connected = status === 'connected'
   const displayedRoomName = roomState?.name || pendingRoomName || roomLabel(room)
-  const q = searchQuery.trim().toLowerCase()
+  const q = searchQuery?.trim().toLowerCase() ?? ''
   const visible = q
     ? timeline.filter((item) => {
         const text = formatTimelineItem(item, identityLabels).toLowerCase()
@@ -174,8 +174,7 @@ function ChatRoomView({
   const openPinnedMessage = (): void => {
     if (!pinnedMessageId) return
     setAdminOpen(false)
-    setSearchOpen(false)
-    setSearchQuery('')
+    closeSearch()
     pinnedLoadCursorRef.current = null
     pinnedRequestNonceRef.current += 1
     setPinnedRequest({ messageId: pinnedMessageId, nonce: pinnedRequestNonceRef.current })
@@ -199,10 +198,8 @@ function ChatRoomView({
                 className="grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-surface hover:text-foreground"
                 onClick={() => {
                   if (adminOpen) closeAdmin()
-                  else if (searchOpen) {
-                    setSearchOpen(false)
-                    setSearchQuery('')
-                  } else onBack()
+                  else if (searchOpen) closeSearch()
+                  else onBack()
                 }}
               >
                 <ArrowLeft className="size-[18px]" />
@@ -252,7 +249,7 @@ function ChatRoomView({
                     ref={adminButtonRef}
                     onClick={() => {
                       setAdminOpen((open) => !open)
-                      setSearchOpen(false)
+                      closeSearch()
                     }}
                     aria-expanded={adminOpen && Boolean(roomState)}
                     aria-controls={adminPanelId}
@@ -269,7 +266,7 @@ function ChatRoomView({
                   type="button"
                   onClick={() => {
                     setAdminOpen(false)
-                    setSearchOpen((o) => !o)
+                    setSearchQuery((query) => (query === null ? '' : null))
                   }}
                   aria-label={t('search')}
                   title={t('searchHint')}
@@ -308,10 +305,7 @@ function ChatRoomView({
               />
               <button
                 type="button"
-                onClick={() => {
-                  setSearchOpen(false)
-                  setSearchQuery('')
-                }}
+                onClick={closeSearch}
                 aria-label={t('closeSearch')}
                 className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-surface hover:text-foreground"
               >

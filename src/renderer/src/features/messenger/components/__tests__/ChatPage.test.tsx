@@ -520,6 +520,51 @@ describe('ChatPage', () => {
     expect(container.textContent).toContain('4 online')
   })
 
+  it.each(['Search messages', 'Close search', 'Room administration', 'Back to rooms', 'Open pinned messages'])(
+    'restores the room timeline after closing search via %s',
+    async (closeLabel) => {
+      const item = (id: string, text: string) => ({
+        ...RECOVERED,
+        eventId: id.repeat(43),
+        seqno: Number(id),
+        messageId: id,
+        text,
+      })
+      mockElectron.chat.connect.mockResolvedValueOnce({
+        connected: true,
+        room: ROOM,
+        via: 'dht',
+        state: { ...ROOM_STATE, admins: [RECOVERED.actorKey], pinnedMessages: ['2'] },
+        connection: ROOM_CONNECTION,
+        presence: ROOM_PRESENCE,
+        timeline: {
+          items: [item('1', 'Find this message'), item('2', 'Another message')],
+          hasMore: false,
+        },
+        pending: null,
+      })
+
+      const click = (selector: string) => act(async () => container.querySelector<HTMLElement>(selector)!.click())
+      const search = () => container.querySelector<HTMLInputElement>('input[aria-label="Search messages"]')
+      const visibleMessages = () =>
+        Array.from(container.querySelectorAll<HTMLElement>('[data-message-id]'), (node) => node.dataset.messageId)
+
+      await act(async () => root?.render(<ChatPage />))
+      await click('[role="option"]')
+      expect(visibleMessages()).toEqual(['1', '2'])
+      await click('button[aria-label="Search messages"]')
+      await changeInput(search()!, 'find')
+      expect(visibleMessages()).toEqual(['1'])
+
+      await click(`button[aria-label="${closeLabel}"]`)
+      expect(search()).toBeNull()
+      expect(visibleMessages()).toEqual(['1', '2'])
+      await click('button[aria-label="Search messages"]')
+      expect(search()?.value).toBe('')
+      expect(visibleMessages()).toEqual(['1', '2'])
+    }
+  )
+
   it.each([
     { draft: 'Next message', rejectSend: true },
     { draft: '', rejectSend: false },
