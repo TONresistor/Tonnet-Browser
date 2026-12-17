@@ -76,7 +76,13 @@ function KeyGrid({ value }: { value: string }) {
   )
 }
 
-const copyLabels = { publicKey: 'copyKey', category: 'copyCategory', value: 'copyValue', link: 'copyLink' } as const
+const copyLabels = {
+  member: 'copyKey',
+  publicKey: 'copyKey',
+  category: 'copyCategory',
+  value: 'copyValue',
+  link: 'copyLink',
+} as const
 
 export function CopyField({ kind, value, notify }: { kind: keyof typeof copyLabels; value: string; notify: Notify }) {
   const { t } = useTranslation('common', { keyPrefix: 'messengerProfile' })
@@ -101,6 +107,21 @@ export function CopyField({ kind, value, notify }: { kind: keyof typeof copyLabe
   }
   const label = t(copyLabels[kind])
   const icon = copied ? <Check className="size-4 text-success" /> : <Copy className="size-4" />
+  if (kind === 'member')
+    return (
+      <button
+        type="button"
+        className="flex h-8 w-full items-center justify-between gap-2 pl-[25px] text-xs text-foreground-secondary hover:text-foreground"
+        title={value}
+        aria-label={label + ' ' + value}
+        onClick={() => void copy()}
+      >
+        <code className="truncate">
+          {value.slice(0, 8)}…{value.slice(-7)}
+        </code>
+        {icon}
+      </button>
+    )
   return (
     <button
       type="button"

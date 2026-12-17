@@ -45,7 +45,7 @@ function TonMark({ large = false }: { large?: boolean }) {
   )
 }
 
-function ProfileHeader({ onBack }: { onBack?: () => void }) {
+export function ProfileHeader({ onBack, title }: { onBack?: () => void; title?: string }) {
   const { t } = useTranslation('common')
   return (
     <header className="grid h-14 shrink-0 grid-cols-[1fr_auto_1fr] items-center px-3 shadow-[inset_0_-1px_var(--color-border-subtle)]">
@@ -60,26 +60,31 @@ function ProfileHeader({ onBack }: { onBack?: () => void }) {
         </button>
       )}
       <h2 className="col-start-2 row-start-1 text-[17px] font-semibold leading-6 tracking-[-0.35px] text-heading">
-        {t('newChat.profile')}
+        {title ?? t('newChat.profile')}
       </h2>
     </header>
   )
 }
 
-function ConfirmIdentity({
-  action,
-  domain,
+export function ConfirmationSheet({
+  heading,
+  description,
+  confirmLabel,
+  failedLabel,
   onCancel,
-  onSuccess,
+  onConfirm,
+  disabled = false,
 }: {
-  action: Confirmation
-  domain?: string
+  heading: string
+  description: string
+  confirmLabel: string
+  failedLabel: string
   onCancel: () => void
-  onSuccess: (identity: OwnChatIdentity) => void
+  onConfirm: () => Promise<void>
+  disabled?: boolean
 }) {
   const { t } = useTranslation('common')
   const title = useId()
-  const reset = action === 'reset'
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const panel = useRef<HTMLDivElement>(null)
@@ -91,12 +96,12 @@ function ConfirmIdentity({
   }, [])
   useFocusTrap(panel, true)
   const confirm = async () => {
-    if (busy) return
+    if (busy || disabled) return
     setBusy(true)
     setFailed(false)
     try {
-      const value = await (reset ? messengerClient.resetIdentity() : messengerClient.clearDomain())
-      if (panel.current) onSuccess(value)
+      await onConfirm()
+      if (panel.current) onCancel()
     } catch {
       setFailed(true)
       setBusy(false)
@@ -124,17 +129,17 @@ function ConfirmIdentity({
         className="max-h-full w-full overflow-y-auto rounded-t-container border border-border-medium bg-card px-4 pb-2.5 pt-[22px] shadow-panel"
       >
         <h3 id={title} className="text-lg font-semibold leading-tight tracking-tight">
-          {t(reset ? 'messengerProfile.resetTitle' : 'messengerProfile.removeTitle')}
+          {heading}
         </h3>
         <p
           id={title + '-desc'}
           className="mb-[18px] mt-2 break-words text-[13px] leading-[1.5] text-foreground-secondary"
         >
-          {reset ? t('messengerProfile.resetDescription') : t('messengerProfile.removeDescription', { name: domain })}
+          {description}
         </p>
         {failed && (
           <p role="alert" className="mb-3 text-[13px] text-destructive">
-            {t(reset ? 'messengerProfile.resetFailed' : 'messengerProfile.removeFailed')}
+            {failedLabel}
           </p>
         )}
         <div className="flex flex-col-reverse gap-1">
@@ -149,16 +154,43 @@ function ConfirmIdentity({
           <button
             type="button"
             className="messenger-profile-action bg-destructive text-destructive-foreground"
-            disabled={busy}
+            disabled={busy || disabled}
             onClick={() => void confirm()}
           >
             {busy && <LoaderCircle className="size-4 animate-spin" />}
-            {t(reset ? 'messengerProfile.reset' : 'messengerProfile.remove')}
+            {confirmLabel}
           </button>
         </div>
       </div>
     </div>
   )
+}
+
+export function useProfileNotice() {
+  const [notice, setNotice] = useState('')
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const notify = useCallback((message: string) => {
+    setNotice(message)
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = setTimeout(() => setNotice(''), 2000)
+  }, [])
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current)
+    },
+    []
+  )
+  return {
+    notify,
+    toast: notice && (
+      <div
+        className="absolute bottom-[76px] left-1/2 z-10 w-max max-h-[calc(100%-155px)] max-w-[95%] overflow-auto -translate-x-1/2 break-all rounded-group border border-border-medium bg-background-secondary px-3.5 py-2 text-center text-[13px] shadow-panel"
+        role="status"
+      >
+        {notice}
+      </div>
+    ),
+  }
 }
 
 interface ProfileProps {
@@ -171,10 +203,9 @@ function Profile({ identity, onIdentityChange }: ProfileProps) {
   const [page, setPage] = useState<Page>('home')
   const [name, setName] = useState('')
   const [dialog, setDialog] = useState<Confirmation | null>(null)
-  const [notice, setNotice] = useState('')
+  const { notify, toast } = useProfileNotice()
   const linkButton = useRef<HTMLButtonElement>(null)
   const returning = useRef(false)
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const home = page === 'home'
   const linked = Boolean(home && identity.domain)
   const title = home
@@ -182,17 +213,6 @@ function Profile({ identity, onIdentityChange }: ProfileProps) {
     : page === 'name'
       ? t('link')
       : page.domain
-  const notify = useCallback((message: string) => {
-    setNotice(message)
-    if (timer.current) clearTimeout(timer.current)
-    timer.current = setTimeout(() => setNotice(''), 2000)
-  }, [])
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current)
-    },
-    []
-  )
   useEffect(() => {
     if (home && returning.current) {
       linkButton.current?.focus({ preventScroll: true })
@@ -200,7 +220,7 @@ function Profile({ identity, onIdentityChange }: ProfileProps) {
     }
   }, [home])
   const back = () => {
-    setNotice('')
+    notify('')
     returning.current = page === 'name'
     setPage(page === 'name' ? 'home' : 'name')
   }
@@ -266,7 +286,7 @@ function Profile({ identity, onIdentityChange }: ProfileProps) {
               onClick={() => {
                 if (linked) setDialog('unlink')
                 else {
-                  setNotice('')
+                  notify('')
                   setPage('name')
                 }
               }}
@@ -302,20 +322,19 @@ function Profile({ identity, onIdentityChange }: ProfileProps) {
       ) : (
         <DomainLink link={page} onIdentityChange={onIdentityChange} notify={notify} />
       )}
-      {notice && (
-        <div
-          className="absolute bottom-[76px] left-1/2 z-10 w-max max-h-[calc(100%-155px)] max-w-[95%] overflow-auto -translate-x-1/2 break-all rounded-group border border-border-medium bg-background-secondary px-3.5 py-2 text-center text-[13px] shadow-panel"
-          role="status"
-        >
-          {notice}
-        </div>
-      )}
+      {toast}
       {dialog && (
-        <ConfirmIdentity
-          action={dialog}
-          domain={identity.domain}
+        <ConfirmationSheet
+          heading={t(dialog === 'reset' ? 'resetTitle' : 'removeTitle')}
+          description={dialog === 'reset' ? t('resetDescription') : t('removeDescription', { name: identity.domain })}
+          confirmLabel={t(dialog === 'reset' ? 'reset' : 'remove')}
+          failedLabel={t(dialog === 'reset' ? 'resetFailed' : 'removeFailed')}
           onCancel={() => setDialog(null)}
-          onSuccess={onIdentityChange}
+          onConfirm={async () =>
+            onIdentityChange(
+              await (dialog === 'reset' ? messengerClient.resetIdentity() : messengerClient.clearDomain())
+            )
+          }
         />
       )}
     </div>

@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { type ReactNode, memo, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isMessengerReference } from '../../domain'
 import { messengerClient } from '../../client'
@@ -14,6 +14,11 @@ import { GroupsIcon, MessagesIcon, ProfileIcon } from './tabIcons'
 import { MessengerSection } from '@/features/messenger/components/MessengerSection'
 
 interface ChatSidebarProps {
+  tab: SidebarTab
+  setTab: (tab: SidebarTab) => void
+  profile: ReactNode
+  confirmation: ReactNode
+  roomListOnly: boolean
   rooms: FollowedRoom[]
   previews: Record<string, RoomPreview>
   dms: DmConversation[]
@@ -29,7 +34,7 @@ interface ChatSidebarProps {
   onAdd: (roomKey: string, domain?: string) => void
 }
 
-type SidebarTab = 'room' | 'messages' | 'profile'
+export type SidebarTab = 'room' | 'messages' | 'profile'
 
 const TABS: { id: SidebarTab; label: string; Icon: (props: { className?: string }) => React.JSX.Element }[] = [
   { id: 'room', label: 'newChat.room', Icon: GroupsIcon },
@@ -135,13 +140,15 @@ function ChatRow({
             <X className="h-4 w-4" strokeWidth={2.5} />
           </button>
         </div>
-        <div
-          className={cn(
-            'mt-0.5 truncate text-[13px] leading-[18px]',
-            active ? 'text-primary-foreground' : 'text-muted-foreground'
-          )}
-        >
-          {subtitle}
+        <div className="mt-0.5 flex items-center gap-2">
+          <span
+            className={cn(
+              'min-w-0 flex-1 truncate text-[13px] leading-[18px]',
+              active ? 'text-primary-foreground' : 'text-muted-foreground'
+            )}
+          >
+            {subtitle}
+          </span>
         </div>
       </div>
     </div>
@@ -149,6 +156,11 @@ function ChatRow({
 }
 
 function ChatSidebar({
+  tab,
+  setTab,
+  profile,
+  confirmation,
+  roomListOnly,
   rooms,
   previews,
   dms,
@@ -180,7 +192,6 @@ function ChatSidebar({
     }
   }, [ownKey])
   const [composing, setComposing] = useState(false)
-  const [tab, setTab] = useState<SidebarTab>('room')
   const [profileVisit, setProfileVisit] = useState(0)
   const [query, setQuery] = useState('')
   const [width, setWidth] = useState(readSidebarWidth)
@@ -223,6 +234,13 @@ function ChatSidebar({
     }
   }, [resizing])
 
+  const viewingProfile = Boolean(profile)
+  useEffect(() => {
+    lookup.current = null
+    setLookingUp(false)
+    setLookupError('')
+    setQuery('')
+  }, [tab, viewingProfile])
   const q = query.trim().toLowerCase()
   const canResolve = tab === 'messages' && isMessengerReference(query)
   const resolve = async () => {
@@ -269,106 +287,107 @@ function ChatSidebar({
       style={{ width }}
       className="relative m-3 flex shrink-0 flex-col overflow-hidden rounded-panel border border-border-subtle bg-elevation-1 shadow-panel"
     >
-      {tab === 'profile' ? (
-        <MessengerSection visit={profileVisit} onIdentityChange={onIdentityChange} />
-      ) : (
-        <>
-          <div className="relative flex h-14 shrink-0 items-center justify-center px-4">
-            <h2 className="text-lg font-semibold tracking-tight text-heading">{t('messengerSidebar.title')}</h2>
-            <button
-              type="button"
-              onClick={() => {
-                resetLookup()
-                setComposing(true)
-              }}
-              aria-label={t('newChat.title')}
-              title={t('newChat.title')}
-              className="absolute right-2 flex size-9 items-center justify-center rounded-full text-foreground-secondary transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              <SquarePen className="h-[18px] w-[18px]" />
-            </button>
-          </div>
-          <div className="px-3 pb-2">
-            <div className="flex h-9 items-center gap-2 rounded-full border border-border-subtle bg-elevation-2 px-3 focus-within:border-ring focus-within:ring-1 focus-within:ring-ring">
-              <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
-              <input
-                value={query}
-                onChange={(e) => {
-                  resetLookup()
-                  setQuery(e.target.value)
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) void resolve()
-                }}
-                placeholder={tab === 'messages' ? t('dmSearch.placeholder') : t('messengerSidebar.search')}
-                aria-label={t('messengerSidebar.searchChats')}
-                className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
-              />
-            </div>
-            {canResolve && (
+      {profile ??
+        (tab === 'profile' ? (
+          <MessengerSection visit={profileVisit} onIdentityChange={onIdentityChange} />
+        ) : (
+          <>
+            <div className="relative flex h-14 shrink-0 items-center justify-center px-4">
+              <h2 className="text-lg font-semibold tracking-tight text-heading">{t('messengerSidebar.title')}</h2>
               <button
                 type="button"
-                disabled={lookingUp || !ownKey}
-                onClick={() => void resolve()}
-                className="mt-2 flex min-h-9 w-full items-center gap-2 rounded-card px-3 py-2 text-left text-sm font-medium text-foreground hover:bg-surface-hover focus-visible:outline-ring disabled:opacity-60"
+                onClick={() => {
+                  resetLookup()
+                  setComposing(true)
+                }}
+                aria-label={t('newChat.title')}
+                title={t('newChat.title')}
+                className="absolute right-2 flex size-9 items-center justify-center rounded-full text-foreground-secondary transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
               >
-                <SquarePen className="size-4 shrink-0 text-primary" />
-                {lookingUp ? t('dmSearch.pending') : t('dmSearch.open')}
+                <SquarePen className="h-[18px] w-[18px]" />
               </button>
-            )}
-            {lookupError && (
-              <div role="alert" className="px-3 py-2 text-[13px] leading-5 text-destructive">
-                {lookupError}
+            </div>
+            <div className="px-3 pb-2">
+              <div className="flex h-9 items-center gap-2 rounded-full border border-border-subtle bg-elevation-2 px-3 focus-within:border-ring focus-within:ring-1 focus-within:ring-ring">
+                <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
+                <input
+                  value={query}
+                  onChange={(e) => {
+                    resetLookup()
+                    setQuery(e.target.value)
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) void resolve()
+                  }}
+                  placeholder={tab === 'messages' ? t('dmSearch.placeholder') : t('messengerSidebar.search')}
+                  aria-label={t('messengerSidebar.searchChats')}
+                  className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+                />
               </div>
-            )}
-          </div>
-          <div className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-3">
-            {tab === 'room' &&
-              (filteredRooms.length === 0 ? (
-                <div className="px-2 py-8 text-pretty text-center text-sm leading-5 text-muted-foreground">
-                  {rooms.length === 0 ? t('newChat.empty') : t('messengerSidebar.noMatches')}
+              {canResolve && (
+                <button
+                  type="button"
+                  disabled={lookingUp || !ownKey}
+                  onClick={() => void resolve()}
+                  className="mt-2 flex min-h-9 w-full items-center gap-2 rounded-card px-3 py-2 text-left text-sm font-medium text-foreground hover:bg-surface-hover focus-visible:outline-ring disabled:opacity-60"
+                >
+                  <SquarePen className="size-4 shrink-0 text-primary" />
+                  {lookingUp ? t('dmSearch.pending') : t('dmSearch.open')}
+                </button>
+              )}
+              {lookupError && (
+                <div role="alert" className="px-3 py-2 text-[13px] leading-5 text-destructive">
+                  {lookupError}
                 </div>
-              ) : (
-                <div role="listbox" aria-label={t('newChat.room')} className="space-y-0.5 py-1">
-                  {filteredRooms.map((r) => (
-                    <ChatRow
-                      key={r.room}
-                      item={r}
-                      active={!activeDm && r.room === activeRoom}
-                      preview={previews[r.room]}
-                      onSelect={() => onSelect(r)}
-                      onRemove={() => onRemove(r.room)}
-                    />
-                  ))}
-                </div>
-              ))}
-
-            {tab === 'messages' &&
-              (filteredDms.length === 0 ? (
-                canResolve ? null : (
+              )}
+            </div>
+            <div className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-3">
+              {tab === 'room' &&
+                (filteredRooms.length === 0 ? (
                   <div className="px-2 py-8 text-pretty text-center text-sm leading-5 text-muted-foreground">
-                    {dms.length === 0 ? t('dmSearch.empty') : t('messengerSidebar.noMatches')}
+                    {rooms.length === 0 ? t('newChat.empty') : t('messengerSidebar.noMatches')}
                   </div>
-                )
-              ) : (
-                <div role="listbox" aria-label={t('messengerSidebar.direct')} className="space-y-0.5 py-1">
-                  {filteredDms.map((d) => (
-                    <ChatRow
-                      key={d.peerKey}
-                      item={d}
-                      active={d.peerKey === activeDm}
-                      onSelect={() => {
-                        resetLookup()
-                        onSelectDm(d.peerKey)
-                      }}
-                      onRemove={() => onRemoveDm(d.peerKey)}
-                    />
-                  ))}
-                </div>
-              ))}
-          </div>
-        </>
-      )}
+                ) : (
+                  <div role="listbox" aria-label={t('newChat.room')} className="space-y-0.5 py-1">
+                    {filteredRooms.map((r) => (
+                      <ChatRow
+                        key={r.room}
+                        item={r}
+                        active={!roomListOnly && !activeDm && r.room === activeRoom}
+                        preview={previews[r.room]}
+                        onSelect={() => onSelect(r)}
+                        onRemove={() => onRemove(r.room)}
+                      />
+                    ))}
+                  </div>
+                ))}
+
+              {tab === 'messages' &&
+                (filteredDms.length === 0 ? (
+                  canResolve ? null : (
+                    <div className="px-2 py-8 text-pretty text-center text-sm leading-5 text-muted-foreground">
+                      {dms.length === 0 ? t('dmSearch.empty') : t('messengerSidebar.noMatches')}
+                    </div>
+                  )
+                ) : (
+                  <div role="listbox" aria-label={t('messengerSidebar.direct')} className="space-y-0.5 py-1">
+                    {filteredDms.map((d) => (
+                      <ChatRow
+                        key={d.peerKey}
+                        item={d}
+                        active={d.peerKey === activeDm}
+                        onSelect={() => {
+                          resetLookup()
+                          onSelectDm(d.peerKey)
+                        }}
+                        onRemove={() => onRemoveDm(d.peerKey)}
+                      />
+                    ))}
+                  </div>
+                ))}
+            </div>
+          </>
+        ))}
 
       <nav className="flex shrink-0 border-t border-border-subtle" aria-label={t('messengerSidebar.sections')}>
         {TABS.map(({ id, label, Icon }) => {
@@ -398,6 +417,7 @@ function ChatSidebar({
         })}
       </nav>
 
+      {confirmation}
       {composing && (
         <NewChatModal
           key={ownKey}

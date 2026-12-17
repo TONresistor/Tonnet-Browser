@@ -1,10 +1,11 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, LogOut, Pin, PinOff, RotateCcw, Search, Settings2, Trash2, X } from 'lucide-react'
+import { ArrowLeft, AlertTriangle, LogOut, Pin, PinOff, RotateCcw, Search, Settings2, Trash2, X } from 'lucide-react'
 import type { ChatPendingOperation, ChatRoomState } from '@shared/ipc-contract/chat'
 import { cn } from '@/lib/utils'
 import { EmptyState } from '@/components/ui/ios/EmptyState'
 import { useConfirmAction } from '@/hooks/useConfirmAction'
 import { ChatsIcon } from './ChatsIcon'
+import { useTranslation } from 'react-i18next'
 import { SendIcon } from './SendIcon'
 import { RoomAdminPanel, type RoomMutation } from './RoomAdminPanel'
 import './chat-room-view.css'
@@ -41,18 +42,12 @@ interface ChatRoomViewProps {
   onSend: () => void
   onRetryPending: () => void
   onDiscardPending: () => void
+  onBack: () => void
+  onProfile: () => void
   onLeave: () => void
   onOpenDm: (message: ChatTimelineMessage) => void
   onMutate: (mutation: RoomMutation) => Promise<boolean>
   onLoadOlder: () => Promise<void>
-}
-
-function subtitle(status: ChatStatus): string {
-  if (status === 'connected') return 'connected'
-  if (status === 'connecting') return 'connecting…'
-  if (status === 'reconnecting') return 'reconnecting…'
-  if (status === 'error') return 'connection error'
-  return ''
 }
 
 function ChatRoomView({
@@ -75,11 +70,14 @@ function ChatRoomView({
   onSend,
   onRetryPending,
   onDiscardPending,
+  onBack,
+  onProfile,
   onLeave,
   onOpenDm,
   onMutate,
   onLoadOlder,
 }: ChatRoomViewProps): React.JSX.Element {
+  const { t } = useTranslation('common', { keyPrefix: 'chatUI' })
   const listRef = useRef<HTMLDivElement>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
@@ -105,7 +103,6 @@ function ChatRoomView({
   }, [room])
 
   useEffect(() => resetDiscardConfirm(), [pending?.eventId, resetDiscardConfirm])
-
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight })
   }, [timeline])
@@ -144,7 +141,7 @@ function ChatRoomView({
   if (!room) {
     return (
       <div className="flex min-w-0 flex-1 items-center justify-center">
-        <EmptyState icon={<ChatsIcon className="h-8 w-8" />} title="No room open" />
+        <EmptyState icon={<ChatsIcon className="h-8 w-8" />} title={t('noRoom')} />
       </div>
     )
   }
@@ -181,95 +178,117 @@ function ChatRoomView({
         <div className="messenger-conversation relative flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="m-3 mb-0 flex items-center gap-2">
             <div className="flex min-w-0 flex-1 items-center gap-2.5 rounded-full border border-border-subtle bg-elevation-1 px-3 py-1.5 shadow-panel">
-              <span
-                className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[14px] font-semibold text-identity-foreground"
-                style={{ backgroundColor: avatarColor(room) }}
+              <button
+                type="button"
+                aria-label={t('backRooms')}
+                title={t('backRooms')}
+                className="grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-surface hover:text-foreground"
+                onClick={() => {
+                  if (adminOpen) closeAdmin()
+                  else if (searchOpen) {
+                    setSearchOpen(false)
+                    setSearchQuery('')
+                  } else onBack()
+                }}
               >
-                {initial(displayedRoomName)}
-              </span>
-              <div className="min-w-0 flex-1">
-                <div
-                  className="truncate text-[15px] font-semibold leading-tight text-heading"
-                  title={displayedRoomName}
+                <ArrowLeft className="size-[18px]" />
+              </button>
+              <button
+                type="button"
+                disabled={!roomState || roomState.roomId !== room}
+                className="flex min-w-0 flex-1 items-center gap-2.5 text-left enabled:hover:[&_strong]:underline"
+                aria-label={t('openRoom')}
+                onClick={onProfile}
+              >
+                <span
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[14px] font-semibold text-identity-foreground"
+                  style={{ backgroundColor: avatarColor(room) }}
                 >
-                  {displayedRoomName}
+                  {initial(displayedRoomName)}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <strong
+                    className="block truncate text-[15px] font-semibold leading-tight text-heading"
+                    title={displayedRoomName}
+                  >
+                    {displayedRoomName}
+                  </strong>
+                  <div className="flex items-center gap-2 whitespace-nowrap text-[12px] leading-tight text-muted-foreground [&>span]:truncate">
+                    <span>{t(status)}</span>
+                    {onlineUsers !== null && <span>{t('online', { count: onlineUsers })}</span>}
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 text-[12px] leading-tight text-muted-foreground">
-                  <span>{subtitle(status)}</span>
-                  {onlineUsers !== null && <span>{onlineUsers} online</span>}
-                </div>
-              </div>
+              </button>
               {roomState && roomState.pinnedMessages.length > 0 && (
                 <button
                   type="button"
                   onClick={openPinnedMessage}
                   disabled={loadingOlder}
-                  aria-label="Open pinned messages"
-                  title={`${roomState.pinnedMessages.length} pinned message${roomState.pinnedMessages.length > 1 ? 's' : ''}`}
+                  aria-label={t('openPins')}
+                  title={t('openPins')}
                   className="ml-auto flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-surface hover:text-foreground disabled:opacity-40"
                 >
                   <Pin className="h-[17px] w-[17px]" />
                 </button>
               )}
-            </div>
-            <div className="flex shrink-0 items-center gap-0.5 rounded-full border border-border-subtle bg-elevation-1 p-1 shadow-panel">
-              {canAdmin && (
+              <div className="flex shrink-0 items-center gap-0.5">
+                {canAdmin && (
+                  <button
+                    type="button"
+                    ref={adminButtonRef}
+                    onClick={() => {
+                      setAdminOpen((open) => !open)
+                      setSearchOpen(false)
+                    }}
+                    aria-expanded={adminOpen && Boolean(roomState)}
+                    aria-controls={adminPanelId}
+                    aria-label={t('admin')}
+                    className={cn(
+                      'flex h-8 w-8 items-center justify-center rounded-full transition-colors',
+                      adminOpen ? 'bg-surface-active text-foreground' : 'text-muted-foreground hover:bg-surface'
+                    )}
+                  >
+                    <Settings2 className="h-[18px] w-[18px]" />
+                  </button>
+                )}
                 <button
                   type="button"
-                  ref={adminButtonRef}
                   onClick={() => {
-                    setAdminOpen((open) => !open)
-                    setSearchOpen(false)
+                    setAdminOpen(false)
+                    setSearchOpen((o) => !o)
                   }}
-                  aria-expanded={adminOpen && Boolean(roomState)}
-                  aria-controls={adminPanelId}
-                  aria-label="Room administration"
+                  aria-label={t('search')}
+                  title={t('searchHint')}
                   className={cn(
                     'flex h-8 w-8 items-center justify-center rounded-full transition-colors',
-                    adminOpen ? 'bg-surface-active text-foreground' : 'text-muted-foreground hover:bg-surface'
+                    searchOpen
+                      ? 'bg-surface-active text-foreground'
+                      : 'text-muted-foreground hover:bg-surface hover:text-foreground'
                   )}
                 >
-                  <Settings2 className="h-[18px] w-[18px]" />
+                  <Search className="h-[18px] w-[18px]" />
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setAdminOpen(false)
-                  setSearchOpen((o) => !o)
-                }}
-                aria-label="Search messages"
-                title="Search in this chat"
-                className={cn(
-                  'flex h-8 w-8 items-center justify-center rounded-full transition-colors',
-                  searchOpen
-                    ? 'bg-surface-active text-foreground'
-                    : 'text-muted-foreground hover:bg-surface hover:text-foreground'
-                )}
-              >
-                <Search className="h-[18px] w-[18px]" />
-              </button>
-              <button
-                type="button"
-                onClick={onLeave}
-                disabled={pending !== null || pendingBusy}
-                aria-label="Leave room"
-                title={pending ? 'Resolve the pending operation before leaving' : 'Leave room'}
-                className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-surface hover:text-foreground disabled:opacity-40"
-              >
-                <LogOut className="h-[18px] w-[18px]" />
-              </button>
+                <button
+                  type="button"
+                  onClick={onLeave}
+                  disabled={pending !== null || pendingBusy}
+                  aria-label={t('leaveLabel')}
+                  title={pending ? t('resolveLeave') : t('leaveLabel')}
+                  className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-surface hover:text-foreground disabled:opacity-40"
+                >
+                  <LogOut className="h-[18px] w-[18px]" />
+                </button>
+              </div>
             </div>
           </div>
-
           {searchOpen && (
             <div className="mx-3 mt-2 flex items-center gap-2 rounded-full border border-border-subtle bg-elevation-1 px-3 py-1.5 shadow-panel">
               <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
               <input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search messages"
-                aria-label="Search messages"
+                placeholder={t('search')}
+                aria-label={t('search')}
                 autoFocus
                 className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/50"
               />
@@ -279,7 +298,7 @@ function ChatRoomView({
                   setSearchOpen(false)
                   setSearchQuery('')
                 }}
-                aria-label="Close search"
+                aria-label={t('closeSearch')}
                 className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-surface hover:text-foreground"
               >
                 <X className="h-4 w-4" />
@@ -298,7 +317,7 @@ function ChatRoomView({
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
               <div className="min-w-0 flex-1">
                 <div className="font-medium text-foreground">
-                  {pending.status === 'committed' ? 'Operation confirmed' : 'Delivery result unknown'}
+                  {pending.status === 'committed' ? t('confirmed') : t('unknown')}
                 </div>
                 <div className="mt-0.5 whitespace-pre-wrap break-words text-muted-foreground">{pending.summary}</div>
                 <div className="mt-2 flex flex-wrap gap-2">
@@ -309,7 +328,7 @@ function ChatRoomView({
                     className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle px-3 py-1 text-xs font-medium disabled:opacity-40"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
-                    {pending.status === 'committed' ? 'Apply result' : 'Retry exact operation'}
+                    {pending.status === 'committed' ? t('apply') : t('retry')}
                   </button>
                   <button
                     type="button"
@@ -320,11 +339,11 @@ function ChatRoomView({
                     className="inline-flex items-center gap-1.5 rounded-full border border-destructive/30 px-3 py-1 text-xs font-medium text-destructive disabled:opacity-40"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                    {isDiscardArmed(pending.eventId) ? 'Confirm discard' : 'Discard tracking'}
+                    {isDiscardArmed(pending.eventId) ? t('confirmDiscard') : t('discard')}
                   </button>
                 </div>
                 {isDiscardArmed(pending.eventId) && (
-                  <div className="mt-1.5 text-xs text-destructive">This does not cancel a possible commit.</div>
+                  <div className="mt-1.5 text-xs text-destructive">{t('discardHint')}</div>
                 )}
               </div>
             </div>
@@ -417,7 +436,6 @@ function ChatRoomView({
               )
             })}
           </div>
-
           <div className="messenger-composer m-3 mt-0 flex items-center gap-2 rounded-full border border-border-subtle bg-elevation-1 px-3 py-1.5 shadow-panel">
             <input
               value={input}

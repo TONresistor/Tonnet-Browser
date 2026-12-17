@@ -472,6 +472,36 @@ describe('ChatPage', () => {
     expect(mockElectron.chat.leave).not.toHaveBeenCalled()
   })
 
+  it('opens live room details for regular members and confirms leaving', async () => {
+    const click = async (selector: string) => act(async () => container.querySelector<HTMLElement>(selector)!.click())
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    await act(async () => root?.render(<ChatPage />))
+    await click('[role=option]')
+    await click('[aria-label="Back to rooms"]')
+    expect(container.textContent).toContain('No room open')
+    await click('[role=option]')
+    expect(mockElectron.chat.connect).toHaveBeenCalledTimes(1)
+    await click('[aria-label="Open room profile"]')
+    expect(container.textContent).toContain(ROOM_STATE.description)
+    await click('[aria-label="Copy public key"]')
+    expect(writeText).toHaveBeenCalledWith(ROOM)
+    await act(async () => {
+      for (const listener of listeners.get('chat:room-state') ?? [])
+        listener({ ...ROOM_STATE, writePolicy: 'admins', moderators: ['x'.repeat(43)] })
+    })
+    expect(container.textContent).toContain('Admins only')
+    await click('details:last-child summary')
+    await click('details:last-child button')
+    expect(writeText).toHaveBeenLastCalledWith('x'.repeat(43))
+    await click('.messenger-profile button:last-child.text-destructive')
+    await click('[role=alertdialog] button')
+    expect(mockElectron.chat.leave).not.toHaveBeenCalled()
+    await click('[aria-label="Leave room"]')
+    await click('[role=alertdialog] button.bg-destructive')
+    expect(mockElectron.chat.leave).toHaveBeenCalledExactlyOnceWith(ROOM)
+  })
+
   it('updates node-local presence independently from room state', async () => {
     await act(async () => {
       root?.render(<ChatPage />)

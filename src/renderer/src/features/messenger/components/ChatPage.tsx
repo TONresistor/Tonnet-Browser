@@ -1,13 +1,17 @@
 import { useState, useEffect, useRef, useCallback, useMemo, memo } from 'react'
 import type { OwnChatIdentity } from '@shared/types'
 import type { ChatPendingOperation, ChatRoomPresence, ChatRoomState } from '@shared/ipc-contract/chat'
-import ChatSidebar from './chat/ChatSidebar'
+import { useTranslation } from 'react-i18next'
+import { ChatProfile } from './chat/ChatProfile'
+import { ConfirmationSheet } from './MessengerSection'
+import ChatSidebar, { type SidebarTab } from './chat/ChatSidebar'
 import ChatRoomView from './chat/ChatRoomView'
 import DmView from './chat/DmView'
 import { useFollowedRooms, type FollowedRoom } from './chat/useFollowedRooms'
 import { useRoomPreviews } from './chat/useRoomPreviews'
 import { useDmConversations } from './chat/useDmConversations'
 import {
+  roomLabel,
   formatTimelineItem,
   mergeTimelineItems,
   timelineIdentityLabels,
@@ -18,11 +22,20 @@ import {
 import { messengerClient } from '../client'
 
 function ChatPage(): React.JSX.Element {
+  const { t } = useTranslation('common', { keyPrefix: 'chatUI' })
+  const [tab, setTab] = useState<SidebarTab>('room')
+  const [profile, setProfile] = useState<'room' | 'contact' | null>(null)
+  const [confirmation, setConfirmation] = useState<{
+    kind: 'dm' | 'leave' | 'unfollow'
+    id: string
+    name: string
+  } | null>(null)
   const { rooms, remove, canonicalize, updateName } = useFollowedRooms()
   const { previews, update: updatePreview } = useRoomPreviews()
   const { conversations, beginSend, finishSend, open: openDm, remove: removeDm } = useDmConversations()
 
   const [room, setRoom] = useState<string>('')
+  const [roomListOnly, setRoomListOnly] = useState(false)
   const [node, setNode] = useState<string>('')
   const [joinAttempt, setJoinAttempt] = useState(0)
 
@@ -231,9 +244,12 @@ function ChatPage(): React.JSX.Element {
         connectedKeyRef.current = null
         setJoinAttempt((attempt) => attempt + 1)
       }
+      setRoomListOnly(false)
       setRoom(r.room)
       setNode(r.node || '')
       setActiveDm('')
+      setProfile(null)
+      setTab('room')
     },
     [room, node, status]
   )
@@ -243,6 +259,8 @@ function ChatPage(): React.JSX.Element {
       if (message.self) return
       const peerKey = openDm(message.identity, message.actorKey)
       setActiveDm(peerKey)
+      setProfile(null)
+      setTab('messages')
     },
     [openDm]
   )
@@ -279,10 +297,15 @@ function ChatPage(): React.JSX.Element {
     return Object.values(conversations).sort((a, b) => last(b) - last(a))
   }, [conversations])
 
+  useEffect(() => {
+    setConfirmation(null)
+    setProfile(null)
+  }, [identity?.identityKey])
+
   const leaveRoom = useCallback(async () => {
     const targetRoom = roomRef.current
     if (pendingOperationRef.current !== null) {
-      setError('Resolve the pending operation before leaving this room.')
+      setError(t('pendingLeave'))
       return
     }
     const token = beginCanonical(targetRoom)
@@ -291,6 +314,7 @@ function ChatPage(): React.JSX.Element {
       if (/^[A-Za-z0-9_-]{43}$/.test(targetRoom)) await messengerClient.leave(targetRoom)
       else await messengerClient.disconnect()
       if (roomRef.current !== targetRoom) return
+      setProfile(null)
       setRoom('')
       setNode('')
     } catch (cause) {
@@ -298,10 +322,11 @@ function ChatPage(): React.JSX.Element {
         await refreshPending(targetRoom).catch(() => {})
         if (roomRef.current === targetRoom) setError(cause instanceof Error ? cause.message : String(cause))
       }
+      throw cause
     } finally {
       finishCanonical(targetRoom, token)
     }
-  }, [beginCanonical, finishCanonical, refreshPending])
+  }, [beginCanonical, finishCanonical, refreshPending, t])
 
   const handleAdd = useCallback(
     (roomKey: string, domain?: string) => {
@@ -315,7 +340,7 @@ function ChatPage(): React.JSX.Element {
   const handleRemove = useCallback(
     async (r: string) => {
       if (r === roomRef.current && pendingOperationRef.current !== null) {
-        setError('Resolve the pending operation before unfollowing this room.')
+        setError(t('pendingUnfollow'))
         return
       }
       const token = beginCanonical(r)
@@ -328,13 +353,11 @@ function ChatPage(): React.JSX.Element {
           setRoom('')
           setNode('')
         }
-      } catch (cause) {
-        setError(cause instanceof Error ? cause.message : String(cause))
       } finally {
         finishCanonical(r, token)
       }
     },
-    [beginCanonical, finishCanonical, remove]
+    [beginCanonical, finishCanonical, remove, t]
   )
 
   const send = useCallback(async () => {
@@ -346,7 +369,7 @@ function ChatPage(): React.JSX.Element {
       roomState?.writePolicy === 'admins' &&
       (!ownKey || (ownKey !== roomState.roomId && !roomState.admins.includes(ownKey)))
     ) {
-      setError('This room is read-only for non-admins.')
+      setError(t('readOnly'))
       return
     }
     const token = beginCanonical(targetRoom)
@@ -359,7 +382,7 @@ function ChatPage(): React.JSX.Element {
       if (res.identity) setIdentity(res.identity)
       if (!res.sent) {
         setInput((current) => (current.trim() ? current : text))
-        setError('Message was not sent.')
+        setError(t('notSent'))
         return
       }
       setTimeline((current) => mergeTimelineItems(current, res.item, Number.POSITIVE_INFINITY))
@@ -371,7 +394,7 @@ function ChatPage(): React.JSX.Element {
     } finally {
       finishCanonical(targetRoom, token)
     }
-  }, [beginCanonical, finishCanonical, input, pendingOperation, refreshPending, status, roomState])
+  }, [beginCanonical, finishCanonical, input, pendingOperation, refreshPending, status, roomState, t])
 
   const mutateRoom = useCallback(
     async (mutation: Parameters<typeof messengerClient.mutate>[1]) => {
@@ -451,20 +474,72 @@ function ChatPage(): React.JSX.Element {
   const followedRoom = rooms.find((entry) => entry.room === room)
   const pendingRoomName = followedRoom?.alias || followedRoom?.name
 
+  const online = presence?.roomId === room ? presence.onlineUsers : null
+  const busy = !!pendingOperation || pendingBusy || canonicalBusy
+  const contact = conversations[activeDm]
+  const displayedRoom = roomState?.roomId === room ? roomState : null
+  const requestLeave = () =>
+    setConfirmation({ kind: 'leave', id: room, name: displayedRoom?.name || pendingRoomName || roomLabel(room) })
+  const target =
+    profile === 'contact' && contact
+      ? { contact }
+      : profile === 'room' && displayedRoom && !contact
+        ? { room: displayedRoom, online, busy, onLeave: requestLeave }
+        : null
+  const isDelete = confirmation?.kind === 'dm'
+
   return (
     <div
       className="flex h-full w-full bg-background-secondary text-foreground"
       style={{ fontFamily: 'Inter, sans-serif' }}
     >
       <ChatSidebar
+        tab={tab}
+        setTab={(next) => {
+          setTab(next)
+          setProfile(null)
+        }}
+        profile={target && <ChatProfile key={activeDm || room} target={target} onBack={() => setProfile(null)} />}
+        confirmation={
+          confirmation && (
+            <ConfirmationSheet
+              heading={t(isDelete ? 'deleteTitle' : confirmation.kind === 'leave' ? 'leaveTitle' : 'unfollowTitle')}
+              description={t(isDelete ? 'deleteHint' : confirmation.kind === 'leave' ? 'leaveHint' : 'unfollowHint', {
+                name: confirmation.name,
+              })}
+              confirmLabel={t(isDelete ? 'delete' : confirmation.kind === 'leave' ? 'leaveLabel' : 'unfollow')}
+              failedLabel={t('failed')}
+              disabled={!isDelete && confirmation.id === room && busy}
+              onCancel={() => setConfirmation(null)}
+              onConfirm={async () => {
+                if (confirmation.kind === 'dm') handleRemoveDm(confirmation.id)
+                else if (confirmation.kind === 'leave') {
+                  if (confirmation.id !== roomRef.current) return
+                  await leaveRoom()
+                } else await handleRemove(confirmation.id)
+              }}
+            />
+          )
+        }
         rooms={rooms}
         previews={previews}
         dms={dmList}
         activeRoom={room}
+        roomListOnly={roomListOnly}
         activeDm={activeDm}
         onIdentityChange={setIdentity}
         onSelect={openRoom}
-        onRemove={handleRemove}
+        onRemove={(id) => {
+          if (id === room && pendingOperation) {
+            setRoomListOnly(false)
+            setActiveDm('')
+            setError(t('pendingUnfollow'))
+            return
+          }
+          if (id === room && busy) return
+          const entry = rooms.find((r) => r.room === id)
+          setConfirmation({ kind: 'unfollow', id, name: entry?.name || entry?.alias || roomLabel(id) })
+        }}
         ownKey={ownKey}
         onRecipient={(peerKey, domain) => {
           if (domain || !conversations[peerKey]) {
@@ -477,26 +552,46 @@ function ChatPage(): React.JSX.Element {
           setActiveDm(peerKey)
         }}
         onSelectDm={setActiveDm}
-        onRemoveDm={handleRemoveDm}
+        onRemoveDm={(id) => setConfirmation({ kind: 'dm', id, name: conversations[id].name })}
         onAdd={handleAdd}
       />
 
       {activeDm && conversations[activeDm] ? (
         <DmView
+          onProfile={() => {
+            setTab('messages')
+            setProfile('contact')
+          }}
           conversation={conversations[activeDm]}
           connected={Boolean(identity?.identityKey)}
           input={dmInput}
           onInput={setDmInput}
           onSend={() => void sendDm(dmInput.trim())}
           onRetry={(message) => void sendDm(message.text, message.id)}
-          onBack={() => setActiveDm('')}
+          onBack={() => {
+            if (profile) {
+              setProfile(null)
+              return
+            }
+            setActiveDm('')
+            if (room && !roomListOnly) setTab('room')
+          }}
         />
       ) : (
         <ChatRoomView
-          room={room}
+          room={roomListOnly ? '' : room}
+          onBack={() => {
+            setTab('room')
+            if (profile) setProfile(null)
+            else setRoomListOnly(true)
+          }}
           pendingRoomName={pendingRoomName}
           roomState={roomState}
-          onlineUsers={presence?.roomId === room ? presence.onlineUsers : null}
+          onlineUsers={online}
+          onProfile={() => {
+            setTab('room')
+            setProfile('room')
+          }}
           canAdmin={canAdmin}
           canModerate={canModerate}
           canWrite={canWrite}
@@ -512,7 +607,7 @@ function ChatPage(): React.JSX.Element {
           onSend={send}
           onRetryPending={() => void resolvePending('retry')}
           onDiscardPending={() => void resolvePending('discard')}
-          onLeave={leaveRoom}
+          onLeave={requestLeave}
           onOpenDm={handleOpenDm}
           onMutate={mutateRoom}
           onLoadOlder={loadOlder}
