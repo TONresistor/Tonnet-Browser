@@ -16,20 +16,27 @@ vi.mock('@/logger', () => ({ createLogger: () => ({ error: vi.fn() }) }))
 vi.mock('../ThemeLibrary', () => ({
   ThemeLibrary: ({
     disabled,
+    choices,
     selectedTheme,
     onSelect,
     onCreate,
     onImport,
   }: {
     disabled?: boolean
+    choices: { value: string }[]
     selectedTheme: string
-    onSelect: (theme: 'utya-duck') => void
+    onSelect: (theme: 'resistance-dog') => void
     onCreate: () => void
     onImport: () => void
   }) => (
-    <div data-testid="theme-library" data-disabled={String(Boolean(disabled))} data-selected={selectedTheme}>
-      <button type="button" onClick={() => onSelect('utya-duck')}>
-        select-utya
+    <div
+      data-testid="theme-library"
+      data-disabled={String(Boolean(disabled))}
+      data-selected={selectedTheme}
+      data-choices={choices.map((choice) => choice.value).join(',')}
+    >
+      <button type="button" onClick={() => onSelect('resistance-dog')}>
+        select-default
       </button>
       <button type="button" onClick={onCreate}>
         create-theme
@@ -69,7 +76,6 @@ vi.mock('../ThemeWorkbench', () => ({
     </div>
   ),
 }))
-vi.mock('../ThemeStartPanel', () => ({ ThemeStartPanel: () => <div data-testid="theme-start" /> }))
 vi.mock('../ThemeImportPanel', () => ({ ThemeImportPanel: () => <div data-testid="theme-import" /> }))
 
 describe('ThemePage layout', () => {
@@ -123,17 +129,41 @@ describe('ThemePage layout', () => {
     expect(container.querySelector('[data-testid="theme-workbench"]')).not.toBeNull()
   })
 
+  it('keeps light as an editor starter, not a selectable preset', async () => {
+    await act(async () => root.render(<ThemePage />))
+    expect(container.querySelector('[data-testid="theme-library"]')?.getAttribute('data-choices')).toBe(
+      ['resistance-dog', customThemeValue(theme.id)].join(',')
+    )
+    const create = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === 'create-theme'
+    )
+    if (!create) throw new Error('Missing create theme control')
+    await act(async () => create.click())
+    const light = Array.from(container.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('themeEditor.list.lightTheme')
+    )
+    if (!light) throw new Error('Missing light starter')
+    await act(async () => light.click())
+    const draft = useThemeWorkspaceStore.getState().editorDraft
+    expect(draft?.isDark).toBe(false)
+    expect(draft?.id).not.toBe(theme.id)
+    expect(useThemeStore.getState().activeTheme).toBe(customThemeValue(theme.id))
+    expect(applyTheme).not.toHaveBeenCalled()
+  })
+
   it('switches directly to another editable theme from the sidebar', async () => {
     await act(async () => root.render(<ThemePage />))
-    const selectUtya = Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent === 'select-utya'
+    const selectDefault = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === 'select-default'
     )
-    if (!selectUtya) throw new Error('Missing theme selection control')
-    await act(async () => selectUtya.click())
+    if (!selectDefault) throw new Error('Missing theme selection control')
+    await act(async () => selectDefault.click())
 
-    expect(container.querySelector('[data-testid="theme-library"]')?.getAttribute('data-selected')).toBe('utya-duck')
+    expect(container.querySelector('[data-testid="theme-library"]')?.getAttribute('data-selected')).toBe(
+      'resistance-dog'
+    )
     expect(container.querySelector('[data-testid="theme-workbench"]')?.getAttribute('data-theme-name')).toContain(
-      'appearance.theme.utyaDuck'
+      'appearance.theme.resistanceDog'
     )
   })
 
@@ -141,11 +171,11 @@ describe('ThemePage layout', () => {
     await act(async () => root.render(<ThemePage />))
     await act(async () => useThemeWorkspaceStore.getState().updateEditorDraft({ ...theme, name: 'Unsaved theme name' }))
 
-    const selectUtya = Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent === 'select-utya'
+    const selectDefault = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === 'select-default'
     )
-    if (!selectUtya) throw new Error('Missing theme selection control')
-    await act(async () => selectUtya.click())
+    if (!selectDefault) throw new Error('Missing theme selection control')
+    await act(async () => selectDefault.click())
 
     expect(container.querySelector('[data-testid="theme-library"]')?.getAttribute('data-selected')).toBe(
       customThemeValue(theme.id)
@@ -159,7 +189,9 @@ describe('ThemePage layout', () => {
     if (!discard) throw new Error('Missing discard confirmation control')
     await act(async () => discard.click())
 
-    expect(container.querySelector('[data-testid="theme-library"]')?.getAttribute('data-selected')).toBe('utya-duck')
+    expect(container.querySelector('[data-testid="theme-library"]')?.getAttribute('data-selected')).toBe(
+      'resistance-dog'
+    )
   })
 
   it('uses the same discard guard before starting a new theme', async () => {
@@ -174,14 +206,14 @@ describe('ThemePage layout', () => {
     if (!createTheme) throw new Error('Missing create theme control')
     await act(async () => createTheme.click())
 
-    expect(container.querySelector('[data-testid="theme-start"]')).toBeNull()
+    expect(container.querySelector('.theme-base-grid')).toBeNull()
     const discard = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find(
       (button) => button.textContent === 'actions.discard'
     )
     if (!discard) throw new Error('Missing discard confirmation control')
     await act(async () => discard.click())
 
-    expect(container.querySelector('[data-testid="theme-start"]')).not.toBeNull()
+    expect(container.querySelector('.theme-base-grid')).not.toBeNull()
   })
 
   it('does not expose persisted-theme menu actions for a transient edit draft', async () => {

@@ -28,8 +28,7 @@
       "description": "เลือกโทนสี",
       "resistanceDog": "Resistance Dog",
       "resistanceDogDesc": "ธีมสีน้ำเงินเข้ม (ค่าเริ่มต้น)",
-      "utyaDuck": "Utya Duck",
-      "utyaDuckDesc": "ธีมสีเหลืองสดใส"
+      "lightBaseDesc": "พื้นหลังสีขาวพร้อมส่วนเน้นสีน้ำเงิน"
     },
     "customThemes": {
       "title": "ธีมที่กำหนดเอง",

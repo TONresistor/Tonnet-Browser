@@ -71,7 +71,7 @@ describe('ThemeDetails', () => {
   ) {
     const props: React.ComponentProps<typeof ThemeDetails> = {
       choice,
-      activeTheme: 'utya-duck',
+      activeTheme: 'custom:active',
       isSaving: false,
       isPreviewing: false,
       onApply: vi.fn(),

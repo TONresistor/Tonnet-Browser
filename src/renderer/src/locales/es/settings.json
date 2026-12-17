@@ -28,8 +28,7 @@
       "description": "Elige el esquema de colores",
       "resistanceDog": "Resistance Dog",
       "resistanceDogDesc": "Tema azul oscuro (predeterminado)",
-      "utyaDuck": "Utya Duck",
-      "utyaDuckDesc": "Tema amarillo brillante"
+      "lightBaseDesc": "Fondo blanco con detalles azules"
     },
     "customThemes": {
       "title": "Temas personalizados",

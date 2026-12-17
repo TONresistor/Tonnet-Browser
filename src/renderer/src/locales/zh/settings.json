@@ -28,8 +28,7 @@
       "description": "选择配色方案",
       "resistanceDog": "抵抗犬",
       "resistanceDogDesc": "深蓝色主题（默认）",
-      "utyaDuck": "乌鸭",
-      "utyaDuckDesc": "明黄色主题"
+      "lightBaseDesc": "白色背景，蓝色点缀"
     },
     "customThemes": {
       "title": "自定义主题",

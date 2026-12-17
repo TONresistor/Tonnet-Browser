@@ -28,8 +28,7 @@
       "description": "Pilih skema warna",
       "resistanceDog": "Resistance Dog",
       "resistanceDogDesc": "Tema biru gelap (default)",
-      "utyaDuck": "Utya Duck",
-      "utyaDuckDesc": "Tema kuning cerah"
+      "lightBaseDesc": "Latar putih dengan aksen biru"
     },
     "customThemes": {
       "title": "Tema kustom",

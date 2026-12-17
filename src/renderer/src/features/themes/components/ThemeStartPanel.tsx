@@ -1,11 +1,10 @@
 import { ArrowLeft, Moon, Sun } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { RESISTANCE_DOG_COLORS, UTYA_DUCK_COLORS } from '@/lib/theme-utils'
+import { RESISTANCE_DOG_COLORS, LIGHT_BASE_COLORS, type ThemeBase } from '@/lib/theme-utils'
 import { useTranslation } from 'react-i18next'
-import type { BuiltInTheme } from '@shared/defaults'
 
 interface ThemeStartPanelProps {
-  onChoose: (base: BuiltInTheme) => void
+  onChoose: (base: ThemeBase) => void
   onBack: () => void
 }
 
@@ -20,11 +19,11 @@ export function ThemeStartPanel({ onChoose, onBack }: ThemeStartPanelProps) {
       colors: RESISTANCE_DOG_COLORS,
     },
     {
-      value: 'utya-duck' as const,
+      value: 'light' as const,
       icon: Sun,
-      title: t('appearance.theme.utyaDuck'),
-      description: t('appearance.theme.utyaDuckDesc'),
-      colors: UTYA_DUCK_COLORS,
+      title: t('themeEditor.list.lightTheme'),
+      description: t('appearance.theme.lightBaseDesc'),
+      colors: LIGHT_BASE_COLORS,
     },
   ]
 

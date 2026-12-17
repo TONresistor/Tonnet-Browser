@@ -28,8 +28,7 @@
       "description": "Выберите цветовую схему",
       "resistanceDog": "Resistance Dog",
       "resistanceDogDesc": "Тёмно-синяя тема (по умолчанию)",
-      "utyaDuck": "Utya Duck",
-      "utyaDuckDesc": "Ярко-жёлтая тема"
+      "lightBaseDesc": "Белый фон с синими акцентами"
     },
     "customThemes": {
       "title": "Пользовательские темы",

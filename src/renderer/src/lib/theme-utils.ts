@@ -4,13 +4,18 @@
 
 import type { ThemeColors, CustomTheme } from '@shared/types'
 import type { ThemeType } from '@shared/defaults'
-import { BUILT_IN_THEME_COLORS, THEME_TOKEN_CSS_VARIABLES, THEME_TOKEN_KEYS } from '@shared/theme-tokens'
+import {
+  BUILT_IN_THEME_COLORS,
+  LIGHT_BASE_COLORS,
+  THEME_TOKEN_CSS_VARIABLES,
+  THEME_TOKEN_KEYS,
+} from '@shared/theme-tokens'
 
 // Default theme colors (resistance-dog theme)
 export const RESISTANCE_DOG_COLORS: ThemeColors = { ...BUILT_IN_THEME_COLORS['resistance-dog'] }
 
-// Utya Duck theme colors
-export const UTYA_DUCK_COLORS: ThemeColors = { ...BUILT_IN_THEME_COLORS['utya-duck'] }
+export { LIGHT_BASE_COLORS }
+export type ThemeBase = 'resistance-dog' | 'light'
 
 /**
  * Extract the numeric H, S, L components from an "H S% L%" string.
@@ -266,8 +271,8 @@ export function generateThemeId(): string {
 /**
  * Create a new theme from a base
  */
-export function createThemeFromBase(base: 'resistance-dog' | 'utya-duck', name: string): CustomTheme {
-  const colors = base === 'resistance-dog' ? RESISTANCE_DOG_COLORS : UTYA_DUCK_COLORS
+export function createThemeFromBase(base: ThemeBase, name: string): CustomTheme {
+  const colors = base === 'resistance-dog' ? RESISTANCE_DOG_COLORS : LIGHT_BASE_COLORS
   const isDark = base === 'resistance-dog'
   const now = Date.now()
 

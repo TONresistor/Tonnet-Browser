@@ -6,7 +6,7 @@
 import type { CustomTheme, SitePolicy } from './types'
 import { UI_DIMENSIONS } from './constants'
 
-export type BuiltInTheme = 'resistance-dog' | 'utya-duck'
+export type BuiltInTheme = 'resistance-dog'
 export type ThemeType = BuiltInTheme | `custom:${string}`
 
 /**

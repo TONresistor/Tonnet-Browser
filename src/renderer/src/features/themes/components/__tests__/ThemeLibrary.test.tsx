@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { RESISTANCE_DOG_COLORS, UTYA_DUCK_COLORS } from '@/lib/theme-utils'
+import { RESISTANCE_DOG_COLORS } from '@/lib/theme-utils'
 import type { ThemeChoice } from '../types'
 import { ThemeLibrary } from '../ThemeLibrary'
 
@@ -29,12 +29,6 @@ const choices: ThemeChoice[] = [
     name: 'Resistance Dog',
     colors: RESISTANCE_DOG_COLORS,
     isDark: true,
-  },
-  {
-    value: 'utya-duck',
-    name: 'Utya Duck',
-    colors: UTYA_DUCK_COLORS,
-    isDark: false,
   },
   {
     value: 'custom:custom-one',
@@ -72,7 +66,7 @@ describe('ThemeLibrary', () => {
   async function renderLibrary(overrides: Partial<React.ComponentProps<typeof ThemeLibrary>> = {}) {
     const props: React.ComponentProps<typeof ThemeLibrary> = {
       choices,
-      selectedTheme: 'utya-duck',
+      selectedTheme: 'custom:custom-one',
       activeTheme: 'resistance-dog',
       onSelect: vi.fn(),
       onCreate: vi.fn(),
@@ -91,8 +85,8 @@ describe('ThemeLibrary', () => {
     const headings = Array.from(container.querySelectorAll('h3')).map((heading) => heading.textContent)
 
     expect(listbox?.getAttribute('aria-label')).toBe('Themes')
-    expect(headings).toEqual(['Active theme', 'Built-in themes', 'Custom themes'])
-    expect(options).toHaveLength(3)
+    expect(headings).toEqual(['Active theme', 'Custom themes'])
+    expect(options).toHaveLength(2)
     expect(options[0].dataset.themeValue).toBe('resistance-dog')
     expect(options[0].getAttribute('aria-selected')).toBe('false')
     expect(options[0].textContent).not.toContain('Active')
@@ -118,21 +112,21 @@ describe('ThemeLibrary', () => {
     const options = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="option"]'))
 
     await act(async () => {
-      options[1].focus()
-      options[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+      options[0].focus()
+      options[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
     })
-    expect(document.activeElement).toBe(options[2])
-    expect(options[2].tabIndex).toBe(0)
+    expect(document.activeElement).toBe(options[1])
+    expect(options[1].tabIndex).toBe(0)
 
     await act(async () => {
-      options[2].dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))
+      options[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))
     })
     expect(document.activeElement).toBe(options[0])
 
     await act(async () => {
       options[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))
     })
-    expect(document.activeElement).toBe(options[2])
+    expect(document.activeElement).toBe(options[1])
   })
 
   it('keeps every option out of the tab order while the rail is disabled', async () => {

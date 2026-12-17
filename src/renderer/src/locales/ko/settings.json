@@ -28,8 +28,7 @@
       "description": "색상 구성표 선택",
       "resistanceDog": "Resistance Dog",
       "resistanceDogDesc": "다크 블루 테마 (기본값)",
-      "utyaDuck": "Utya Duck",
-      "utyaDuckDesc": "밝은 노란색 테마"
+      "lightBaseDesc": "흰색 배경과 파란색 강조색"
     },
     "customThemes": {
       "title": "사용자 정의 테마",

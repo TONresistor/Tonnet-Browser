@@ -3,7 +3,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CustomTheme } from '@shared/types'
-import { RESISTANCE_DOG_COLORS, UTYA_DUCK_COLORS } from '@/lib/theme-utils'
+import { RESISTANCE_DOG_COLORS, LIGHT_BASE_COLORS } from '@/lib/theme-utils'
 import { useThemeDraftPreview } from '../useThemeDraftPreview'
 import { useThemeStore } from '../store'
 
@@ -14,7 +14,7 @@ vi.mock('@/logger', () => ({
 const draft: CustomTheme = {
   id: 'draft-theme',
   name: 'Draft theme',
-  colors: { ...UTYA_DUCK_COLORS, primary: '120 60% 45%' },
+  colors: { ...LIGHT_BASE_COLORS, primary: '120 60% 45%' },
   isDark: false,
   createdAt: 1,
   updatedAt: 1,

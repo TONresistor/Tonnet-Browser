@@ -29,8 +29,7 @@
       "description": "Choisissez le jeu de couleurs",
       "resistanceDog": "Resistance Dog",
       "resistanceDogDesc": "Thème bleu foncé (par défaut)",
-      "utyaDuck": "Utya Duck",
-      "utyaDuckDesc": "Thème jaune vif"
+      "lightBaseDesc": "Fond blanc avec des touches de bleu"
     },
     "customThemes": {
       "title": "Thèmes personnalisés",

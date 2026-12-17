@@ -8,7 +8,6 @@ import { useProxy } from '@/hooks/useProxy'
 import Lottie from 'lottie-react'
 import { APP_VERSION } from '@shared/constants'
 import { proxyClient } from '@/features/proxy/client'
-import { usePreferences } from '@/features/settings/preferences-store'
 import { useTranslation } from 'react-i18next'
 
 export function LandingPage() {
@@ -16,29 +15,27 @@ export function LandingPage() {
   const { isConnecting: showLoading, error, connect } = useProxy()
   const [currentStep, setCurrentStep] = useState(-1)
   const [stepMessage, setStepMessage] = useState('')
-  const { theme } = usePreferences()
-  const isYellow = theme === 'utya-duck'
   const [welcomeAnimation, setWelcomeAnimation] = useState<object | null>(null)
   const [loadingAnimation, setLoadingAnimation] = useState<object | null>(null)
 
   useEffect(() => {
     let cancelled = false
-    const welcome = isYellow ? import('@/assets/welcome-yellow.json') : import('@/assets/welcome.json')
+    const welcome = import('@/assets/welcome.json')
     welcome.then((m) => !cancelled && setWelcomeAnimation(m.default as object))
     return () => {
       cancelled = true
     }
-  }, [isYellow])
+  }, [])
 
   useEffect(() => {
     if (!showLoading) return
     let cancelled = false
-    const loading = isYellow ? import('@/assets/loading-yellow.json') : import('@/assets/loading.json')
+    const loading = import('@/assets/loading.json')
     loading.then((m) => !cancelled && setLoadingAnimation(m.default as object))
     return () => {
       cancelled = true
     }
-  }, [isYellow, showLoading])
+  }, [showLoading])
 
   const CONNECTION_STEPS = [
     t('connectionSteps.startingProxy'),

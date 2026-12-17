@@ -28,8 +28,7 @@
       "description": "Wähle das Farbschema",
       "resistanceDog": "Resistance Dog",
       "resistanceDogDesc": "Dunkelblaues Design (Standard)",
-      "utyaDuck": "Utya Duck",
-      "utyaDuckDesc": "Hellgelbes Design"
+      "lightBaseDesc": "Weißer Hintergrund mit blauen Akzenten"
     },
     "customThemes": {
       "title": "Benutzerdefinierte Designs",

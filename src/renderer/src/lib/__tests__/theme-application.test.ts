@@ -6,13 +6,13 @@ import {
   applyThemeSelection,
   removeCustomTheme,
   RESISTANCE_DOG_COLORS,
-  UTYA_DUCK_COLORS,
+  LIGHT_BASE_COLORS,
 } from '../theme-utils'
 
 const lightTheme: CustomTheme = {
   id: 'light-custom',
   name: 'Light custom',
-  colors: { ...UTYA_DUCK_COLORS },
+  colors: { ...LIGHT_BASE_COLORS },
   isDark: false,
   createdAt: 1,
   updatedAt: 1,
@@ -70,8 +70,8 @@ describe('custom theme application', () => {
     expect(document.documentElement.dataset.theme).toBe('custom:persisted-dark')
     expect(document.documentElement.style.getPropertyValue('--background')).toBe(darkTheme.colors.background)
 
-    applyThemeSelection('utya-duck', [darkTheme])
-    expect(document.documentElement.dataset.theme).toBe('utya-duck')
+    applyThemeSelection('resistance-dog', [darkTheme])
+    expect(document.documentElement.dataset.theme).toBe('resistance-dog')
     expect(document.documentElement.style.getPropertyValue('--background')).toBe('')
   })
 })
