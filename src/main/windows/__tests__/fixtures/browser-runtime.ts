@@ -422,6 +422,8 @@ void app
       'PASS: one Wallet password protects created, imported and migrated wallets across switching, restart and password change'
     )
 
+    const { SettingsCoordinator } = await import('../../../settings/coordinator')
+    const { UI_DIMENSIONS } = await import('../../../../shared/constants')
     const { TabManager } = await import('../../tabs')
     const { setMainWindow } = await import('../../main')
     const events: Array<{ channel: string; args: unknown[] }> = []
@@ -553,6 +555,22 @@ void app
         )
       await manager.navigateInTab('test', 'http://alpha.ton/one')
       await loaded('/one')
+
+      const settings = new SettingsCoordinator({
+        tabManager: manager,
+        proxyManager: { isActive: () => false },
+        storageManager: { isActive: () => false },
+      } as ConstructorParameters<typeof SettingsCoordinator>[0])
+      const withStatusBar = view.getBounds()
+      await settings.apply({ appearance: { showStatusBar: false } })
+      assert.deepEqual(view.getBounds(), {
+        ...withStatusBar,
+        height: withStatusBar.height + UI_DIMENSIONS.STATUSBAR_HEIGHT,
+      })
+      await settings.apply({ appearance: { showStatusBar: true } })
+      assert.deepEqual(view.getBounds(), withStatusBar)
+      report('PASS: applying status bar visibility immediately updates the active page bounds')
+
       assert.deepEqual(await wc.executeJavaScript('window.firstScript'), {
         timezone: 0,
         cores: 4,

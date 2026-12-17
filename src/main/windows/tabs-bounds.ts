@@ -1,6 +1,6 @@
 /**
  * View bounds calculation for WebContentsViews.
- * Computes position and size based on layout settings (vertical/horizontal tabs, bookmarks bar, sidebar).
+ * Computes position and size based on layout settings (tabs, bookmarks, status bar, sidebar).
  */
 
 import { WebContentsView, BrowserWindow } from 'electron'
@@ -12,6 +12,7 @@ const { TABBAR_HEIGHT, NAVBAR_HEIGHT, BOOKMARKS_HEIGHT, STATUSBAR_HEIGHT, DEFAUL
 // Cache for appearance settings to avoid redundant getSetting() calls during resize
 interface AppearanceCache {
   showBookmarksBar: boolean
+  showStatusBar: boolean
   isVertical: boolean
   timestamp: number
 }
@@ -30,6 +31,7 @@ export function getAppearanceSettings(settings?: AppearanceSettings): Appearance
   if (settings) {
     appearanceCache = {
       showBookmarksBar: settings.showBookmarksBar ?? false,
+      showStatusBar: settings.showStatusBar,
       isVertical: settings.tabOrientation === 'vertical',
       timestamp: now,
     }
@@ -43,6 +45,7 @@ export function getAppearanceSettings(settings?: AppearanceSettings): Appearance
   const appearance: AppearanceSettings = getSetting('appearance')
   appearanceCache = {
     showBookmarksBar: appearance.showBookmarksBar ?? false,
+    showStatusBar: appearance.showStatusBar,
     isVertical: appearance.tabOrientation === 'vertical',
     timestamp: now,
   }
@@ -59,7 +62,7 @@ export function updateViewBounds(
 ): void {
   const bounds = win.getContentBounds()
 
-  const { isVertical, showBookmarksBar } = getAppearanceSettings(settings)
+  const { isVertical, showBookmarksBar, showStatusBar } = getAppearanceSettings(settings)
   const sidebarWidth = settings?.sidebarWidth ?? getSetting('appearance').sidebarWidth ?? DEFAULT_SIDEBAR_WIDTH
 
   let chromeHeight = NAVBAR_HEIGHT
@@ -77,14 +80,14 @@ export function updateViewBounds(
     x,
     y: chromeHeight,
     width,
-    height: bounds.height - chromeHeight - STATUSBAR_HEIGHT,
+    height: bounds.height - chromeHeight - (showStatusBar ? STATUSBAR_HEIGHT : 0),
   })
 }
 
 /** Update bounds for sidebar resize (vertical layout only). */
 export function updateSidebarBounds(view: WebContentsView, win: BrowserWindow, sidebarWidth: number): void {
   const bounds = win.getContentBounds()
-  const { isVertical, showBookmarksBar } = getAppearanceSettings()
+  const { isVertical, showBookmarksBar, showStatusBar } = getAppearanceSettings()
 
   if (!isVertical) return
 
@@ -97,6 +100,6 @@ export function updateSidebarBounds(view: WebContentsView, win: BrowserWindow, s
     x: sidebarWidth,
     y: chromeHeight,
     width: bounds.width - sidebarWidth,
-    height: bounds.height - chromeHeight - STATUSBAR_HEIGHT,
+    height: bounds.height - chromeHeight - (showStatusBar ? STATUSBAR_HEIGHT : 0),
   })
 }
