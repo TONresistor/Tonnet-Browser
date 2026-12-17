@@ -571,6 +571,28 @@ void app
       assert.deepEqual(view.getBounds(), withStatusBar)
       report('PASS: applying status bar visibility immediately updates the active page bounds')
 
+      await settings.apply({ appearance: { tabOrientation: 'vertical', sidebarWidth: 240, showStatusBar: false } })
+      const contentWidth = window.getContentBounds().width
+      const originalVerticalBounds = view.getBounds()
+      // The right slot uses the default widths of the Wallet and Cocoon panels.
+      for (const rightPanelWidth of [0, 350, 320]) {
+        manager.updateWalletSidebarWidth(rightPanelWidth)
+        manager.updateSidebarWidth(280)
+        const duringDrag = view.getBounds()
+        assert.deepEqual(duringDrag, {
+          ...originalVerticalBounds,
+          x: 280,
+          width: contentWidth - 280 - rightPanelWidth,
+        })
+        await settings.apply({ appearance: { sidebarWidth: 280 } })
+        assert.deepEqual(view.getBounds(), duringDrag)
+        await settings.apply({ appearance: { sidebarWidth: 240 } })
+      }
+      manager.updateWalletSidebarWidth(0)
+      await settings.apply({ appearance: { tabOrientation: 'horizontal', showStatusBar: true } })
+      assert.deepEqual(view.getBounds(), withStatusBar)
+      report('PASS: dragging vertical tabs respects the right panel before saving and keeps the status bar hidden')
+
       assert.deepEqual(await wc.executeJavaScript('window.firstScript'), {
         timezone: 0,
         cores: 4,

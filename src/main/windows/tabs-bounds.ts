@@ -60,11 +60,31 @@ export function updateViewBounds(
   walletSidebarWidth: number,
   settings?: AppearanceSettings
 ): void {
-  const bounds = win.getContentBounds()
-
-  const { isVertical, showBookmarksBar, showStatusBar } = getAppearanceSettings(settings)
+  const appearance = getAppearanceSettings(settings)
   const sidebarWidth = settings?.sidebarWidth ?? getSetting('appearance').sidebarWidth ?? DEFAULT_SIDEBAR_WIDTH
+  setPageBounds(view, win, appearance, sidebarWidth, walletSidebarWidth)
+}
 
+/** Update bounds for sidebar resize (vertical layout only), using the width before it is saved. */
+export function updateSidebarBounds(
+  view: WebContentsView,
+  win: BrowserWindow,
+  sidebarWidth: number,
+  walletSidebarWidth: number
+): void {
+  const appearance = getAppearanceSettings()
+  if (!appearance.isVertical) return
+  setPageBounds(view, win, appearance, sidebarWidth, walletSidebarWidth)
+}
+
+function setPageBounds(
+  view: WebContentsView,
+  win: BrowserWindow,
+  { isVertical, showBookmarksBar, showStatusBar }: AppearanceCache,
+  sidebarWidth: number,
+  walletSidebarWidth: number
+): void {
+  const bounds = win.getContentBounds()
   let chromeHeight = NAVBAR_HEIGHT
   if (!isVertical) {
     chromeHeight += TABBAR_HEIGHT
@@ -74,32 +94,10 @@ export function updateViewBounds(
   }
 
   const x = isVertical ? sidebarWidth : 0
-  const width = (isVertical ? bounds.width - sidebarWidth : bounds.width) - walletSidebarWidth
-
   view.setBounds({
     x,
     y: chromeHeight,
-    width,
-    height: bounds.height - chromeHeight - (showStatusBar ? STATUSBAR_HEIGHT : 0),
-  })
-}
-
-/** Update bounds for sidebar resize (vertical layout only). */
-export function updateSidebarBounds(view: WebContentsView, win: BrowserWindow, sidebarWidth: number): void {
-  const bounds = win.getContentBounds()
-  const { isVertical, showBookmarksBar, showStatusBar } = getAppearanceSettings()
-
-  if (!isVertical) return
-
-  let chromeHeight = NAVBAR_HEIGHT
-  if (showBookmarksBar) {
-    chromeHeight += BOOKMARKS_HEIGHT
-  }
-
-  view.setBounds({
-    x: sidebarWidth,
-    y: chromeHeight,
-    width: bounds.width - sidebarWidth,
+    width: bounds.width - x - walletSidebarWidth,
     height: bounds.height - chromeHeight - (showStatusBar ? STATUSBAR_HEIGHT : 0),
   })
 }

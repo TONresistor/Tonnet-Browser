@@ -209,7 +209,7 @@ export class TabManager {
   updateSidebarWidth(width: number): void {
     const activeView = this.getActiveView()
     if (!activeView || !this.mainWindow) return
-    updateSidebarBounds(activeView, this.mainWindow, width)
+    updateSidebarBounds(activeView, this.mainWindow, width, this.walletSidebarWidth)
   }
 
   updateWalletSidebarWidth(width: number): void {

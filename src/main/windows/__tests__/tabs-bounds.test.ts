@@ -68,11 +68,42 @@ describe('status bar space in tab view bounds', () => {
     const appearance = AppearanceSettingsSchema.parse({ tabOrientation: 'vertical', showStatusBar: false })
     vi.mocked(getSetting).mockReturnValue(appearance)
 
-    updateSidebarBounds(view, win, 180)
+    updateSidebarBounds(view, win, 180, 0)
     expect(setBounds).toHaveBeenLastCalledWith({ x: 180, y: top, width: 820, height: 700 - top })
 
     updateViewBounds(view, win, 0, { ...appearance, showStatusBar: true })
-    updateSidebarBounds(view, win, 200)
+    updateSidebarBounds(view, win, 200, 0)
     expect(setBounds).toHaveBeenLastCalledWith({ x: 200, y: top, width: 800, height: 700 - top - STATUSBAR_HEIGHT })
+  })
+
+  it.each([0, 350])('uses the live left width with a right panel width of %i', (rightPanelWidth) => {
+    const { view, win, setBounds } = createLayout()
+    const appearance = AppearanceSettingsSchema.parse({
+      tabOrientation: 'vertical',
+      showBookmarksBar: false,
+      showStatusBar: false,
+      sidebarWidth: 240,
+    })
+    vi.mocked(getSetting).mockReturnValue(appearance)
+
+    updateSidebarBounds(view, win, 310, rightPanelWidth)
+    expect(setBounds).toHaveBeenLastCalledWith({
+      x: 310,
+      y: NAVBAR_HEIGHT,
+      width: 1000 - 310 - rightPanelWidth,
+      height: 700 - NAVBAR_HEIGHT,
+    })
+
+    const duringDrag = setBounds.mock.lastCall
+    updateViewBounds(view, win, rightPanelWidth, { ...appearance, sidebarWidth: 310 })
+    expect(setBounds.mock.lastCall).toEqual(duringDrag)
+  })
+
+  it('ignores a vertical tab resize in horizontal layout', () => {
+    const { view, win, setBounds } = createLayout()
+    vi.mocked(getSetting).mockReturnValue(AppearanceSettingsSchema.parse({ tabOrientation: 'horizontal' }))
+
+    updateSidebarBounds(view, win, 310, 350)
+    expect(setBounds).not.toHaveBeenCalled()
   })
 })
