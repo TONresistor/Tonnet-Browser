@@ -5,6 +5,7 @@
 
 import { useState, useCallback, useEffect } from 'react'
 import { LoaderCircle, Check } from 'lucide-react'
+import { AppIcon } from '@/components/ui/AppIcon'
 import { useWalletBalance, sendWalletTip } from '@/features/wallet/public'
 import { tonToNano } from '@/lib/ton-utils'
 import { dnsClient } from '@/features/dns/client'
@@ -97,7 +98,10 @@ export function TipButton({ domain }: TipButtonProps) {
             ) : showCheck ? (
               <Check className="h-3 w-3" />
             ) : (
-              `${amount}`
+              <span className="flex items-center gap-0.5">
+                {amount}
+                <AppIcon name="gram" className="size-3 text-identity-foreground opacity-70" />
+              </span>
             )}
           </button>
         )
