@@ -36,6 +36,7 @@ import { browserNavigation } from '@/features/browser/navigation'
 import { formatBytes } from '@/lib/format'
 import { InsetGroup } from '@/components/ui/ios/InsetGroup'
 import { EmptyState } from '@/components/ui/ios/EmptyState'
+import { sidebarPanelSurfaceClassName } from '@/components/ui/panel-styles'
 import {
   buildEntries,
   sortEntries,
@@ -155,7 +156,7 @@ export function StorageBrowsePage({ bagId }: { bagId: string }) {
   return (
     <div className="flex h-full bg-background-secondary" style={{ fontFamily: 'Inter, sans-serif' }}>
       {/* Floating sidebar: bag list */}
-      <aside className="m-3 flex w-[260px] shrink-0 flex-col overflow-hidden rounded-panel border border-border-subtle bg-elevation-1 shadow-panel">
+      <aside className={`m-3 flex w-[260px] shrink-0 flex-col overflow-hidden ${sidebarPanelSurfaceClassName}`}>
         <div className="flex items-center justify-between px-4 pb-2 pt-4">
           <h1 className="text-[15px] font-semibold text-heading">{t('storage.bagsTitle', { defaultValue: 'Bags' })}</h1>
           <span className="text-[13px] font-medium text-muted-foreground tabular-nums">{bags.length}</span>

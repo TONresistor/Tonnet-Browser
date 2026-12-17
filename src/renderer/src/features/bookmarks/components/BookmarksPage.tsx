@@ -24,6 +24,7 @@ import { useTranslation } from 'react-i18next'
 import { bookmarkCollisionDetection } from '@/lib/bookmark-dnd'
 import { downloadJson } from '@/lib/download'
 import { Favicon } from '@/components/ui/Favicon'
+import { sidebarPanelSurfaceClassName } from '@/components/ui/panel-styles'
 import { useConfirmAction } from '@/hooks/useConfirmAction'
 import { DroppableFolderItem, SortableBookmarkRow } from './BookmarkManagerItems'
 
@@ -269,7 +270,7 @@ export const BookmarksPage = memo(function BookmarksPage() {
         onDragEnd={handleDragEnd}
       >
         {/* Floating folder sidebar */}
-        <aside className="m-3 flex w-[260px] shrink-0 flex-col overflow-hidden rounded-panel border border-border-subtle bg-elevation-1 shadow-panel">
+        <aside className={`m-3 flex w-[260px] shrink-0 flex-col overflow-hidden ${sidebarPanelSurfaceClassName}`}>
           <div className="flex items-center justify-between px-4 pb-2 pt-4">
             <h1 className="text-[22px] font-bold tracking-tight text-heading">{t('bookmarks.title')}</h1>
             <button

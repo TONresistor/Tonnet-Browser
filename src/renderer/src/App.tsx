@@ -28,6 +28,7 @@ import { useWalletPageOpen } from '@/features/wallet/public'
 import { WalletSidebar } from '@/features/wallet/components/WalletSidebar'
 import { CocoonSidebar } from '@/features/cocoon/components/CocoonSidebar'
 import { Button } from '@/components/ui/button'
+import { toolbarCapsuleClassName } from '@/components/ui/toolbar-styles'
 import { AppIcon } from '@/components/ui/AppIcon'
 import { useTranslation } from 'react-i18next'
 import { createLogger } from '@/logger'
@@ -161,11 +162,10 @@ function App() {
           <AddressBar />
         </div>
         <div className="flex items-center gap-1">
-          <div className="no-drag flex items-center gap-0.5 rounded-full px-1 py-0.5 glass-surface">
+          <div className={`no-drag ${toolbarCapsuleClassName}`}>
             <Button
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7 rounded-full text-icon hover:text-icon"
+              variant="toolbar"
+              size="iconCompact"
               onClick={() => {
                 setWalletSidebarOpen((v) => !v)
                 setCocoonSidebarOpen(false)
@@ -177,9 +177,8 @@ function App() {
             </Button>
             {cocoonEnabled && (
               <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7 rounded-full text-icon hover:text-icon"
+                variant="toolbar"
+                size="iconCompact"
                 onClick={() => {
                   setCocoonSidebarOpen((v) => !v)
                   setWalletSidebarOpen(false)
@@ -191,9 +190,8 @@ function App() {
               </Button>
             )}
             <Button
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7 rounded-full text-icon hover:text-icon"
+              variant="toolbar"
+              size="iconCompact"
               onClick={() => openOrSwitchToTab('ton://chat')}
               title={t('tooltips.messenger')}
               aria-label={t('tooltips.messenger')}
@@ -201,9 +199,8 @@ function App() {
               <AppIcon name="messenger" className="h-5 w-5" />
             </Button>
             <Button
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7 rounded-full text-icon hover:text-icon"
+              variant="toolbar"
+              size="iconCompact"
               onClick={() => openOrSwitchToTab('ton://storage')}
               title={t('tooltips.storage')}
               aria-label={t('tooltips.storage')}
@@ -211,11 +208,10 @@ function App() {
               <AppIcon name="storage" className="h-4 w-4" />
             </Button>
           </div>
-          <div className="no-drag flex items-center gap-0.5 rounded-full px-1 py-0.5 glass-surface">
+          <div className={`no-drag ${toolbarCapsuleClassName}`}>
             <Button
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7 rounded-full text-icon hover:text-icon"
+              variant="toolbar"
+              size="iconCompact"
               onClick={() => openOrSwitchToTab('ton://settings')}
               title={t('tooltips.settings')}
               aria-label={t('tooltips.settings')}

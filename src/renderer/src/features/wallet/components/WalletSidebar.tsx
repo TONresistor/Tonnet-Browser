@@ -19,6 +19,7 @@ import { ActionButton } from '@/components/ui/ios/ActionButton'
 import { EmptyState } from '@/components/ui/ios/EmptyState'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
+import { toolbarCapsuleClassName } from '@/components/ui/toolbar-styles'
 import { TON_WALLET_PAGE } from '@shared/constants'
 import { WalletSidebarGate } from './WalletSidebarGate'
 import { WalletForgotPasswordScreen } from './WalletForgotPasswordScreen'
@@ -227,18 +228,11 @@ function WalletSidebarContent({ onClose }: WalletSidebarProps) {
               )}
             </span>
           </div>
-          <div
-            className={
-              showingSwap
-                ? 'flex shrink-0 items-center'
-                : 'flex shrink-0 items-center gap-0.5 rounded-full px-1 py-0.5 glass-surface'
-            }
-          >
+          <div className={showingSwap ? 'flex shrink-0 items-center' : `shrink-0 ${toolbarCapsuleClassName}`}>
             {showingOverview && (
               <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7 rounded-full text-icon hover:text-icon"
+                variant="toolbar"
+                size="iconCompact"
                 onClick={content.refresh}
                 title={t('page.refresh')}
                 aria-label={t('page.refresh')}
@@ -250,9 +244,9 @@ function WalletSidebarContent({ onClose }: WalletSidebarProps) {
               <SwapSettingsButton open={swapSettingsOpen} onClick={() => showSwapSettings(!swapSettingsOpen)} />
             )}
             <Button
-              variant="ghost"
-              size="icon"
-              className={showingSwap ? swapNavigationClass : 'h-7 w-7 rounded-full text-icon hover:text-icon'}
+              variant={showingSwap ? 'ghost' : 'toolbar'}
+              size={showingSwap ? 'icon' : 'iconCompact'}
+              className={showingSwap ? swapNavigationClass : undefined}
               onClick={onClose}
               title={t('common:buttons.close')}
               aria-label={t('common:buttons.close')}
