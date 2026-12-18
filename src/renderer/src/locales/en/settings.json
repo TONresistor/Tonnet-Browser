@@ -251,7 +251,7 @@
     "homepageAddress": "Address",
     "homepageAddressInvalid": "Enter a valid URL or a .ton address.",
     "startPage": "Start Page",
-    "tonStorage": "TON Storage",
+    "tonnetSearch": "Tonnet Search",
     "restoreTabs": "Restore tabs",
     "restoreTabsDesc": "Reopen previous tabs on startup",
     "restoreTabsLabel": "Restore tabs on startup",

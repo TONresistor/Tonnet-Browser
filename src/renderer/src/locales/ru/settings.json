@@ -97,7 +97,7 @@
     "homepageAddress": "Адрес",
     "homepageAddressInvalid": "Введите действительный URL или адрес .ton.",
     "startPage": "Стартовая страница",
-    "tonStorage": "TON Хранилище",
+    "tonnetSearch": "Tonnet Search",
     "restoreTabs": "Восстановить вкладки",
     "restoreTabsDesc": "Открывать предыдущие вкладки при запуске",
     "restoreTabsLabel": "Восстановить вкладки при запуске",

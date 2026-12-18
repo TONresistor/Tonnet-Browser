@@ -97,7 +97,7 @@
     "homepageAddress": "주소",
     "homepageAddressInvalid": "유효한 URL 또는 .ton 주소를 입력하세요.",
     "startPage": "시작 페이지",
-    "tonStorage": "TON 저장소",
+    "tonnetSearch": "Tonnet Search",
     "restoreTabs": "탭 복원",
     "restoreTabsDesc": "시작 시 이전 탭 다시 열기",
     "restoreTabsLabel": "시작 시 탭 복원",

@@ -4,8 +4,8 @@
     {
       "name": "tonutils-proxy",
       "repo": "TONresistor/Tonutils-Proxy",
-      "version": "v1.13.0",
-      "commit": "473dfab8073f806eacb24258032324a7521ebecc",
+      "version": "v1.14.0",
+      "commit": "e5aeab46551d558c35691c1f9991b0c257239c9d",
       "entry_point": "./cmd/proxy-cli/",
       "ldflags": "-s -w -X main.GitCommit=${VERSION}"
     },

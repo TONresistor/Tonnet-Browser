@@ -3,7 +3,7 @@
  */
 
 import { memo, useId, useState } from 'react'
-import { Bookmark, Home, HardDrive, Link } from 'lucide-react'
+import { Bookmark, Home, Search, Link } from 'lucide-react'
 import { SectionHeader } from '../shared/SectionHeader'
 import { SettingRow } from '../shared/SettingRow'
 import { Toggle } from '../shared/Toggle'
@@ -17,13 +17,15 @@ import { normalizeHomepage } from '@/lib/url-utils'
 import type { SectionProps } from '../types'
 import { useTranslation } from 'react-i18next'
 
+const TONNET_SEARCH_URL = 'http://search.tonnet.ton/'
+
 export const GeneralSection = memo(function GeneralSection({ draft, setDraft }: SectionProps) {
   const { t } = useTranslation('settings')
   const addTab = useAddBrowserTab()
   const bookmarksCount = useBookmarksCount()
   const homepageHelpId = useId()
   const [focusHomepage, setFocusHomepage] = useState(false)
-  const customHomepage = draft.homepage !== 'ton://start' && draft.homepage !== 'ton://storage'
+  const customHomepage = draft.homepage !== 'ton://start' && draft.homepage !== TONNET_SEARCH_URL
   const homepageInvalid = customHomepage && normalizeHomepage(draft.homepage) === null
 
   return (
@@ -85,7 +87,7 @@ export const GeneralSection = memo(function GeneralSection({ draft, setDraft }: 
             ariaLabel={t('general.homepage')}
             options={[
               { value: 'ton://start', label: t('general.startPage'), icon: <Home className="h-3.5 w-3.5" /> },
-              { value: 'ton://storage', label: t('general.tonStorage'), icon: <HardDrive className="h-3.5 w-3.5" /> },
+              { value: TONNET_SEARCH_URL, label: t('general.tonnetSearch'), icon: <Search className="h-3.5 w-3.5" /> },
               { value: 'custom', label: t('general.customHomepage'), icon: <Link className="h-3.5 w-3.5" /> },
             ]}
           />

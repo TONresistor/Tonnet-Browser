@@ -1,8 +1,10 @@
 name: Publish to WinGet
 
 on:
-  release:
-    types: [released]
+  workflow_call:
+    secrets:
+      WINGET_TOKEN:
+        required: true
 
 jobs:
   winget:
@@ -11,5 +13,6 @@ jobs:
       - uses: vedantmgoyal9/winget-releaser@4ffc7888bffd451b357355dc214d43bb9f23917e # v2
         with:
           identifier: TONresistor.TONBrowser
-          installers-regex: '\.exe$'
+          release-tag: ${{ github.ref_name }}
+          installers-regex: '^TON-Browser-Setup-\d+\.\d+\.\d+\.exe$'
           token: ${{ secrets.WINGET_TOKEN }}
