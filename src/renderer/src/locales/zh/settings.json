@@ -97,7 +97,7 @@
     "homepageAddress": "地址",
     "homepageAddressInvalid": "请输入有效的网址或 .ton 地址。",
     "startPage": "起始页",
-    "tonStorage": "TON 存储",
+    "tonnetSearch": "Tonnet Search",
     "restoreTabs": "恢复标签页",
     "restoreTabsDesc": "启动时重新打开上次的标签页",
     "restoreTabsLabel": "启动时恢复标签页",

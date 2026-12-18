@@ -97,7 +97,7 @@
     "homepageAddress": "Adresse",
     "homepageAddressInvalid": "Gib eine gültige URL oder eine .ton-Adresse ein.",
     "startPage": "Startseite",
-    "tonStorage": "TON-Speicher",
+    "tonnetSearch": "Tonnet Search",
     "restoreTabs": "Tabs wiederherstellen",
     "restoreTabsDesc": "Vorherige Tabs beim Start wiederherstellen",
     "restoreTabsLabel": "Tabs beim Start wiederherstellen",

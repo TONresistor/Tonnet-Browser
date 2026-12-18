@@ -97,7 +97,7 @@
     "homepageAddress": "Dirección",
     "homepageAddressInvalid": "Introduce una URL válida o una dirección .ton.",
     "startPage": "Página de inicio",
-    "tonStorage": "Almacenamiento TON",
+    "tonnetSearch": "Tonnet Search",
     "restoreTabs": "Restaurar pestañas",
     "restoreTabsDesc": "Reabrir pestañas anteriores al iniciar",
     "restoreTabsLabel": "Restaurar pestañas al iniciar",
