@@ -199,6 +199,33 @@ describe('TonIndexerClient', () => {
     ])
   })
 
+  it('discovers v5 subdomains by code hashes, independently of NFT names', async () => {
+    const item = {
+      owner_address: jettonOwner,
+      collection_address: jettonMaster,
+      content: { name: 'alice.example.ton' },
+      code_hash: Buffer.from('fafb9b13e3b47c3323023aeb0a9a87277ea5a756886e8a2a6438488dfdf6e349', 'hex').toString(
+        'base64'
+      ),
+      collection: { code_hash: '85a44fd403473e5d74575fd606e3aac2873a46e16b944eb68e74b08604397856' },
+    }
+    const fetch = async () =>
+      Response.json({
+        nft_items: [
+          item,
+          { ...item, content: null },
+          { ...item, code_hash: 'other' },
+          { ...item, collection: { code_hash: 'other' } },
+        ].map((row, i) => ({ ...row, address: '0:' + String(i + 3).repeat(64) })),
+      })
+    const client = new TonIndexerClient(() => ({ enabled: true, endpoint: 'https://indexer.example/api/v3' }), {
+      fetch,
+    })
+    const { nfts } = await client.getNftItems({ ownerAddress: jettonOwner, limit: 10 })
+    expect(nfts.map((n) => n.dnsKind)).toEqual(['subdomain', 'subdomain', undefined, undefined])
+    expect(nfts[0].name).toBe('alice.example.ton')
+  })
+
   it('includes only unclaimed auction wins for the selected wallet', async () => {
     const auction = {
       domain: 'alice.ton',

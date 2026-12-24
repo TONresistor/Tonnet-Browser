@@ -137,6 +137,8 @@
     "baseUnits": "{{balance}} unités de base"
   },
   "nftDns": {
+    "disconnected": "Le domaine parent ne pointe pas vers cette collection. Modifier ces enregistrements ne rétablira pas le lien.",
+    "delegationUnknown": "Impossible de vérifier si le domaine parent pointe vers cette collection.",
     "claim": "Récupérer le domaine"
   },
   "nfts": {

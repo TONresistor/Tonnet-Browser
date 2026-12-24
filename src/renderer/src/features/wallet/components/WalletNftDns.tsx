@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Trash2, Undo2 } from 'lucide-react'
+import { Check, Trash2, Undo2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { WalletNftDnsInfo } from '@shared/ipc-contract/wallet'
 import type { useWalletNftDns, DnsAction } from '../useWalletNftDns'
@@ -127,17 +127,24 @@ function RecordPill({ record, kind, editable, disabled, submit }: RecordPillProp
         )}
       </div>
       {site && (
-        <label className="flex w-fit cursor-pointer items-center gap-1.5 px-3.5 pt-0.5 text-xs text-muted-foreground">
-          <input
-            type="checkbox"
-            className="size-3.5 rounded accent-primary"
-            checked={current === 'siteStorage'}
-            disabled={disabled || !writable}
-            onChange={(e) => {
-              const selected = e.target.checked ? 'siteStorage' : 'adnl'
-              setDraft(selected === kind ? null : { kind: selected, value: '' })
-            }}
-          />
+        <label className="flex w-fit cursor-pointer items-center gap-[7px] px-3.5 pt-0.5 text-xs text-muted-foreground hover:text-foreground has-disabled:cursor-not-allowed has-disabled:opacity-50">
+          <span className="relative grid size-4 shrink-0 place-items-center">
+            <input
+              type="checkbox"
+              className="peer size-full cursor-inherit appearance-none rounded-full border-[1.5px] border-muted-foreground checked:border-primary checked:bg-primary focus-visible:outline focus-visible:outline-offset-2 focus-visible:outline-muted-foreground motion-safe:transition-colors"
+              checked={current === 'siteStorage'}
+              disabled={disabled || !writable}
+              onChange={(e) => {
+                const selected = e.target.checked ? 'siteStorage' : 'adnl'
+                setDraft(selected === kind ? null : { kind: selected, value: '' })
+              }}
+            />
+            <Check
+              aria-hidden="true"
+              strokeWidth={3}
+              className="pointer-events-none absolute size-3 scale-65 text-primary-foreground opacity-0 peer-checked:scale-100 peer-checked:opacity-100 motion-safe:transition-[scale,opacity]"
+            />
+          </span>
           {t('nftDns.hosting')}
         </label>
       )}
@@ -197,6 +204,11 @@ export function WalletNftDns({ dns }: { dns: ReturnType<typeof useWalletNftDns> 
       )}
       <section className="min-w-0 space-y-2" aria-label={t('nftDns.title')} aria-busy={loading}>
         <h3 className="text-sm font-semibold text-heading">{t('nftDns.title')}</h3>
+        {info?.kind === 'subdomain' && info.delegated !== true && (
+          <p role="status" className="text-xs text-warning">
+            {t(info.delegated === false ? 'nftDns.disconnected' : 'nftDns.delegationUnknown')}
+          </p>
+        )}
         {failed && (
           <div role="alert" className="text-xs text-destructive">
             {t('nftDns.failed')}

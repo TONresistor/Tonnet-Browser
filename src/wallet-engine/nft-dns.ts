@@ -4,6 +4,7 @@ import type { WalletBridgePort } from './bridge-port'
 import { parseMainnetAddress } from './address-utils'
 import type { WalletTransaction } from './schemas'
 import { decodeCommentBody, encodeCommentBody, normalizeComment } from './comment'
+import { SUBDOMAIN_V5 } from './subdomain-contracts'
 import { WalletEngineError } from './errors'
 import { buildAssetTransferMessage, stack, stackAddress, stackInteger } from './structured-transfers'
 
@@ -12,7 +13,7 @@ const collections = {
   telegram: 'EQCA14o1-VWhS2efqoh_9M1b_A9DtKTuoqfmkn83AbJzwnPi',
 }
 type Collection = keyof typeof collections
-type Reader = Pick<WalletBridgePort, 'runMethod'>
+type Reader = Pick<WalletBridgePort, 'runMethod'> & Partial<Pick<WalletBridgePort, 'getAccountInformation'>>
 export function dnsCollection(address?: string): Collection | undefined {
   if (!address) return
   try {
@@ -80,24 +81,80 @@ function asCell(value: unknown): Cell {
   return Cell.fromBase64(value)
 }
 
+function rootSlice() {
+  return { type: 'slice', boc: beginCell().storeUint(0, 8).endCell().toBoc().toString('base64') }
+}
+
+async function checkItem(bridge: Reader, item: Address, collection: Address, index: bigint) {
+  const [canonical] = stack(
+    await bridge.runMethod(collection.toString(), 'get_nft_address_by_index', [index.toString()])
+  )
+  if (!stackAddress(canonical).equals(item)) throw new Error('DNS collection mismatch')
+}
+
+function readLabel(value: unknown) {
+  const label = asCell(value).beginParse().loadStringTail()
+  if (!/^[a-zA-Z0-9_-]{1,126}$/.test(label)) throw new Error('Invalid DNS label')
+  return label
+}
+
+async function subdomainParent(bridge: Reader, item: Address, collection: Address) {
+  const checkCode = async (address: Address, hash: string) => {
+    const account = await bridge.getAccountInformation?.(address.toString())
+    if (account?.status !== 'active' || !account.code || asCell(account.code).hash().toString('hex') !== hash)
+      throw new Error('Unsupported subdomain contract')
+  }
+  await Promise.all([checkCode(item, SUBDOMAIN_V5.item), checkCode(collection, SUBDOMAIN_V5.collection)])
+  const run = async (target: Address, method: string, params?: unknown[]) =>
+    stack(await bridge.runMethod(target.toString(), method, params))
+  const [[domain], [creator]] = await Promise.all([
+    run(collection, 'get_parent_domain'),
+    run(collection, 'get_linked_admin'),
+  ])
+  const parent = stackAddress(domain)
+  const factory = Address.parse(SUBDOMAIN_V5.factory)
+  // A Linked collection can become Locked. Its original creator still determines its address.
+  const linked = !stackAddress(creator).equals(factory)
+  const args = (linked ? [domain, creator] : [domain]).map((boc) => ({ type: 'slice', boc }))
+  const [[derived], [initialized, index, root]] = await Promise.all([
+    run(factory, linked ? 'get_linked_collection_address' : 'get_collection_address', args),
+    run(parent, 'get_nft_data'),
+  ])
+  if (!stackAddress(derived).equals(collection)) throw new Error('Subdomain factory mismatch')
+  const rootCollection = stackAddress(root)
+  const kind = dnsCollection(rootCollection.toString())
+  if (!kind || stackInteger(initialized) !== -1n) throw new Error('Unsupported DNS parent')
+  const [[label], delegated] = await Promise.all([
+    run(parent, kind === 'ton' ? 'get_domain' : 'get_telemint_token_name'),
+    run(parent, 'dnsresolve', [rootSlice(), BigInt('0x' + keys.resolver).toString()])
+      .then(([bits, value]) => {
+        if (stackInteger(bits) !== 8n || !value) return false
+        const record = asCell(value).beginParse()
+        return record.loadUint(16) === tags.resolver && record.loadAddress().equals(collection)
+      })
+      .catch(() => undefined),
+    checkItem(bridge, parent, rootCollection, stackInteger(index)),
+  ])
+  return { name: readLabel(label).toLowerCase() + (kind === 'ton' ? '.ton' : '.t.me'), delegated }
+}
+
 export async function readNftDns(bridge: Reader, address: string) {
   const item = parseMainnetAddress(address)
   const target = item.toString()
   const run = async (method: string, params?: unknown[]) => stack(await bridge.runMethod(target, method, params))
   const [initialized, index, collection, owner] = await run('get_nft_data')
   if (stackInteger(initialized) !== -1n) throw new Error('Uninitialized NFT')
-  const kind = dnsCollection(stackAddress(collection).toString())
-  if (!kind) throw new Error('Unsupported DNS collection')
-  const canonical = stack(
-    await bridge.runMethod(collections[kind], 'get_nft_address_by_index', [stackInteger(index).toString()])
-  )
-  if (!stackAddress(canonical[0]).equals(item)) throw new Error('DNS collection mismatch')
+  const registry = stackAddress(collection)
+  const kind: Collection | 'subdomain' = dnsCollection(registry.toString()) ?? 'subdomain'
   const ton = kind === 'ton'
-  const rootSlice = { type: 'slice', boc: beginCell().storeUint(0, 8).endCell().toBoc().toString('base64') }
+  const [parent] = await Promise.all([
+    kind === 'subdomain' ? subdomainParent(bridge, item, registry) : null,
+    checkItem(bridge, item, registry, stackInteger(index)),
+  ])
   const [[bits, records], [label], sale, renewAt] = await Promise.all([
-    run('dnsresolve', [rootSlice, 0]),
-    run(ton ? 'get_domain' : 'get_telemint_token_name'),
-    run(ton ? 'get_auction_info' : 'get_telemint_auction_config').catch(() => null),
+    run('dnsresolve', [rootSlice(), 0]),
+    run(kind === 'telegram' ? 'get_telemint_token_name' : 'get_domain'),
+    parent ? null : run(ton ? 'get_auction_info' : 'get_telemint_auction_config').catch(() => null),
     ton
       ? run('get_last_fill_up_time')
           .then(([value]) => {
@@ -108,8 +165,8 @@ export async function readNftDns(bridge: Reader, address: string) {
       : null,
   ])
   if (stackInteger(bits) !== 8n) throw new Error('Incomplete DNS response')
-  const domain = asCell(label).beginParse().loadStringTail()
-  if (!/^[a-zA-Z0-9_-]{1,126}$/.test(domain)) throw new Error('Invalid DNS label')
+  const domain = readLabel(label)
+  if (parent && domainIndex(domain) !== stackInteger(index)) throw new Error('Subdomain label mismatch')
   const dictionary = records === null ? null : asCell(records)
   const entries = dictionary
     ? Dictionary.loadDirect(Dictionary.Keys.BigUint(256), Dictionary.Values.Cell(), dictionary)
@@ -136,10 +193,11 @@ export async function readNftDns(bridge: Reader, address: string) {
   return {
     kind,
     renewAt,
-    name: domain + (ton ? '.ton' : '.t.me'),
+    name: parent ? domain + '.' + parent.name : domain + (ton ? '.ton' : '.t.me'),
+    ...(parent && { delegated: parent.delegated }),
     winner,
     owner: ownerAddress?.toRawString() ?? null,
-    available: auctionInactive,
+    available: parent !== null || auctionInactive,
     revision: dictionary?.hash().toString('hex') ?? 'empty',
     records: values,
   }

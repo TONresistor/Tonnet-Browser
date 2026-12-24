@@ -442,6 +442,8 @@
     "copyAddress": "Copy address"
   },
   "nftDns": {
+    "disconnected": "The parent domain does not point to this collection. Editing records here will not restore the link.",
+    "delegationUnknown": "Could not verify whether the parent domain points to this collection.",
     "claim": "Claim Domain",
     "title": "DNS Records",
     "wallet": "Wallet address",

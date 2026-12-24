@@ -7,6 +7,14 @@
 export const TON_DOMAIN_REGEX = /^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+ton$/
 export const TON_DNS_ROOT_REGEX = /^[a-z0-9][a-z0-9-]{2,124}[a-z0-9]\.ton$/
 
+const SUBDOMAIN_NAME = /^[a-z0-9](?:[a-z0-9-]{0,124}[a-z0-9])?\.(?:[a-z0-9-]{1,126}\.ton|[a-z0-9_]{1,126}\.t\.me)$/
+
+export function hasLocalDnsArtwork(kind: string | undefined, name: string | undefined): name is string {
+  return (
+    !!name && ((kind === 'ton' && TON_DNS_ROOT_REGEX.test(name)) || (kind === 'subdomain' && SUBDOMAIN_NAME.test(name)))
+  )
+}
+
 /** True if the string is a valid .ton domain (ASCII-only, label regex, <=126 chars). */
 export function isTonDomain(s: string): boolean {
   if (!s) return false

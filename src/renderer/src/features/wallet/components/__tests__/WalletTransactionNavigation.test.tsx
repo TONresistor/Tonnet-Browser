@@ -659,7 +659,21 @@ describe('wallet transaction navigation', () => {
     expect(onClose).toHaveBeenCalledOnce()
   })
 
-  it.each(['ton', 'telegram'] as const)(
+  it('shows verified subdomain artwork and warns when the parent points elsewhere', async () => {
+    const { WalletNftDetail } = await import('../WalletNftDetail')
+    const nft = { address: 'item', dnsKind: 'subdomain' as const, name: 'wrong.example.ton' }
+    const name = 'alice.some_user.t.me'
+    walletMock.nftDns.mockResolvedValue({ name, kind: 'subdomain', delegated: false, editable: true, records: [] })
+    await act(async () => root.render(<WalletNftDetail nft={nft} onBack={vi.fn()} onTransferred={vi.fn()} />))
+    expect(container.querySelector('h2')?.textContent).toBe(name)
+    expect(container.querySelector('.ton-dns-artwork text')?.textContent).toBe(name)
+    expect(container.textContent).toContain('nftDns.disconnected')
+    expect(container.textContent).not.toContain('nftDns.renew')
+    expect(container.textContent).not.toContain('nftDns.claim')
+    expect(container.querySelector<HTMLInputElement>('input[placeholder="nftDns.hints.wallet"]')?.readOnly).toBe(false)
+  })
+
+  it.each(['ton', 'telegram', 'subdomain'] as const)(
     'manages %s records in the existing NFT view and preserves them on cancellation',
     async (kind) => {
       const { WalletNftDetail } = await import('../WalletNftDetail')
@@ -675,6 +689,7 @@ describe('wallet transaction navigation', () => {
       walletMock.nftDns.mockResolvedValue({
         name: 'alice',
         kind,
+        delegated: kind === 'subdomain' ? true : undefined,
         session: 1,
         revision: 'rev',
         editable: true,

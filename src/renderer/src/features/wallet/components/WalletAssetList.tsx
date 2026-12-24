@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Coins, ImageIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { WalletJetton, WalletNft } from '@shared/ipc-contract/wallet'
-import { TON_DNS_ROOT_REGEX } from '@shared/utils/ton'
+import { hasLocalDnsArtwork } from '@shared/utils/ton'
 import { Button } from '@/components/ui/button'
 import { truncateAddress } from '@/lib/format'
 import { formatJettonBalance } from '@/lib/ton-utils'
@@ -16,7 +16,7 @@ function assetAddress(item: WalletJetton | WalletNft): string {
 }
 
 function TonDnsArtwork({ domain }: { domain: string }) {
-  const length = domain.length - '.ton'.length
+  const length = domain.indexOf('.')
   const tier = length <= 4 ? 'super' : length <= 7 ? 'rare' : length <= 10 ? 'medium' : 'normal'
   const advance = 0.6
   const maxWidth = 784
@@ -97,7 +97,7 @@ export function AssetThumbnail({
   src?: string
   name?: string
 }) {
-  if (nft?.dnsKind === 'ton' && name && TON_DNS_ROOT_REGEX.test(name)) return <TonDnsArtwork domain={name} />
+  if (hasLocalDnsArtwork(nft?.dnsKind, name)) return <TonDnsArtwork domain={name} />
   if (nft?.thumbnailKey) return <NftThumbnail key={nft.thumbnailKey} nft={nft} />
   const Icon = nft ? ImageIcon : Coins
   const shape = nft ? 'aspect-square w-full' : 'size-8 shrink-0 rounded-full'

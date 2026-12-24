@@ -439,6 +439,7 @@ export const walletGetJettonsContract = defineRequest({
   errors: ['WALLET_JETTONS_FAILED', 'WALLET_LOCKED', 'WALLET_UNAVAILABLE', 'IDENTITY_CHANGED'],
 })
 const thumbnailKey = z.string().regex(/^[a-f0-9]{64}$/)
+const nftDnsKind = z.enum(['ton', 'telegram', 'subdomain'])
 const WalletNftSchema = z.object({
   address: z.string().min(1),
   name: z.string().optional(),
@@ -446,7 +447,7 @@ const WalletNftSchema = z.object({
   thumbnail: z.string().optional(),
   thumbnailKey: thumbnailKey.optional(),
   description: z.string().optional(),
-  dnsKind: z.enum(['ton', 'telegram']).optional(),
+  dnsKind: nftDnsKind.optional(),
   collectionDescription: z.string().optional(),
   collectionAddress: z.string().optional(),
   ownerAddress: z.string().optional(),
@@ -472,10 +473,11 @@ export const walletNftDnsContract = defineRequest({
   output: z.object({
     name: z.string(),
     renewAt: z.number().int().positive().nullable(),
-    kind: z.enum(['ton', 'telegram']),
+    kind: nftDnsKind,
     session: nftSession,
     revision: dnsRevision,
     claimable: z.boolean().optional(),
+    delegated: z.boolean().optional(),
     editable: z.boolean(),
     records: z.array(nftDnsRecord),
   }),

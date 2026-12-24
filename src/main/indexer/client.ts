@@ -2,8 +2,8 @@ import { Address } from '@ton/core'
 import { z } from 'zod'
 import type { WalletJetton, WalletNft, WalletTransaction } from '../../shared/ipc-contract/wallet'
 import { isAllowedTonIndexerEndpoint } from '../../shared/schemas'
-import { TON_DNS_ROOT_REGEX } from '../../shared/utils/ton'
-import { dnsCollection } from '../../wallet-engine'
+import { hasLocalDnsArtwork, TON_DNS_ROOT_REGEX } from '../../shared/utils/ton'
+import { dnsCollection, isSubdomainNft } from '../../wallet-engine'
 
 const DEFAULT_TIMEOUT_MS = 15_000
 const ANONYMOUS_REQUEST_INTERVAL_MS = 1_100
@@ -66,7 +66,9 @@ export const TonIndexerNftItemSchema = z
     on_sale: z.boolean().nullish().catch(undefined),
     init: z.boolean().optional(),
     content: z.record(z.string(), z.unknown()).nullish(),
-    collection: z.object({ collection_content: z.record(z.string(), z.unknown()).nullish() }).nullish(),
+    collection: z
+      .object({ code_hash: z.unknown().optional(), collection_content: z.record(z.string(), z.unknown()).nullish() })
+      .nullish(),
   })
   .passthrough()
 
@@ -594,6 +596,16 @@ export class TonIndexerClient {
     const nfts = items.flatMap((item) => {
       if (item.init === false || !item.owner_address || !Address.parse(item.owner_address).equals(owner)) return []
       const address = Address.parse(item.address)
+      const display = getNftMetadata(
+        metadata,
+        address,
+        item.collection_address,
+        item.content,
+        item.collection?.collection_content
+      )
+      const subdomain =
+        !display.dnsKind && item.collection_address && isSubdomainNft(item.code_hash, item.collection?.code_hash)
+      const name = item.content?.name
       return [
         {
           address: address.toRawString(),
@@ -603,13 +615,9 @@ export class TonIndexerClient {
             : undefined,
           index: item.index ?? undefined,
           onSale: item.on_sale ?? undefined,
-          ...getNftMetadata(
-            metadata,
-            address,
-            item.collection_address,
-            item.content,
-            item.collection?.collection_content
-          ),
+          ...display,
+          dnsKind: subdomain ? ('subdomain' as const) : display.dnsKind,
+          name: subdomain && typeof name === 'string' && hasLocalDnsArtwork('subdomain', name) ? name : display.name,
         },
       ]
     })

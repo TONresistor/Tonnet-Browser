@@ -10,7 +10,7 @@ import { IpcBoundaryError, toError, log } from './shared'
 import { emitContractToRenderer } from '../../events/renderer-events'
 import { getMainWindow } from '../../windows/main'
 import { WALLET_HISTORY_DEFAULT_LIMIT } from '../../wallet/constants'
-import { isTonDomain, TON_DNS_ROOT_REGEX } from '../../../shared/utils/ton'
+import { hasLocalDnsArtwork, isTonDomain } from '../../../shared/utils/ton'
 import type { ServiceRegistry } from '../../services'
 import {
   walletBalanceUpdatedContract,
@@ -985,7 +985,7 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
       ipcFailure('IDENTITY_CHANGED', 'Wallet session changed while loading NFTs')
     const nfts = result.nfts.map(({ thumbnailUrl, previewUrl, ...nft }) => {
       let thumbnailKey: string | undefined
-      const local = nft.dnsKind === 'ton' && nft.name && TON_DNS_ROOT_REGEX.test(nft.name)
+      const local = hasLocalDnsArtwork(nft.dnsKind, nft.name)
       if (!local && (previewUrl || thumbnailUrl)) {
         thumbnailKey = createHash('sha256')
           .update(JSON.stringify([session, previewUrl, thumbnailUrl]))
