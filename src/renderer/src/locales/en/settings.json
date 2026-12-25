@@ -320,6 +320,7 @@
     "description": "Privacy, browser data, history, and content protection",
     "clearData": "Clear browsing data",
     "clearDataDesc": "Delete cache, cookies, and local storage",
+    "clearFailed": "Some browsing data could not be cleared. Please try again.",
     "clearing": "Clearing...",
     "done": "Done",
     "clear": "Clear",

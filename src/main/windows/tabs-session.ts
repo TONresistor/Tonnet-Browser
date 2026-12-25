@@ -1,5 +1,6 @@
 /** Instance-owned browser session isolation and cookie-retention lifecycle. */
 import { SESSION_PARTITION } from './constants'
+import { partitionForIdentity } from './browsing-data'
 import { createTonSession, type SessionDeps } from './browser-view'
 import { getSetting, type PrivacySettings } from '../settings'
 import { createLogger, RepetitionAggregator } from '../../shared/logger'
@@ -27,11 +28,6 @@ async function purgeSessionCookies(session: Electron.Session, domain: string, sh
       return session.cookies.remove(`${cookie.secure ? 'https' : 'http'}://${host}${path}`, cookie.name)
     })
   )
-}
-
-function partitionForIdentity(identity: string): string {
-  if (identity.startsWith('bag:')) return `persist:ton-bag-${identity.slice(4).toLowerCase()}`
-  return `persist:ton-domain-${identity}`
 }
 
 export class TabSessionManager {

@@ -9,6 +9,7 @@ import { log } from './shared'
 import { loadSettings, getSetting, getDownloadPath, SettingsRuntimeApplyError } from '../../settings'
 import type { AppSettings } from '../../settings'
 import { getMainWindow } from '../../windows/main'
+import { clearBrowsingData } from '../../windows/browsing-data'
 import type { ServiceRegistry } from '../../services'
 import {
   settingsApplyContract,
@@ -72,17 +73,13 @@ function registerDiagnosticHandlers(): void {
 export function registerSettingsHandlers(registry: ServiceRegistry): void {
   // ===== Clear Browsing Data =====
   secureContractHandle(clearBrowsingDataContract, async () => {
-    await registry.tonConnectService.clearSessions()
-    const sessions = registry.tabManager.sessions.getAllSessions()
-    await Promise.all(
-      sessions.map(async (ses) => {
-        await ses.clearCache()
-        await ses.clearStorageData({
-          storages: ['cookies', 'localstorage', 'indexdb', 'serviceworkers', 'cachestorage'],
-        })
-      })
-    )
-    log.info(`Browsing data cleared across ${sessions.length} session(s)`)
+    try {
+      await registry.tonConnectService.clearSessions()
+      await clearBrowsingData(registry.tabManager.sessions.getAllSessions())
+    } catch (error) {
+      ipcFailure('BROWSING_DATA_CLEAR_FAILED', 'Unable to clear browsing data', false, error)
+    }
+    log.info('Browsing data cleared')
     return { success: true as const }
   })
 

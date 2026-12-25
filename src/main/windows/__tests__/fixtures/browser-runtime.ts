@@ -20,6 +20,7 @@ if (process.platform === 'darwin') app.commandLine.appendSwitch('use-mock-keycha
 if (process.platform === 'linux') app.commandLine.appendSwitch('password-store', 'gnome-libsecret')
 app.setName('Tonnet Runtime Check')
 app.setPath('userData', profile)
+app.setPath('sessionData', profile)
 app.setPath('logs', join(profile, 'logs'))
 app.commandLine.appendSwitch('webrtc-ip-handling-policy', 'disable_non_proxied_udp')
 app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND, EXCLUDE 127.0.0.1')
@@ -955,6 +956,9 @@ void app
       report('PASS: a late redirect cannot replace an internal page')
 
       const firstSession = wc.session
+      await wc.executeJavaScript('localStorage.setItem("test", "saved"); document.cookie = "test=saved"')
+      assert.equal(await wc.executeJavaScript('localStorage.getItem("test")'), 'saved')
+      assert.equal((await firstSession.cookies.get({ name: 'test' })).length, 1)
       await manager.navigateInTab('test', 'http://beta.ton/one')
       await until(
         () =>
@@ -1008,6 +1012,22 @@ void app
       assert.equal(await manager.getActiveView()!.webContents.executeJavaScript('typeof require'), 'undefined')
       assert(manager.sessions.getTabDomain('test') === `bag:${'a'.repeat(64)}`)
       report('PASS: domain and Storage-file session isolation preserved')
+
+      // The inactive partition no longer has a tab or an entry in the live session list.
+      const { clearBrowsingData } = await import('../../browsing-data')
+      await clearBrowsingData([])
+      await manager.navigateInTab('test', 'http://alpha.ton/one')
+      await until(
+        () =>
+          manager.getActiveView()?.webContents.getURL() === 'http://alpha.ton/one' &&
+          !manager.getActiveView()?.webContents.isLoading(),
+        'reopen cleared site'
+      )
+      const reopened = manager.getActiveView()!.webContents
+      assert.equal(reopened.session, firstSession)
+      assert.equal(await reopened.executeJavaScript('localStorage.getItem("test")'), null)
+      assert.equal((await firstSession.cookies.get({ name: 'test' })).length, 0)
+      report('PASS: clearing inactive partitions removes cookies and local storage')
     } finally {
       pageFind.dispose()
       manager.dispose()

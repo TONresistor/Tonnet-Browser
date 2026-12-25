@@ -208,7 +208,7 @@ describe('HistoryManager settings', () => {
     const applying = manager.applySettings({ ...mocks.privacy, historyMode: 'persistent' })
     await vi.waitFor(() => expect(mocks.write).toHaveBeenCalledOnce())
 
-    expect(() => manager.clear()).toThrow('History settings transition in progress')
+    await expect(manager.clear()).rejects.toThrow('History settings transition in progress')
     write.resolve()
     await applying
     await expect(manager.getRecent()).resolves.toHaveLength(1)
@@ -232,6 +232,44 @@ describe('HistoryManager settings', () => {
 
     expect((await manager.getStats()).mode).toBe('memory')
     expect(mocks.write).toHaveBeenCalledOnce()
+  })
+
+  it('waits for a save already started by the timer before detaching storage', async () => {
+    vi.useFakeTimers()
+    try {
+      mocks.privacy.historyMode = 'persistent'
+      const manager = new HistoryManager()
+      await manager.ready()
+      const write = deferred<void>()
+      mocks.write.mockReturnValueOnce(write.promise)
+      manager.addEntry('https://example.ton/', 'Saved')
+      await vi.advanceTimersByTimeAsync(500)
+      expect(mocks.write).toHaveBeenCalledOnce()
+      const changing = manager.applySettings({ ...mocks.privacy, historyMode: 'memory' })
+      await vi.advanceTimersByTimeAsync(1)
+      expect((await manager.getStats()).mode).toBe('persistent')
+      write.resolve()
+      await changing
+      expect((await manager.getStats()).mode).toBe('memory')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps visits received during a clear and leaves the list intact on failure', async () => {
+    const manager = new HistoryManager()
+    await manager.ready()
+    manager.addEntry('https://before.ton/', 'Before')
+    mocks.remove.mockRejectedValueOnce(new Error('disk error'))
+    await expect(manager.clear()).rejects.toThrow('disk error')
+    expect((await manager.getRecent()).map((entry) => entry.title)).toEqual(['Before'])
+    const removal = deferred<void>()
+    mocks.remove.mockReturnValueOnce(removal.promise)
+    const clearing = manager.clear()
+    manager.addEntry('https://after.ton/', 'After')
+    removal.resolve()
+    await clearing
+    expect((await manager.getRecent()).map((entry) => entry.title)).toEqual(['After'])
   })
 
   it('publishes a combined mode and limit change as one state transition', async () => {

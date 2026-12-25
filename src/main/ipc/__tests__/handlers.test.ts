@@ -558,22 +558,37 @@ describe('IPC Handlers', () => {
   })
 
   it('clears TON Connect sessions before tab browsing data', async () => {
-    const session = { clearCache: vi.fn(), clearStorageData: vi.fn() }
+    const session = { clearData: vi.fn() }
     vi.mocked(mockRegistry.tabManager.sessions.getAllSessions).mockReturnValue([session] as any)
     await expect(mockHandlers.get('settings:clear-data')!(createMockEvent())).resolves.toEqual({ success: true })
     expect(mockRegistry.tonConnectService.clearSessions).toHaveBeenCalledOnce()
-    expect(session.clearCache).toHaveBeenCalledOnce()
-    expect(session.clearStorageData).toHaveBeenCalledWith({
-      storages: ['cookies', 'localstorage', 'indexdb', 'serviceworkers', 'cachestorage'],
-    })
+    expect(session.clearData).toHaveBeenCalledOnce()
     expect(vi.mocked(mockRegistry.tonConnectService.clearSessions).mock.invocationCallOrder[0]).toBeLessThan(
-      session.clearCache.mock.invocationCallOrder[0]
+      session.clearData.mock.invocationCallOrder[0]
     )
   })
 
   it('reports TON Connect clear failure instead of claiming success', async () => {
     vi.mocked(mockRegistry.tonConnectService.clearSessions).mockRejectedValueOnce(new Error('write failed'))
     expect(await mockHandlers.get('settings:clear-data')!(createMockEvent())).toMatchObject({ ok: false })
+  })
+
+  it('attempts the remaining sessions and reports partial cleanup failures', async () => {
+    const clearData = vi.fn().mockRejectedValueOnce(new Error('busy')).mockResolvedValueOnce(undefined)
+    vi.mocked(mockRegistry.tabManager.sessions.getAllSessions).mockReturnValue([{ clearData }, { clearData }] as any)
+    await expect(mockHandlers.get('settings:clear-data')!(createMockEvent())).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'BROWSING_DATA_CLEAR_FAILED' },
+    })
+    expect(clearData).toHaveBeenCalledTimes(2)
+  })
+
+  it('propagates an asynchronous history deletion failure', async () => {
+    vi.mocked(mockRegistry.historyManager.clear).mockRejectedValueOnce(new Error('disk failure'))
+    await expect(mockHandlers.get(IPC_CHANNELS.HISTORY_CLEAR)!(createMockEvent())).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'HISTORY_CLEAR_FAILED' },
+    })
   })
 
   it('routes Stop through navigation ownership instead of stopping a hidden retained view', async () => {

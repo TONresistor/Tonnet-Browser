@@ -66,36 +66,36 @@ export function registerHistoryHandlers(registry: ServiceRegistry): void {
     }
   })
 
-  secureContractHandle(historyDeleteContract, (id) => {
+  secureContractHandle(historyDeleteContract, async (id) => {
     try {
-      const success = historyManager.deleteEntry(id)
+      const success = await historyManager.deleteEntry(id)
       return { success }
     } catch (error) {
       ipcFailure('HISTORY_DELETE_FAILED', 'Unable to delete history entry', false, error)
     }
   })
 
-  secureContractHandle(historyDeleteByDateContract, (startDate, endDate) => {
+  secureContractHandle(historyDeleteByDateContract, async (startDate, endDate) => {
     try {
-      const count = historyManager.deleteByDateRange(startDate, endDate)
+      const count = await historyManager.deleteByDateRange(startDate, endDate)
       return { success: true, count }
     } catch (error) {
       ipcFailure('HISTORY_DELETE_FAILED', 'Unable to delete history range', false, error)
     }
   })
 
-  secureContractHandle(historyDeletePatternContract, (pattern) => {
+  secureContractHandle(historyDeletePatternContract, async (pattern) => {
     try {
-      const count = historyManager.deleteByPattern(pattern)
+      const count = await historyManager.deleteByPattern(pattern)
       return { success: true, count }
     } catch (error) {
       ipcFailure('HISTORY_DELETE_FAILED', 'Unable to delete matching history', false, error)
     }
   })
 
-  secureContractHandle(historyClearContract, () => {
+  secureContractHandle(historyClearContract, async () => {
     try {
-      historyManager.clear()
+      await historyManager.clear()
       return { success: true }
     } catch (error) {
       ipcFailure('HISTORY_CLEAR_FAILED', 'Unable to clear history', false, error)

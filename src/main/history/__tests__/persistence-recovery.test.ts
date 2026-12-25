@@ -39,6 +39,45 @@ afterEach(async () => {
 })
 
 describe('real history persistence recovery', () => {
+  it('clears dormant history only on explicit request and ignores delayed title updates', async () => {
+    const manager = new HistoryManager()
+    await manager.ready()
+    await manager.applySettings({ historyMode: 'memory', historyMaxEntries: 100 } as never)
+    manager.addEntry('http://private.ton/', 'Private')
+    await manager.clear()
+    manager.addEntry('http://private.ton/', 'Late title', undefined, false)
+    expect(await manager.hasPersistentFile()).toBe(false)
+    await manager.applySettings({ historyMode: 'persistent', historyMaxEntries: 100 } as never)
+    expect(await manager.getRecent()).toEqual([])
+    await manager.onAppExit()
+    expect(await new HistoryManager().getRecent()).toEqual([])
+  })
+
+  it.each(['entry', 'date', 'pattern'])('removes a selected %s without saving private visits', async (kind) => {
+    const manager = new HistoryManager()
+    await manager.ready()
+    manager.addEntry('http://keep.ton/', 'Keep')
+    await manager.applySettings({ historyMode: 'memory', historyMaxEntries: 100 } as never)
+    manager.addEntry('http://private.ton/', 'Private')
+    if (kind === 'entry') expect(await manager.deleteEntry('old')).toBe(true)
+    if (kind === 'date') expect(await manager.deleteByDateRange(0, 1)).toBe(1)
+    if (kind === 'pattern') expect(await manager.deleteByPattern('old')).toBe(1)
+    expect((await new HistoryManager().getRecent()).map((entry) => entry.title)).toEqual(['Keep'])
+    await manager.applySettings({ historyMode: 'persistent', historyMaxEntries: 100 } as never)
+    expect((await manager.getRecent()).map((entry) => entry.title).sort()).toEqual(['Keep', 'Private'])
+    await manager.onAppExit()
+  })
+
+  it('does not restore a pending save after clearing persistent history', async () => {
+    const manager = new HistoryManager()
+    await manager.ready()
+    manager.addEntry('http://recent.ton/', 'Recent')
+    await manager.clear()
+    expect(await manager.hasPersistentFile()).toBe(false)
+    await manager.onAppExit()
+    expect(await new HistoryManager().getRecent()).toEqual([])
+  })
+
   it('persists long supported URLs without oversized IDs or fallback titles', async () => {
     const manager = new HistoryManager()
     await manager.ready()

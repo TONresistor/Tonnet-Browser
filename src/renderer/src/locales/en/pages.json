@@ -107,6 +107,7 @@
   },
   "history": {
     "title": "Browsing History",
+    "deleteFailed": "Could not delete browsing history. Please try again.",
     "description": "Your browsing history and visit records",
     "search": "Search history...",
     "loading": "Loading history...",

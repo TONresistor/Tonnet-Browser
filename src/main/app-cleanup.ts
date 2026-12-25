@@ -6,9 +6,7 @@
  * window-all-closed and before-quit paths can both invoke it safely.
  */
 import log from '../shared/logger'
-import { app } from 'electron'
-import { readdir, rm } from 'fs/promises'
-import { join } from 'path'
+import { clearBrowsingData } from './windows/browsing-data'
 import { getSetting, loadSettings } from './settings'
 import { destroyServices, type ServiceRegistry } from './services'
 import { flushNativeLogs } from './logging/native-log-router'
@@ -29,38 +27,9 @@ export async function runCleanup(services: ServiceRegistry): Promise<void> {
   if (clearOnExit) {
     log.info('Clearing browsing data on exit...')
     try {
-      const sessions = services.tabManager.sessions.getAllSessions()
-
-      for (const ses of sessions) {
-        await ses.clearCache()
-        await ses.clearStorageData({
-          storages: ['cookies', 'localstorage', 'indexdb', 'serviceworkers', 'cachestorage'],
-        })
-      }
-
-      log.info(`Cleared browsing data for ${sessions.length} session(s)`)
+      await clearBrowsingData(services.tabManager.sessions.getAllSessions(), true)
     } catch (error) {
       log.error(`Failed to clear browsing data: ${String(error)}`)
-    }
-
-    // Sweep orphaned per-domain partition directories. clearStorageData wipes a
-    // partition's contents but leaves the directory, and getAllSessions only
-    // sees live sessions — so userData/Partitions/ton-domain-<host>/ dir NAMES
-    // persist on disk as a plaintext list of every visited hostname, even in
-    // memory-only history mode. Best-effort: some may be held open at exit.
-    try {
-      const partitionsDir = join(app.getPath('userData'), 'Partitions')
-      const entries = await readdir(partitionsDir).catch(() => [] as string[])
-      let swept = 0
-      for (const entry of entries) {
-        if (entry.startsWith('ton-domain-')) {
-          await rm(join(partitionsDir, entry), { recursive: true, force: true }).catch(() => {})
-          swept++
-        }
-      }
-      if (swept > 0) log.info(`Swept ${swept} domain partition director${swept === 1 ? 'y' : 'ies'}`)
-    } catch (error) {
-      log.error(`Failed to sweep domain partitions: ${String(error)}`)
     }
 
     // Clear domain lists passively accumulated from prompts (permissions,

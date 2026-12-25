@@ -219,10 +219,14 @@ export function SettingsPage() {
   const handleClearData = async () => {
     setClearing(true)
     setCleared(false)
+    setHistoryError(null)
+    if (historyErrorTimerRef.current) clearTimeout(historyErrorTimerRef.current)
     try {
       await settingsClient.clearBrowsingData()
       setCleared(true)
       clearTimeoutRef.current = setTimeout(() => setCleared(false), UI_NOTIFICATION_TIMEOUT_MS)
+    } catch {
+      setHistoryError(t('privacy.clearFailed'))
     } finally {
       setClearing(false)
     }

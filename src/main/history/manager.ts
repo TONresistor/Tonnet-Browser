@@ -38,13 +38,14 @@ export class HistoryManager extends EventEmitter {
   private readyPromise: Promise<void>
   private isReady: boolean = false
   private pendingEntries: Array<{ url: string; title: string; favicon?: string; countVisit: boolean }> = []
-  private settingsTransitionEntries: Array<{
+  private transitionEntries: Array<{
     url: string
     title: string
     favicon?: string
     countVisit: boolean
   }> | null = null
-  private settingsTransitionPromise: Promise<void> | null = null
+  private transitionPromise: Promise<unknown> | null = null
+  private saveInFlight: Promise<void> | null = null
   private saveTimer: ReturnType<typeof setTimeout> | null = null
   private lastVisitKey: string = ''
   private lastVisitTime: number = 0
@@ -116,25 +117,32 @@ export class HistoryManager extends EventEmitter {
     this.persistenceError = error instanceof HistoryStorageError ? error.code : 'io-error'
     this.mode = HistoryMode.MEMORY
     this.storage = null
-    if (this.saveTimer) clearTimeout(this.saveTimer)
-    this.saveTimer = null
+    this.cancelSaveTimer()
     this.emit('persistence-failed', this.persistenceError)
   }
 
-  async applySettings(settings: PrivacySettings): Promise<void> {
-    await this.readyPromise
-    if (this.settingsTransitionPromise) throw new Error('History settings transition already in progress')
-    const operation = this.applySettingsOnce(settings)
-    this.settingsTransitionPromise = operation
+  // Keep new visits separate until a settings change or deletion commits.
+  private async runTransition<T>(change: () => Promise<T>): Promise<T> {
+    if (!this.isReady) await this.readyPromise
+    if (this.transitionPromise) throw new Error('History settings transition in progress')
+    this.transitionEntries = []
+    const operation = change()
+    this.transitionPromise = operation
     try {
-      await operation
+      return await operation
     } finally {
-      if (this.settingsTransitionPromise === operation) this.settingsTransitionPromise = null
+      this.transitionPromise = null
+      const pending = this.transitionEntries
+      this.transitionEntries = null
+      for (const entry of pending) this.addEntry(entry.url, entry.title, entry.favicon, entry.countVisit)
     }
   }
 
+  applySettings(settings: PrivacySettings): Promise<void> {
+    return this.runTransition(() => this.applySettingsOnce(settings))
+  }
+
   private async applySettingsOnce(settings: PrivacySettings): Promise<void> {
-    this.settingsTransitionEntries = []
     const nextMode = settings.historyMode as HistoryMode
     const previousMode = this.mode
     let nextEntries = this.entries
@@ -194,10 +202,6 @@ export class HistoryManager extends EventEmitter {
       if (nextStorage && nextStorage === this.storage) this.suspendPersistence(error)
       else this.persistenceError = error instanceof HistoryStorageError ? error.code : 'io-error'
       throw error
-    } finally {
-      const pending = this.settingsTransitionEntries
-      this.settingsTransitionEntries = null
-      for (const entry of pending ?? []) this.addEntry(entry.url, entry.title, entry.favicon, entry.countVisit)
     }
   }
 
@@ -212,8 +216,8 @@ export class HistoryManager extends EventEmitter {
       this.pendingEntries.push({ url, title, favicon, countVisit })
       return
     }
-    if (this.settingsTransitionEntries) {
-      this.settingsTransitionEntries.push({ url, title, favicon, countVisit })
+    if (this.transitionEntries) {
+      this.transitionEntries.push({ url, title, favicon, countVisit })
       return
     }
 
@@ -252,6 +256,8 @@ export class HistoryManager extends EventEmitter {
 
       log.debug(`Updated: ${url} (visits: ${existing.visitCount})`)
     } else {
+      // A late title update must not recreate a deleted visit.
+      if (!countVisit) return
       // Create new entry
       const entry: HistoryEntry = {
         id,
@@ -344,51 +350,15 @@ export class HistoryManager extends EventEmitter {
     return this.newestFirst((entry) => entry.visitedAt >= startDate && entry.visitedAt <= endDate)
   }
 
-  /**
-   * Delete every entry visited within [startDate, endDate]. Returns the count.
-   * One ranged op instead of one IPC round-trip + write per entry.
-   */
-  deleteByDateRange(startDate: number, endDate: number): number {
-    this.assertNoSettingsTransition()
-    let deleted = 0
-    for (const entry of Array.from(this.entries.values())) {
-      if (entry.visitedAt >= startDate && entry.visitedAt <= endDate) {
-        this.entries.delete(entry.id)
-        this.emit('entry-deleted', entry.id)
-        deleted++
-      }
-    }
-    if (deleted > 0 && this.mode === HistoryMode.PERSISTENT) {
-      this.debouncedSave()
-    }
-    return deleted
+  deleteByDateRange(startDate: number, endDate: number): Promise<number> {
+    return this.deleteMatching((entry) => entry.visitedAt >= startDate && entry.visitedAt <= endDate)
   }
 
-  /**
-   * Delete single entry
-   */
-  deleteEntry(id: string): boolean {
-    this.assertNoSettingsTransition()
-    const deleted = this.entries.delete(id)
-
-    if (deleted) {
-      this.emit('entry-deleted', id)
-      log.debug(`Deleted entry: ${id}`)
-
-      // Auto-save if persistent (debounced)
-      if (this.mode === HistoryMode.PERSISTENT) {
-        this.debouncedSave()
-      }
-    }
-
-    return deleted
+  async deleteEntry(id: string): Promise<boolean> {
+    return (await this.deleteMatching((entry) => entry.id === id)) > 0
   }
 
-  /**
-   * Delete entries by URL pattern
-   */
-  deleteByPattern(pattern: string): number {
-    this.assertNoSettingsTransition()
+  async deleteByPattern(pattern: string): Promise<number> {
     // Anti-ReDoS protection: validate pattern complexity
     if (!pattern || pattern.length > 500) {
       return 0
@@ -414,51 +384,53 @@ export class HistoryManager extends EventEmitter {
       throw new Error(`Invalid regex pattern: ${err instanceof Error ? err.message : String(err)}`)
     }
 
-    const toDelete: string[] = []
-
-    for (const [id, entry] of this.entries) {
-      try {
-        if (regex.test(entry.url) || regex.test(entry.title)) {
-          toDelete.push(id)
-        }
-      } catch (err) {
-        // Skip entry if regex test fails (protection against edge cases)
-        log.error(`Regex test failed for entry ${id}:`, err)
-      }
-    }
-
-    toDelete.forEach((id) => this.entries.delete(id))
-
-    if (toDelete.length > 0) {
-      this.emit('entries-deleted', toDelete.length)
-      log.debug(`Deleted ${toDelete.length} entries matching pattern: ${pattern}`)
-
-      // Auto-save if persistent (debounced)
-      if (this.mode === HistoryMode.PERSISTENT) {
-        this.debouncedSave()
-      }
-    }
-
-    return toDelete.length
+    return this.deleteMatching((entry) => regex.test(entry.url) || regex.test(entry.title), true)
   }
 
-  /**
-   * Clear all history
-   */
-  clear(): void {
-    this.assertNoSettingsTransition()
-    const count = this.entries.size
-    this.entries.clear()
+  private deleteMatching(matches: (entry: HistoryEntry) => boolean, grouped = false): Promise<number> {
+    return this.runTransition(async () => {
+      const ids = new Set<string>()
+      for (const entry of this.entries.values()) {
+        if (matches(entry)) ids.add(entry.id)
+      }
+      if (this.storage) {
+        if (!ids.size) return 0
+        this.cancelSaveTimer()
+        try {
+          await this.storage.write([...this.entries.values()].filter((entry) => !ids.has(entry.id)))
+        } catch (error) {
+          this.suspendPersistence(error)
+          throw error
+        }
+      } else {
+        // Filter the dormant file independently. Never copy memory-only visits to disk.
+        const storage = this.createStorage()
+        const persisted = await storage.read()
+        if (persisted) {
+          const remaining = persisted.filter((entry) => !ids.has(entry.id) && !matches(entry))
+          if (remaining.length !== persisted.length) await storage.write(remaining)
+        }
+      }
 
-    this.emit('cleared')
-    log.info(`Cleared ${count} entries`)
+      for (const id of ids) {
+        this.entries.delete(id)
+        if (!grouped) this.emit('entry-deleted', id)
+      }
+      if (grouped && ids.size) this.emit('entries-deleted', ids.size)
+      return ids.size
+    })
+  }
 
-    // Delete persistent file if exists
-    if (this.mode === HistoryMode.PERSISTENT && this.storage) {
-      this.storage.delete().catch((err) => {
-        log.error('Failed to delete persistent history:', err)
-      })
-    }
+  clear(): Promise<void> {
+    return this.runTransition(async () => {
+      const storage = this.storage ?? this.createStorage()
+      this.cancelSaveTimer()
+      await storage.delete()
+      this.entries.clear()
+      this.lastVisitKey = ''
+      this.persistenceError = undefined
+      this.emit('cleared')
+    })
   }
 
   /**
@@ -492,13 +464,22 @@ export class HistoryManager extends EventEmitter {
   /**
    * Debounce save: batches rapid writes into a single disk write
    */
-  private debouncedSave(): void {
+  private cancelSaveTimer(): void {
     if (this.saveTimer) clearTimeout(this.saveTimer)
+    this.saveTimer = null
+  }
+
+  private debouncedSave(): void {
+    this.cancelSaveTimer()
     this.saveTimer = setTimeout(() => {
       this.saveTimer = null
-      this.savePersistent().catch((err) => {
-        log.error('Auto-save failed:', err)
-      })
+      const save = this.savePersistent()
+      this.saveInFlight = save
+      void save
+        .catch((err) => log.error('Auto-save failed:', err))
+        .finally(() => {
+          if (this.saveInFlight === save) this.saveInFlight = null
+        })
     }, HistoryManager.SAVE_DEBOUNCE_MS)
   }
 
@@ -507,9 +488,10 @@ export class HistoryManager extends EventEmitter {
    */
   private async flushSave(): Promise<void> {
     if (this.saveTimer) {
-      clearTimeout(this.saveTimer)
-      this.saveTimer = null
+      this.cancelSaveTimer()
       await this.savePersistent()
+    } else {
+      await this.saveInFlight
     }
   }
 
@@ -537,10 +519,10 @@ export class HistoryManager extends EventEmitter {
    */
   async onAppExit(): Promise<void> {
     await this.readyPromise
-    await this.settingsTransitionPromise?.catch(() => undefined)
+    await this.transitionPromise?.catch(() => undefined)
     if (this.mode === HistoryMode.MEMORY) {
-      // Clear everything
-      this.clear()
+      // Closing a private session preserves any dormant encrypted history.
+      this.entries.clear()
       log.info('Memory cleared on exit')
     } else if (this.mode === HistoryMode.PERSISTENT) {
       // Flush debounced save + final save
@@ -548,10 +530,6 @@ export class HistoryManager extends EventEmitter {
       await this.savePersistent()
       log.info('Persistent history saved on exit')
     }
-  }
-
-  private assertNoSettingsTransition(): void {
-    if (this.settingsTransitionPromise) throw new Error('History settings transition in progress')
   }
 }
 

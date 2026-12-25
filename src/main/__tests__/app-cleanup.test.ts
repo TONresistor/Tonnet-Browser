@@ -1,4 +1,4 @@
-import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -8,13 +8,14 @@ import type { ServiceRegistry } from '../services'
 
 const mocks = vi.hoisted(() => ({
   getPath: vi.fn(),
+  fromPartition: vi.fn(),
   getSetting: vi.fn(),
   destroy: vi.fn(async () => {}),
   flush: vi.fn(async () => {}),
   info: vi.fn(),
   error: vi.fn(),
 }))
-vi.mock('electron', () => ({ app: { getPath: mocks.getPath } }))
+vi.mock('electron', () => ({ app: { getPath: mocks.getPath }, session: { fromPartition: mocks.fromPartition } }))
 vi.mock('../settings', () => ({
   getSetting: mocks.getSetting,
   loadSettings: () => ({ bridge: { permissions: [] }, wallet: { sitePolicies: [], autoPayDomains: [] } }),
@@ -62,7 +63,7 @@ async function fixture() {
     })
   }
   const sessions = {
-    getAllSessions: vi.fn((): Array<{ clearCache: () => Promise<void>; clearStorageData: () => Promise<void> }> => []),
+    getAllSessions: vi.fn((): Array<{ clearData: () => Promise<void> }> => []),
   }
   const registry = { tonConnectService: service, tabManager: { sessions } } as unknown as ServiceRegistry
   const persisted = async () => {
@@ -90,8 +91,7 @@ it.each([true, false])('preserves user-saved bookmarks and folders when clearOnE
   await writeFile(bookmarks, saved)
   await writeFile(cookies, 'private session data')
   const session = {
-    clearCache: vi.fn(async () => {}),
-    clearStorageData: vi.fn(async () => {
+    clearData: vi.fn(async () => {
       await rm(cookies)
     }),
   }
@@ -100,12 +100,29 @@ it.each([true, false])('preserves user-saved bookmarks and folders when clearOnE
   expect(await readFile(bookmarks, 'utf8')).toBe(saved)
   if (clearOnExit) {
     await expect(access(cookies)).rejects.toThrow()
-    expect(session.clearStorageData).toHaveBeenCalledWith(
-      expect.objectContaining({ storages: expect.arrayContaining(['cookies', 'localstorage']) })
-    )
+    expect(session.clearData).toHaveBeenCalledOnce()
   } else {
     expect(await readFile(cookies, 'utf8')).toBe('private session data')
   }
+})
+
+it('clears only browser partitions, including inactive sites, bags and the shared session', async () => {
+  const s = await fixture()
+  const partitions = join(directory, 'Partitions')
+  const bag = `ton-bag-${'a'.repeat(64)}`
+  const names = ['ton-domain-active.ton', 'ton-domain-old.ton', bag, 'ton-browser']
+  for (const name of [...names, 'other']) await mkdir(join(partitions, name), { recursive: true })
+  const sessions = new Map(names.map((name) => [`persist:${name}`, { clearData: vi.fn(async () => {}) }]))
+  mocks.fromPartition.mockImplementation((partition: string) => sessions.get(partition))
+  s.sessions.getAllSessions.mockReturnValue([sessions.get('persist:ton-domain-active.ton')!])
+
+  await s.runCleanup(s.registry)
+
+  for (const target of sessions.values()) expect(target.clearData).toHaveBeenCalledOnce()
+  expect(mocks.fromPartition).not.toHaveBeenCalledWith('persist:other')
+  await expect(access(join(partitions, 'other'))).resolves.toBeUndefined()
+  await expect(access(join(partitions, 'ton-domain-old.ton'))).rejects.toMatchObject({ code: 'ENOENT' })
+  await expect(access(join(partitions, bag))).rejects.toMatchObject({ code: 'ENOENT' })
 })
 
 describe('clear-on-exit TON Connect permissions', () => {
@@ -161,8 +178,7 @@ describe('clear-on-exit TON Connect permissions', () => {
     const s = await fixture()
     s.sessions.getAllSessions.mockReturnValue([
       {
-        clearCache: vi.fn(async () => {}),
-        clearStorageData: vi.fn(async () => {
+        clearData: vi.fn(async () => {
           throw new Error('storage failure')
         }),
       },

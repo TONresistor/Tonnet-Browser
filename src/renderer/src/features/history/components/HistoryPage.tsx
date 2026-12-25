@@ -46,6 +46,7 @@ export function HistoryPage() {
   const [query, setQuery] = useState('')
   const [timeFilter, setTimeFilter] = useState<TimeFilter>('all')
   const [isLoading, setIsLoading] = useState(entriesCache.length === 0)
+  const [deleteFailed, setDeleteFailed] = useState(false)
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const deleteConfirm = useConfirmAction()
   const clearAllConfirm = useConfirmAction()
@@ -109,27 +110,27 @@ export function HistoryPage() {
     }
   }, [query, timeFilter, loadHistory])
 
-  const handleDelete = async (id: string) => {
-    if (deleteConfirm.trigger(id)) {
-      const result = await historyClient.deleteEntry(id)
-      if (result.success) {
-        entriesCache = []
-        loadHistory()
-      }
+  const deleteVisits = async (remove: () => Promise<{ success: boolean }>) => {
+    setDeleteFailed(false)
+    try {
+      const result = await remove()
+      if (!result.success) setDeleteFailed(true)
+      entriesCache = []
+      await loadHistory()
+    } catch {
+      setDeleteFailed(true)
     }
   }
 
-  const handleClearAll = async () => {
-    if (clearAllConfirm.trigger()) {
-      const result = await historyClient.clear()
-      if (result.success) {
-        entriesCache = []
-        loadHistory()
-      }
-    }
+  const handleDelete = (id: string) => {
+    if (deleteConfirm.trigger(id)) void deleteVisits(() => historyClient.deleteEntry(id))
   }
 
-  const handleClearTimeRange = async (range: 'hour' | 'day') => {
+  const handleClearAll = () => {
+    if (clearAllConfirm.trigger()) void deleteVisits(historyClient.clear)
+  }
+
+  const handleClearTimeRange = (range: 'hour' | 'day') => {
     if (clearRangeConfirm.trigger(range)) {
       const now = Date.now()
       const start = new Date(now)
@@ -140,9 +141,7 @@ export function HistoryPage() {
         start.setDate(start.getDate() - 1)
       }
 
-      await historyClient.deleteByDate(start.getTime(), now)
-      entriesCache = []
-      loadHistory()
+      void deleteVisits(() => historyClient.deleteByDate(start.getTime(), now))
     }
   }
 
@@ -239,6 +238,12 @@ export function HistoryPage() {
               </button>
             </div>
           </div>
+
+          {deleteFailed && (
+            <p role="alert" className="mb-3 text-sm text-destructive">
+              {t('history.deleteFailed')}
+            </p>
+          )}
 
           {/* List */}
           {isLoading ? (
