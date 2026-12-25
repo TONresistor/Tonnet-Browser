@@ -26,7 +26,7 @@ export const WALLET_CONTRACT_CHANNELS = {
   changeNftDns: 'wallet:change-nft-dns',
   nftDns: 'wallet:nft-dns',
   getNfts: 'wallet:get-nfts',
-  getNftThumbnail: 'wallet:get-nft-thumbnail',
+  getAssetThumbnail: 'wallet:get-asset-thumbnail',
   clearHistory: 'wallet:clear-history',
   exportKey: 'wallet:export-key',
   approvePayment: 'wallet:approve-payment',

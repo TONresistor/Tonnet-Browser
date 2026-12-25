@@ -71,6 +71,29 @@ afterEach(() => {
   sessionStorage.clear()
 })
 
+it('keeps asset pages across balance updates and discards them on lock or account change', () => {
+  const account = { isCreated: true, addressRaw: 'first', sessionRevision: 1 }
+  mocks.listener!(snapshot(account))
+  const first = useWalletStore.getState().assetCache
+  first.pages.set('jettons', {
+    items: [{ master: 'jetton', balance: '25' }],
+    pageCount: 1,
+    nextOffset: null,
+    updatedAt: 1,
+  })
+  mocks.listener!(snapshot({ ...account, revision: 2, balance: '12' }))
+  expect(useWalletStore.getState().assetCache).toBe(first)
+  mocks.listener!(snapshot({ ...account, revision: 3, isLocked: true }))
+  const locked = useWalletStore.getState().assetCache
+  expect(locked.pages.size).toBe(0)
+  expect(locked).not.toBe(first)
+  mocks.listener!(snapshot({ ...account, revision: 4, sessionRevision: 2 }))
+  const reopened = useWalletStore.getState().assetCache
+  reopened.pages.set('nfts', { items: [{ address: 'nft' }], pageCount: 1, nextOffset: null, updatedAt: 1 })
+  mocks.listener!(snapshot({ ...account, revision: 5, sessionRevision: 2, addressRaw: 'second' }))
+  expect(useWalletStore.getState().assetCache.pages.size).toBe(0)
+})
+
 it('hands the new wallet phrase to the backup screen once and clears it if the wallet locks first', async () => {
   const addressRaw = 'original-wallet'
   const creationId = 'pending-creation'

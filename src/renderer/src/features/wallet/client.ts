@@ -1,5 +1,10 @@
 import type { SwapRoutePreference } from '@shared/wallet-swap'
-import type { WalletAccountCandidate, WalletArchiveReference, WalletSendJetton } from '@shared/ipc-contract/wallet'
+import type {
+  WalletAssetPageQuery,
+  WalletAccountCandidate,
+  WalletArchiveReference,
+  WalletSendJetton,
+} from '@shared/ipc-contract/wallet'
 import type { SettingsChangedEvent } from '@shared/ipc-events'
 import type { PaymentNotificationData, WalletState, WalletTransaction, WalletSnapshot } from '@shared/types'
 import type { WalletSettings } from '@shared/types'
@@ -71,13 +76,13 @@ export const walletClient = {
   retryOperation: (id: string) => window.electron.wallet.retryOperation(id),
   resolveRecipient: (recipient: string) => window.electron.wallet.resolveRecipient(recipient),
   getHistory: (limit?: number) => window.electron.wallet.getHistory(limit),
-  getJettons: (offset: number) => window.electron.wallet.getJettons(offset),
+  getJettons: (query: WalletAssetPageQuery) => window.electron.wallet.getJettons(query),
   changeNftDns: (request: Parameters<typeof window.electron.wallet.changeNftDns>[0]) =>
     window.electron.wallet.changeNftDns(request),
   nftDns: (address: string) => window.electron.wallet.nftDns(address),
-  getNfts: (offset: number) => window.electron.wallet.getNfts(offset),
+  getNfts: (query: WalletAssetPageQuery) => window.electron.wallet.getNfts(query),
   getWonDnsAuctions: (session: number) => window.electron.wallet.getNfts({ wonForSession: session }),
-  getNftThumbnail: (key: string) => window.electron.wallet.getNftThumbnail(key),
+  getAssetThumbnail: (key: string) => window.electron.wallet.getAssetThumbnail(key),
   clearHistory: () => window.electron.wallet.clearHistory(),
   approvePayment: (paymentId: string) => window.electron.wallet.approvePayment(paymentId),
   rejectPayment: (paymentId: string) => window.electron.wallet.rejectPayment(paymentId),

@@ -11,6 +11,7 @@ import { emitContractToRenderer } from '../../events/renderer-events'
 import { getMainWindow } from '../../windows/main'
 import { WALLET_HISTORY_DEFAULT_LIMIT } from '../../wallet/constants'
 import { hasLocalDnsArtwork, isTonDomain } from '../../../shared/utils/ton'
+import type { WalletAssetRequest } from '../../indexer/client'
 import type { ServiceRegistry } from '../../services'
 import {
   walletBalanceUpdatedContract,
@@ -43,7 +44,7 @@ import {
   walletChangeNftDnsContract,
   walletNftDnsContract,
   walletGetNftsContract,
-  walletGetNftThumbnailContract,
+  walletGetAssetThumbnailContract,
   walletImportContract,
   walletDiscoverAccountsContract,
   walletPayForXhrContract,
@@ -56,6 +57,7 @@ import {
   walletQuoteSwapContract,
   walletExecuteSwapContract,
   type WalletSendJetton,
+  type WalletAssetPageQuery,
   type WalletImportTarget,
   walletRetryOperationContract,
   walletUnlockContract,
@@ -384,6 +386,51 @@ function registerSwapHandlers({
       ipcFailure('SWAP_SEND_FAILED', errors.sendFailed, false, error)
     }
   })
+}
+
+// The page and sidebar can join the same read. A click promotes an outstanding
+// prefetch, including any follow-up metadata lookup, in the shared indexer queue.
+function assetPageLoader<T>(
+  registry: ServiceRegistry,
+  load: (owner: string, offset: number, request: WalletAssetRequest) => Promise<T>
+) {
+  const pending = new Map<number, { request: WalletAssetRequest; result: Promise<T> }>()
+  return (owner: string, session: number, query: WalletAssetPageQuery) => {
+    const { offset, background } = typeof query === 'number' ? { offset: query, background: false } : query
+    const priority = background ? -1 : performance.now() + 1
+    const existing = pending.get(offset)
+    if (existing?.request.isCurrent()) {
+      if (!background) existing.request.priority = priority
+      return existing.result
+    }
+    const { walletManager, tonIndexerClient } = registry
+    const settings = getSetting('wallet')
+    const request: WalletAssetRequest = {
+      priority,
+      isCurrent() {
+        const current = getSetting('wallet')
+        const state = walletManager.getState()
+        return (
+          walletManager.getSessionRevision() === session &&
+          state.addressRaw === owner &&
+          !state.isLocked &&
+          tonIndexerClient.isEnabled() &&
+          current.indexerEndpoint === settings.indexerEndpoint &&
+          current.indexerApiKey === settings.indexerApiKey
+        )
+      },
+    }
+    const result = load(owner, offset, request)
+      .then((page) => {
+        if (!request.isCurrent()) throw new Error('Wallet asset request superseded')
+        return page
+      })
+      .finally(() => {
+        if (pending.get(offset)?.request === request) pending.delete(offset)
+      })
+    pending.set(offset, { request, result })
+    return result
+  }
 }
 
 export function registerWalletHandlers(registry: ServiceRegistry): void {
@@ -743,35 +790,45 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
     }
   })
 
-  secureContractHandle(walletGetJettonsContract, async (offset) => {
-    const { tonIndexerClient } = registry
+  const thumbnails = new Map<string, { session: number; previewUrl?: string; thumbnailUrl?: string }>()
+  function rememberThumbnail(session: number, previewUrl?: string, thumbnailUrl?: string) {
+    if (!previewUrl && !thumbnailUrl) return undefined
+    const key = createHash('sha256')
+      .update(JSON.stringify([session, previewUrl, thumbnailUrl]))
+      .digest('hex')
+    thumbnails.delete(key)
+    thumbnails.set(key, { session, previewUrl, thumbnailUrl })
+    if (thumbnails.size > 1000) thumbnails.delete(thumbnails.keys().next().value!)
+    return key
+  }
+
+  const jettonPage = assetPageLoader(registry, (owner, offset, request) =>
+    registry.tonIndexerClient.getJettonWallets(owner, offset, 50, undefined, request)
+  )
+  const nftPage = assetPageLoader(registry, (owner, offset, request) =>
+    registry.tonIndexerClient.getNftItems({ ownerAddress: owner, offset, limit: 50 }, request)
+  )
+
+  secureContractHandle(walletGetJettonsContract, async (query) => {
     const state = walletManager.getState()
     if (!state.addressRaw) ipcFailure('WALLET_UNAVAILABLE', 'Wallet is not initialized')
     if (state.isLocked) ipcFailure('WALLET_LOCKED', 'Unlock the wallet before loading jettons')
-    if (!tonIndexerClient.isEnabled()) return { status: 'disabled' as const }
-
+    if (!registry.tonIndexerClient.isEnabled()) return { status: 'disabled' as const }
     const session = walletManager.getSessionRevision()
-    const logos = new Map<string, Promise<string | null>>()
-    const result = await tonIndexerClient
-      .getJettonWallets(state.addressRaw, offset, 50, undefined, (url) => {
-        if (walletManager.getSessionRevision() === session && !logos.has(url)) logos.set(url, loadAssetImage(url))
-      })
-      .catch((error) => {
-        ipcFailure('WALLET_JETTONS_FAILED', 'Unable to load jettons', false, error)
-      })
-    const assertCurrent = () => {
+    if (typeof query !== 'number' && query.session !== session)
+      ipcFailure('IDENTITY_CHANGED', 'Wallet session changed while loading jettons')
+    const result = await jettonPage(state.addressRaw, session, query).catch((error) => {
       if (walletManager.getSessionRevision() !== session)
         ipcFailure('IDENTITY_CHANGED', 'Wallet session changed while loading jettons')
-    }
-    assertCurrent()
-    const jettons = await Promise.all(
-      result.jettons.map(async ({ logoUrl, ...jetton }) => ({
-        ...jetton,
-        master: formatWalletAddress(jetton.master),
-        logo: logoUrl ? ((await (logos.get(logoUrl) ?? loadAssetImage(logoUrl))) ?? undefined) : undefined,
-      }))
-    )
-    assertCurrent()
+      ipcFailure('WALLET_JETTONS_FAILED', 'Unable to load jettons', false, error)
+    })
+    if (walletManager.getSessionRevision() !== session)
+      ipcFailure('IDENTITY_CHANGED', 'Wallet session changed while loading jettons')
+    const jettons = result.jettons.map(({ logoUrl, ...jetton }) => ({
+      ...jetton,
+      master: formatWalletAddress(jetton.master),
+      thumbnailKey: rememberThumbnail(session, logoUrl),
+    }))
     return { status: 'ready' as const, jettons, nextOffset: result.nextOffset }
   })
 
@@ -943,9 +1000,8 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
     }
   })
 
-  const nftImages = new Map<string, { session: number; previewUrl?: string; thumbnailUrl?: string }>()
-  secureContractHandle(walletGetNftThumbnailContract, async (key) => {
-    const source = nftImages.get(key)
+  secureContractHandle(walletGetAssetThumbnailContract, async (key) => {
+    const source = thumbnails.get(key)
     if (!source || !registry.tonIndexerClient.isEnabled()) return null
     const check = () => {
       if (walletManager.getSessionRevision() !== source.session)
@@ -969,31 +1025,26 @@ export function registerWalletHandlers(registry: ServiceRegistry): void {
     if (!tonIndexerClient.isEnabled()) return { status: 'disabled' as const }
 
     const session = walletManager.getSessionRevision()
-    if (typeof query !== 'number' && query.wonForSession !== session)
+    if (typeof query !== 'number' && ('wonForSession' in query ? query.wonForSession : query.session) !== session)
       ipcFailure('IDENTITY_CHANGED', 'Wallet session changed while loading NFTs')
     const page =
-      typeof query === 'number'
-        ? tonIndexerClient.getNftItems({ ownerAddress: state.addressRaw, offset: query, limit: 50 })
-        : tonIndexerClient.getWonDnsAuctions(state.addressRaw).then((won) => ({
+      typeof query !== 'number' && 'wonForSession' in query
+        ? tonIndexerClient.getWonDnsAuctions(state.addressRaw).then((won) => ({
             nfts: won.filter((nft) => nft.dnsKind === 'ton'),
             nextOffset: null,
           }))
+        : nftPage(state.addressRaw, session, query)
     const result = await page.catch((error) => {
+      if (walletManager.getSessionRevision() !== session)
+        ipcFailure('IDENTITY_CHANGED', 'Wallet session changed while loading NFTs')
       ipcFailure('WALLET_NFTS_FAILED', 'Unable to load NFTs', false, error)
     })
     if (walletManager.getSessionRevision() !== session)
       ipcFailure('IDENTITY_CHANGED', 'Wallet session changed while loading NFTs')
     const nfts = result.nfts.map(({ thumbnailUrl, previewUrl, ...nft }) => {
-      let thumbnailKey: string | undefined
-      const local = hasLocalDnsArtwork(nft.dnsKind, nft.name)
-      if (!local && (previewUrl || thumbnailUrl)) {
-        thumbnailKey = createHash('sha256')
-          .update(JSON.stringify([session, previewUrl, thumbnailUrl]))
-          .digest('hex')
-        nftImages.delete(thumbnailKey)
-        nftImages.set(thumbnailKey, { session, previewUrl, thumbnailUrl })
-        if (nftImages.size > 1000) nftImages.delete(nftImages.keys().next().value!)
-      }
+      const thumbnailKey = hasLocalDnsArtwork(nft.dnsKind, nft.name)
+        ? undefined
+        : rememberThumbnail(session, previewUrl, thumbnailUrl)
       return {
         ...nft,
         thumbnailKey,

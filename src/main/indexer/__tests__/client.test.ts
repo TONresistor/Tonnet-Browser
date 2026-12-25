@@ -18,6 +18,78 @@ const transaction = {
 }
 
 describe('TonIndexerClient', () => {
+  it('promotes a queued wallet page during the anonymous interval without bypassing it', async () => {
+    vi.useFakeTimers()
+    try {
+      const start = Date.now()
+      const calls: [string, number][] = []
+      const fetch = async (input: string | URL) => {
+        calls.push([new URL(input).pathname, Date.now() - start])
+        return Response.json({ transactions: [], nft_items: [], jetton_wallets: [] })
+      }
+      const client = new TonIndexerClient(() => ({ enabled: true, endpoint: 'https://indexer.example' }), { fetch })
+      const page = { priority: -1, isCurrent: () => true }
+      await client.getTransactions({ account: jettonOwner, limit: 10 })
+      const history = client.getTransactions({ account: jettonOwner, limit: 10 })
+      const tokens = client.getJettonWallets(jettonOwner, 0, 50, undefined, { ...page })
+      const nfts = client.getNftItems({ ownerAddress: jettonOwner, limit: 50 }, page)
+      await vi.advanceTimersByTimeAsync(500)
+      page.priority = 1
+      await vi.advanceTimersByTimeAsync(2800)
+      await Promise.all([history, tokens, nfts])
+      expect(calls).toEqual([
+        ['/transactions', 0],
+        ['/nft/items', 1100],
+        ['/transactions', 2200],
+        ['/jetton/wallets', 3300],
+      ])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('bounds keyed reads and shares the retry cooldown between slots', async () => {
+    vi.useFakeTimers()
+    try {
+      let count = 0
+      const fetch = vi.fn(async () => {
+        const sequence = ++count
+        await new Promise((resolve) => setTimeout(resolve, sequence === 1 ? 10 : 20))
+        return sequence === 1
+          ? new Response(null, { status: 429, headers: { 'retry-after': '1' } })
+          : Response.json({ transactions: [] })
+      })
+      const client = new TonIndexerClient(
+        () => ({ enabled: true, endpoint: 'https://indexer.example', apiKey: 'test' }),
+        { fetch }
+      )
+      const reads = Array.from({ length: 3 }, () => client.getTransactions({ account: jettonOwner, limit: 10 }))
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(fetch).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(50)
+      await Promise.all(reads)
+      expect(fetch).toHaveBeenCalledTimes(4)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('drops a queued prefetch after the wallet session changes', async () => {
+    let current = true
+    const fetch = vi.fn(async () => Response.json({ transactions: [] }))
+    const client = new TonIndexerClient(() => ({ enabled: true, endpoint: 'https://indexer.example' }), {
+      fetch,
+      sleep: async () => {
+        current = false
+      },
+    })
+    await client.getTransactions({ account: jettonOwner, limit: 10 })
+    await expect(
+      client.getNftItems({ ownerAddress: jettonOwner, limit: 50 }, { priority: -1, isCurrent: () => current })
+    ).rejects.toThrow('superseded')
+    expect(fetch).toHaveBeenCalledOnce()
+  })
+
   it('does not make clearnet requests while the fallback is disabled', async () => {
     const fetchFn = vi.fn()
     const client = new TonIndexerClient(() => ({ enabled: false, endpoint: 'https://toncenter.com/api/v3' }), {

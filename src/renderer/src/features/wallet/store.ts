@@ -1,4 +1,4 @@
-import type { WalletSendJetton } from '@shared/ipc-contract/wallet'
+import type { WalletJetton, WalletNft, WalletSendJetton } from '@shared/ipc-contract/wallet'
 /**
  * Wallet store.
  * Non-persisted runtime wallet state — synced from main via IPC.
@@ -12,7 +12,21 @@ import { walletClient } from '@/features/wallet/client'
 import i18n from '@/i18n'
 import type { WalletAccountCandidate, WalletProfiles } from '@shared/ipc-contract/wallet'
 
+export interface AssetSnapshot {
+  items: Array<WalletJetton | WalletNft>
+  nextOffset: number | null
+  pageCount: number
+  updatedAt: number
+  won?: WalletNft[]
+  wonAt?: number
+}
+
+function newAssetCache(revision = 0) {
+  return { revision, pages: new Map<'jettons' | 'nfts', AssetSnapshot>() }
+}
+
 interface WalletStore {
+  assetCache: ReturnType<typeof newAssetCache>
   accounts: WalletProfiles
   selectAccount: (id: string) => Promise<void>
   renameAccount: (id: string, name: string) => Promise<void>
@@ -158,6 +172,12 @@ export const useWalletStore = create<WalletStore>((set, get) => {
         (snapshot.accounts !== undefined && snapshot.accounts.activeId !== current.accounts.activeId)
       return {
         accounts: snapshot.accounts ?? current.accounts,
+        ...((accountChanged ||
+          snapshot.isLocked ||
+          !snapshot.isCreated ||
+          snapshot.sessionRevision !== current.sessionRevision) && {
+          assetCache: newAssetCache(current.assetCache.revision + 1),
+        }),
         ...(accountChanged && { pending402Notification: null, error: null }),
         ...(snapshot.sessionRevision !== current.sessionRevision && { isSending: false }),
         snapshotRevision: snapshot.revision,
@@ -186,6 +206,7 @@ export const useWalletStore = create<WalletStore>((set, get) => {
   if (import.meta.hot) import.meta.hot.dispose(unsubscribe)
 
   return {
+    assetCache: newAssetCache(),
     accounts: { activeId: null, profiles: [] },
     selectAccount: async (id) => {
       await walletClient.selectAccount(id)
@@ -447,6 +468,13 @@ export const useWalletStore = create<WalletStore>((set, get) => {
 if (walletClient.isAvailable()) {
   const unsubSettings = walletClient.onSettingsChanged((data) => {
     if (data.category === 'wallet' || data.reset) {
+      if (
+        data.reset ||
+        !data.values ||
+        ['indexerEnabled', 'indexerEndpoint', 'indexerApiKey'].some((key) => Object.hasOwn(data.values!, key))
+      ) {
+        useWalletStore.setState((state) => ({ assetCache: newAssetCache(state.assetCache.revision + 1) }))
+      }
       walletClient.getSettings().then((ws) => {
         useWalletStore.setState({ notificationStyle: ws?.notificationStyle ?? 'popup' })
       })

@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { Coins, ImageIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import type { WalletJetton, WalletNft } from '@shared/ipc-contract/wallet'
-import { hasLocalDnsArtwork } from '@shared/utils/ton'
+import type { WalletAssetPageQuery, WalletJetton, WalletNft } from '@shared/ipc-contract/wallet'
 import { Button } from '@/components/ui/button'
 import { truncateAddress } from '@/lib/format'
 import { formatJettonBalance } from '@/lib/ton-utils'
 import { cn } from '@/lib/utils'
 import { walletClient } from '../client'
+import { useWalletStore, type AssetSnapshot } from '../store'
+import { AssetThumbnail } from './AssetThumbnail'
 
 export type NftSelection = (nft: WalletNft, card: HTMLButtonElement) => void
 
@@ -15,130 +15,38 @@ function assetAddress(item: WalletJetton | WalletNft): string {
   return 'master' in item ? item.master : item.address
 }
 
-function TonDnsArtwork({ domain }: { domain: string }) {
-  const length = domain.indexOf('.')
-  const tier = length <= 4 ? 'super' : length <= 7 ? 'rare' : length <= 10 ? 'medium' : 'normal'
-  const advance = 0.6
-  const maxWidth = 784
-  let size = 92
-  let text = domain
-  while (size > 40 && text.length * size * advance > maxWidth) size -= 4
-  while (text.length * size * advance > maxWidth) {
-    const middle = Math.floor(text.length / 2)
-    text = text.slice(0, middle - 5) + '...' + text.slice(middle + 5)
-  }
-  const width = Math.floor(text.length * size * advance)
-
-  return (
-    <span className="ton-dns-artwork" data-tier={tier} aria-hidden="true" dir="ltr">
-      <span className="ton-dns-plate" style={{ width: `${((width + 120) / 1024) * 100}%` }} />
-      <svg viewBox="0 0 1024 1024" className="relative block w-full">
-        <path
-          fill="currentColor"
-          fillRule="evenodd"
-          d="M134 64a70 70 0 1 0 0 140a70 70 0 1 0 0-140Z
-             M114.5 110h39a9 9 0 0 1 7.8 13.5l-24.5 42a3.25 3.25 0 0 1-5.6 0l-24.5-42a9 9 0 0 1 7.8-13.5Z
-             M131 116h-16.5a2.75 2.75 0 0 0-2.4 4.1L131 152Z
-             M137 116h16.5a2.75 2.75 0 0 1 2.4 4.1L137 152Z"
-        />
-        <text
-          x="512"
-          y={512 + (size * 5) / 18}
-          textAnchor="middle"
-          fontSize={size}
-          textLength={width}
-          lengthAdjust="spacingAndGlyphs"
-          textRendering="geometricPrecision"
-        >
-          {text}
-        </text>
-      </svg>
-    </span>
-  )
-}
-
-function NftThumbnail({ nft }: { nft: WalletNft }) {
-  const [src, setSrc] = useState<string | null>(null)
-  const image = useRef<HTMLImageElement>(null)
-  useEffect(() => {
-    if (image.current || !nft.thumbnailKey) return
-    let current = true
-    void walletClient
-      .getNftThumbnail(nft.thumbnailKey)
-      .then((result) => {
-        if (current) setSrc(result)
-      })
-      .catch(() => undefined)
-    return () => {
-      current = false
-    }
-  }, [nft])
-  return src ? (
-    <img
-      ref={image}
-      src={src}
-      alt=""
-      className="aspect-square w-full bg-muted object-contain"
-      onError={() => setSrc(null)}
-    />
-  ) : (
-    <span className="grid aspect-square w-full place-items-center bg-muted text-muted-foreground">
-      <ImageIcon className="size-7" aria-hidden="true" />
-    </span>
-  )
-}
-
-export function AssetThumbnail({
-  nft,
-  src = nft?.thumbnail,
-  name = nft?.name,
-}: {
-  nft?: WalletNft
-  src?: string
-  name?: string
-}) {
-  if (hasLocalDnsArtwork(nft?.dnsKind, name)) return <TonDnsArtwork domain={name} />
-  if (nft?.thumbnailKey) return <NftThumbnail key={nft.thumbnailKey} nft={nft} />
-  const Icon = nft ? ImageIcon : Coins
-  const shape = nft ? 'aspect-square w-full' : 'size-8 shrink-0 rounded-full'
-  return src ? (
-    <img src={src} alt="" className={cn('object-contain', shape, nft && 'bg-muted')} />
-  ) : (
-    <span className={cn('grid place-items-center bg-muted text-muted-foreground', shape)}>
-      <Icon className={nft ? 'size-7' : 'size-4'} aria-hidden="true" />
-    </span>
-  )
-}
-
+const ASSET_REFRESH_INTERVAL = 30_000
 type AssetPage = Awaited<ReturnType<typeof walletClient.getJettons> | ReturnType<typeof walletClient.getNfts>>
 
-interface AssetSnapshot {
-  items: Array<WalletJetton | WalletNft>
-  nextOffset: number | null
-  pageCount: number
-}
-
-const ASSET_REFRESH_INTERVAL = 30_000
-
-export function WalletAssetList({
-  kind,
-  active,
-  refresh,
-  compact,
-  onSelectNft,
-}: {
+interface AssetListProps {
   kind: 'jettons' | 'nfts'
   active: boolean
   refresh: number
   compact?: boolean
   onSelectNft?: NftSelection
-}) {
+}
+
+export function WalletAssetList(props: AssetListProps) {
+  const cache = useWalletStore((state) => state.assetCache)
+  const session = useWalletStore((state) => state.sessionRevision)
+  return <SessionAssetList {...props} key={cache.revision} session={session} pages={cache.pages} />
+}
+
+function SessionAssetList({
+  kind,
+  active,
+  refresh,
+  compact,
+  onSelectNft,
+  session,
+  pages,
+}: AssetListProps & { session: number; pages: Map<'jettons' | 'nfts', AssetSnapshot> }) {
   const { t } = useTranslation('wallet')
-  const [snapshot, setSnapshot] = useState<AssetSnapshot | null>(null)
-  const [won, setWon] = useState<WalletNft[]>([])
-  const [status, setStatus] = useState<'loading' | 'ready' | 'disabled' | 'error'>('loading')
-  const cache = useRef<AssetSnapshot | null>(null)
-  const pendingPages = useRef(new Map<number, Promise<AssetPage>>())
+  const [snapshot, setSnapshot] = useState(() => pages.get(kind))
+  const won = snapshot?.won ?? []
+  const [status, setStatus] = useState<'loading' | 'ready' | 'disabled' | 'error'>(snapshot ? 'ready' : 'loading')
+  // On a remount show the cached page immediately, then revalidate it once visible.
+  const lastRefresh = useRef(snapshot ? -1 : refresh)
   const loadMore = useRef<(() => void) | null>(null)
   const owned = snapshot?.items ?? []
   const addresses = won.length ? new Set(owned.map(assetAddress)) : null
@@ -146,86 +54,113 @@ export function WalletAssetList({
   const nextOffset = snapshot?.nextOffset ?? null
 
   useEffect(() => {
-    if (!active) return
     let current = true
-    let pending: 'refresh' | 'append' | null = null
+    let pending = false
     let appendQueued = false
-    const requests = pendingPages.current
+    const manual = lastRefresh.current !== refresh
+    if (active) lastRefresh.current = refresh
 
-    function fetchPage(offset: number): Promise<AssetPage> {
-      const pendingPage = requests.get(offset)
-      if (pendingPage) return pendingPage
-      const request = kind === 'nfts' ? walletClient.getNfts(offset) : walletClient.getJettons(offset)
-      const page = request.finally(() => requests.delete(offset))
-      requests.set(offset, page)
-      return page
+    function publish(next: AssetSnapshot) {
+      pages.set(kind, next)
+      setSnapshot(next)
+      setStatus('ready')
     }
 
-    async function load(mode: 'refresh' | 'append') {
+    async function load(append = false) {
       if (pending) {
-        if (mode === 'append' && pending === 'refresh') appendQueued = true
+        if (append) appendQueued = true
         return
       }
-
-      const previous = cache.current
-      let offset = mode === 'append' ? (previous?.nextOffset ?? null) : 0
+      const previous = pages.get(kind)
+      let offset = append ? (previous?.nextOffset ?? null) : 0
       if (offset === null) return
-      pending = mode
-
-      const assets = new Map(
-        mode === 'append' && previous ? previous.items.map((item) => [assetAddress(item), item]) : []
-      )
-      const pagesToRead = mode === 'append' ? 1 : (previous?.pageCount ?? 1)
-      let pageCount = mode === 'append' ? (previous?.pageCount ?? 0) : 0
-      let nftSession: number | undefined
-
+      pending = true
+      const assets = new Map(append && previous ? previous.items.map((item) => [assetAddress(item), item]) : [])
+      const pagesToRead = append ? 1 : (previous?.pageCount ?? 1)
+      let pageCount = append ? (previous?.pageCount ?? 0) : 0
       try {
         for (let page = 0; page < pagesToRead && offset !== null; page++) {
-          const result = await fetchPage(offset)
+          const query: WalletAssetPageQuery = { offset, session, background: !active }
+          const result: AssetPage = await (kind === 'nfts'
+            ? walletClient.getNfts(query)
+            : walletClient.getJettons(query))
           if (!current) return
           if (result.status === 'disabled') {
-            cache.current = null
-            setSnapshot(null)
-            setWon([])
+            pages.delete(kind)
+            setSnapshot(undefined)
             setStatus('disabled')
             return
           }
-          if (offset === 0 && 'nfts' in result) nftSession = result.session
           for (const item of 'jettons' in result ? result.jettons : result.nfts) assets.set(assetAddress(item), item)
           offset = result.nextOffset
           pageCount++
         }
-        const updated = { items: [...assets.values()], nextOffset: offset, pageCount }
-        cache.current = updated
-        setSnapshot(updated)
-        if (nftSession !== undefined) {
-          if (updated.items.length) setStatus('ready')
-          const auctions = await walletClient.getWonDnsAuctions(nftSession).catch(() => null)
-          if (!current) return
-          setWon(auctions?.status === 'ready' ? auctions.nfts : [])
-        }
-        setStatus('ready')
+        publish({
+          items: [...assets.values()],
+          nextOffset: offset,
+          pageCount,
+          updatedAt: append && previous ? previous.updatedAt : Date.now(),
+          won: pages.get(kind)?.won,
+          wonAt: pages.get(kind)?.wonAt,
+        })
       } catch {
-        if (current && (!previous || mode === 'append')) setStatus('error')
+        if (current && (!previous || append)) setStatus('error')
       } finally {
-        pending = null
+        pending = false
         if (current && appendQueued) {
           appendQueued = false
-          void load('append')
+          void load(true)
         }
       }
     }
 
-    loadMore.current = () => void load('append')
-    void load('refresh')
-    const interval = window.setInterval(() => void load('refresh'), ASSET_REFRESH_INTERVAL)
+    const cached = pages.get(kind)
+    if (cached) {
+      setSnapshot(cached)
+      setStatus('ready')
+    }
+    // Warm only the first page of hidden tabs. Revalidate visible balances
+    // without discarding the last successful result.
+    if (!cached || (active && (manual || Date.now() - cached.updatedAt >= ASSET_REFRESH_INTERVAL))) void load()
+    loadMore.current = () => void load(true)
+    const interval = active ? window.setInterval(() => void load(), ASSET_REFRESH_INTERVAL) : undefined
     return () => {
       current = false
       loadMore.current = null
       window.clearInterval(interval)
     }
-  }, [active, kind, refresh])
+  }, [active, kind, refresh, pages, session])
 
+  const updatedAt = snapshot?.updatedAt
+  useEffect(() => {
+    if (!active || kind !== 'nfts' || updatedAt === undefined || pages.get(kind)?.wonAt === updatedAt) return
+    let current = true
+    void walletClient
+      .getWonDnsAuctions(session)
+      .then((result) => {
+        const latest = pages.get(kind)
+        if (!current || !latest || latest.updatedAt !== updatedAt) return
+        if (result.status === 'disabled') {
+          pages.delete(kind)
+          setSnapshot(undefined)
+          setStatus('disabled')
+          return
+        }
+        const next = { ...latest, won: result.nfts, wonAt: updatedAt }
+        pages.set(kind, next)
+        setSnapshot(next)
+      })
+      .catch(() => {
+        if (current && pages.get(kind)?.updatedAt === updatedAt)
+          setSnapshot((previous) => previous && { ...previous, won: previous.won ?? [] })
+      })
+    return () => {
+      current = false
+    }
+  }, [active, kind, pages, session, updatedAt])
+
+  if (!active) return null
+  const waitingForAuctions = kind === 'nfts' && snapshot && snapshot.won === undefined && !items.length
   return (
     <>
       {items.length > 0 && (
@@ -247,7 +182,7 @@ export function WalletAssetList({
             >
               {'master' in item ? (
                 <>
-                  <AssetThumbnail src={item.logo} />
+                  <AssetThumbnail src={item.logo} thumbnailKey={item.thumbnailKey} />
                   <p className="min-w-0 flex-1 truncate font-medium" dir="auto" title={item.name ?? item.master}>
                     {item.symbol ?? item.name ?? truncateAddress(item.master, 8, 6)}
                   </p>
@@ -280,7 +215,7 @@ export function WalletAssetList({
           ))}
         </ul>
       )}
-      {status === 'loading' && (
+      {(status === 'loading' || waitingForAuctions) && (
         <p role="status" className="px-4 py-3 text-sm text-muted-foreground">
           {t(`${kind}.loading`)}
         </p>
@@ -291,7 +226,7 @@ export function WalletAssetList({
           {t(`${kind}.error`)}
         </p>
       )}
-      {status === 'ready' && items.length === 0 && nextOffset === null && (
+      {status === 'ready' && !waitingForAuctions && items.length === 0 && nextOffset === null && (
         <p className="px-4 py-3 text-sm text-muted-foreground">{t(`${kind}.empty`)}</p>
       )}
       {nextOffset !== null && (

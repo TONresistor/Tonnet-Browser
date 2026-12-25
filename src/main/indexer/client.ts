@@ -305,6 +305,12 @@ interface TransactionsQuery {
   beforeLt?: string
 }
 
+export interface WalletAssetRequest {
+  // Background prefetch < regular traffic < most recently selected asset page.
+  priority: number
+  isCurrent(): boolean
+}
+
 interface NftItemsQuery {
   ownerAddress: string
   collectionAddress?: string
@@ -363,7 +369,7 @@ export class TonIndexerClient {
     offset: number,
     limit: number,
     masterAddress?: string,
-    onLogoAvailable?: (url: string) => void
+    request?: WalletAssetRequest
   ): Promise<{
     jettons: Array<WalletJetton & { logoUrl?: string }>
     nextOffset: number | null
@@ -371,20 +377,25 @@ export class TonIndexerClient {
     assertLimit(limit)
     const owner = Address.parse(ownerAddress)
     const { jetton_wallets: wallets, metadata } = JettonWalletsResponseSchema.parse(
-      await this.http.get('/jetton/wallets', {
-        owner_address: owner.toRawString(),
-        exclude_zero_balance: 'true',
-        ...(masterAddress && { jetton_address: masterAddress }),
-        offset,
-        limit,
-      })
+      await this.http.get(
+        '/jetton/wallets',
+        {
+          owner_address: owner.toRawString(),
+          exclude_zero_balance: 'true',
+          ...(masterAddress && { jetton_address: masterAddress }),
+          offset,
+          limit,
+        },
+        undefined,
+        request
+      )
     )
 
     const held = wallets.filter(
       ({ owner: indexedOwner, balance }) => balance !== '0' && Address.parse(indexedOwner).equals(owner)
     )
     const masters = held.map(({ jetton }) => Address.parse(jetton))
-    const info = await this.resolveJettonMetadata(masters, metadata, onLogoAvailable)
+    const info = await this.resolveJettonMetadata(masters, metadata, request)
     const jettons = held.map(({ balance }, index) => {
       const master = masters[index].toRawString()
       return { master, balance, ...info.get(master) }
@@ -578,7 +589,10 @@ export class TonIndexerClient {
     return [...items.values()]
   }
 
-  async getNftItems(query: NftItemsQuery): Promise<{
+  async getNftItems(
+    query: NftItemsQuery,
+    request?: WalletAssetRequest
+  ): Promise<{
     nfts: Array<WalletNft & { thumbnailUrl?: string; previewUrl?: string }>
     nextOffset: number | null
   }> {
@@ -586,12 +600,17 @@ export class TonIndexerClient {
     const owner = Address.parse(query.ownerAddress)
     const offset = query.offset ?? 0
     const { nft_items: items, metadata } = NftItemsResponseSchema.parse(
-      await this.http.get('/nft/items', {
-        owner_address: owner.toRawString(),
-        ...(query.collectionAddress && { collection_address: query.collectionAddress }),
-        offset,
-        limit: query.limit,
-      })
+      await this.http.get(
+        '/nft/items',
+        {
+          owner_address: owner.toRawString(),
+          ...(query.collectionAddress && { collection_address: query.collectionAddress }),
+          offset,
+          limit: query.limit,
+        },
+        undefined,
+        request
+      )
     )
     const nfts = items.flatMap((item) => {
       if (item.init === false || !item.owner_address || !Address.parse(item.owner_address).equals(owner)) return []
@@ -627,10 +646,9 @@ export class TonIndexerClient {
   private async resolveJettonMetadata(
     masters: Address[],
     index: Record<string, unknown> | null | undefined,
-    onLogoAvailable?: (url: string) => void
+    request?: WalletAssetRequest
   ) {
     const resolved = new Map(masters.map((master) => [master.toRawString(), getJettonMetadata(index, master)]))
-    for (const info of resolved.values()) if (info.logoUrl) onLogoAvailable?.(info.logoUrl)
     const incomplete = [...resolved].filter(([, info]) => needsJettonMetadata(info))
     if (!incomplete.length) return resolved
 
@@ -643,14 +661,13 @@ export class TonIndexerClient {
       const freshCache = cached && cached.expiresAt > now ? cached.info : undefined
       const combined = mergeJettonMetadata(mergeJettonMetadata(info, freshCache), cachedCatalogue?.get(master))
       resolved.set(master, combined)
-      if (combined.logoUrl && combined.logoUrl !== info.logoUrl) onLogoAvailable?.(combined.logoUrl)
       if (needsJettonMetadata(combined) && !freshCache) missing.push(master)
     }
     if (!missing.length) return resolved
 
     const lookup = new AbortController()
     const catalogue = this.getCatalogueJettonMetadata?.().catch(() => undefined) ?? Promise.resolve(undefined)
-    const indexed = this.fetchJettonMasters(missing, endpoint, lookup.signal)
+    const indexed = this.fetchJettonMasters(missing, endpoint, lookup.signal, request)
     const first = await Promise.race([
       catalogue.then((data) => ({ data, source: 'catalogue' as const })),
       indexed.then((data) => ({ data, source: 'indexer' as const })),
@@ -658,7 +675,6 @@ export class TonIndexerClient {
     const firstResolved = missing.map((master) =>
       mergeJettonMetadata(resolved.get(master) ?? {}, first.data?.get(master))
     )
-    for (const info of firstResolved) if (info.logoUrl) onLogoAvailable?.(info.logoUrl)
     const complete = firstResolved.every((info) => !needsJettonMetadata(info))
     if (complete && first.source === 'catalogue') lookup.abort()
     const second = complete ? undefined : await (first.source === 'catalogue' ? indexed : catalogue)
@@ -668,7 +684,6 @@ export class TonIndexerClient {
     for (const master of missing) {
       const fallback = mergeJettonMetadata(catalogueData?.get(master) ?? {}, indexedData?.get(master))
       const info = mergeJettonMetadata(resolved.get(master) ?? {}, fallback)
-      if (info.logoUrl) onLogoAvailable?.(info.logoUrl)
       resolved.set(master, info)
       const key = `${endpoint}/${master}`
       this.jettonMastersCache.delete(key)
@@ -684,14 +699,24 @@ export class TonIndexerClient {
     return resolved
   }
 
-  private async fetchJettonMasters(missing: string[], endpoint: string, signal: AbortSignal) {
+  private async fetchJettonMasters(
+    missing: string[],
+    endpoint: string,
+    signal: AbortSignal,
+    request?: WalletAssetRequest
+  ) {
     const metadata = new Map<string, JettonMetadata>()
     for (let offset = 0; offset < missing.length; offset += JETTON_METADATA_BATCH_SIZE) {
       const addresses = missing.slice(offset, offset + JETTON_METADATA_BATCH_SIZE)
       if (signal.aborted || this.config().endpoint !== endpoint) break
       let batch: z.infer<typeof JettonMastersResponseSchema> | undefined
       try {
-        const response = await this.http.get('/jetton/masters', { address: addresses, limit: addresses.length }, signal)
+        const response = await this.http.get(
+          '/jetton/masters',
+          { address: addresses, limit: addresses.length },
+          signal,
+          request
+        )
         batch = JettonMastersResponseSchema.safeParse(response).data
       } catch {
         // An unavailable metadata endpoint must not hide balances or receipts.
@@ -720,8 +745,16 @@ export class TonIndexerClient {
 class IndexerTransport {
   private readonly fetchFn: NonNullable<TonIndexerClientDependencies['fetch']>
   private readonly sleep: NonNullable<TonIndexerClientDependencies['sleep']>
-  private requestChain: Promise<void> = Promise.resolve()
-  private lastRequestAt = 0
+  private readonly queue: Array<{
+    asset?: WalletAssetRequest
+    run: () => Promise<unknown>
+    resolve: (value: unknown) => void
+    reject: (error: unknown) => void
+  }> = []
+  private readonly cooldowns = new Set<Promise<void>>()
+  private running = 0
+  private draining = false
+  private lastRequestAt = -Infinity
 
   constructor(
     private readonly config: () => TonIndexerConfig,
@@ -735,44 +768,79 @@ class IndexerTransport {
   get(
     pathname: string,
     parameters: Record<string, string | number | string[]>,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    asset?: WalletAssetRequest
   ): Promise<unknown> {
     const current = this.config()
     if (!current.enabled) throw new TonIndexerDisabledError()
     const config = normalizeConfig(current)
-    const interval = config.apiKey ? 0 : ANONYMOUS_REQUEST_INTERVAL_MS
-    return this.enqueue(interval, () => this.request(config, pathname, parameters, interval, signal), signal)
+    return new Promise((resolve, reject) => {
+      this.queue.push({
+        asset,
+        run: () => this.request(config, pathname, parameters, signal, asset),
+        resolve,
+        reject,
+      })
+      void this.drain()
+    })
   }
 
-  private enqueue<T>(interval: number, operation: () => Promise<T>, signal?: AbortSignal): Promise<T> {
-    const result = this.requestChain.then(async () => {
-      signal?.throwIfAborted()
-      const wait = Math.max(0, this.lastRequestAt + interval - this.now())
-      if (wait > 0) await this.sleep(wait)
-      signal?.throwIfAborted()
-      this.lastRequestAt = this.now()
-      return operation()
-    })
-    this.requestChain = result.then(
-      () => undefined,
-      () => undefined
-    )
-    return result
+  // Choose the next request after the rate-limit wait. A newly visible page
+  // can promote its existing prefetch without issuing another HTTP request.
+  private async drain(): Promise<void> {
+    if (this.draining) return
+    this.draining = true
+    try {
+      while (this.queue.length) {
+        const keyed = !!this.config().apiKey?.trim()
+        if (this.running >= (keyed ? 2 : 1)) return
+        if (this.cooldowns.size) {
+          await Promise.allSettled(this.cooldowns)
+          continue
+        }
+        const wait = this.lastRequestAt + ANONYMOUS_REQUEST_INTERVAL_MS - this.now()
+        if (!keyed && wait > 0) await this.sleep(wait)
+        const index = this.queue.reduce(
+          (best, job, i) => ((job.asset?.priority ?? 0) > (this.queue[best].asset?.priority ?? 0) ? i : best),
+          0
+        )
+        const [next] = this.queue.splice(index, 1)
+        this.running++
+        void next
+          .run()
+          .then(next.resolve, next.reject)
+          .finally(() => {
+            this.running--
+            void this.drain()
+          })
+      }
+    } catch (error) {
+      for (const pending of this.queue.splice(0)) pending.reject(error)
+    } finally {
+      this.draining = false
+    }
   }
 
   private async request(
     config: NormalizedTonIndexerConfig,
     pathname: string,
     parameters: Record<string, string | number | string[]>,
-    interval: number,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    asset?: WalletAssetRequest
   ): Promise<unknown> {
+    const interval = config.apiKey ? 0 : ANONYMOUS_REQUEST_INTERVAL_MS
     const url = buildUrl(config.endpoint, pathname, parameters)
     const headers: Record<string, string> = { Accept: 'application/json' }
     if (config.apiKey) headers['X-Api-Key'] = config.apiKey
 
     for (let attempt = 0; attempt <= MAX_RATE_LIMIT_RETRIES; attempt += 1) {
+      while (this.cooldowns.size) await Promise.allSettled(this.cooldowns)
       signal?.throwIfAborted()
+      const current = this.config()
+      if (!current.enabled || !sameEndpoint(config, current) || (asset && !asset.isCurrent())) {
+        throw new Error('Indexer request superseded')
+      }
+      this.lastRequestAt = this.now()
       const timeout = AbortSignal.timeout(DEFAULT_TIMEOUT_MS)
       const response = await this.fetchFn(url, {
         headers,
@@ -782,10 +850,15 @@ class IndexerTransport {
         if (!response.ok) throw new Error(`Indexer HTTP ${response.status}`)
         return response.json()
       }
-      if (attempt === MAX_RATE_LIMIT_RETRIES) {
-        throw new Error('Indexer rate limited (HTTP 429)')
-      }
-      await this.sleep(retryDelay(response.headers.get('retry-after'), interval, attempt))
+      // Both keyed slots must observe the same provider cooldown.
+      const cooldown = this.sleep(
+        Math.max(interval, retryDelay(response.headers.get('retry-after'), interval, attempt))
+      )
+      this.cooldowns.add(cooldown)
+      const release = () => this.cooldowns.delete(cooldown)
+      void cooldown.then(release, release)
+      if (attempt === MAX_RATE_LIMIT_RETRIES) throw new Error('Indexer rate limited (HTTP 429)')
+      await cooldown
     }
     throw new Error('Indexer request failed')
   }
@@ -795,6 +868,11 @@ interface NormalizedTonIndexerConfig {
   enabled: boolean
   endpoint: URL
   apiKey?: string
+}
+
+function sameEndpoint(previous: NormalizedTonIndexerConfig, current: TonIndexerConfig): boolean {
+  const next = normalizeConfig(current)
+  return previous.endpoint.href === next.endpoint.href && previous.apiKey === next.apiKey
 }
 
 function normalizeConfig(config: TonIndexerConfig): NormalizedTonIndexerConfig {

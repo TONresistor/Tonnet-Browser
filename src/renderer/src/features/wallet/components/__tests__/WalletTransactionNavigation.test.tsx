@@ -12,7 +12,7 @@ const walletMock = vi.hoisted(() => ({
   getSwapAssets: vi.fn(),
   getNfts: vi.fn(),
   getWonDnsAuctions: vi.fn(),
-  getNftThumbnail: vi.fn(),
+  getAssetThumbnail: vi.fn(),
   cancelCreation: vi.fn().mockResolvedValue(undefined),
   takeCreatedWalletBackup: vi.fn(),
 }))
@@ -52,7 +52,7 @@ vi.mock('@/features/wallet/client', () => ({
     getSwapAssets: walletMock.getSwapAssets,
     getNfts: walletMock.getNfts,
     getWonDnsAuctions: walletMock.getWonDnsAuctions,
-    getNftThumbnail: walletMock.getNftThumbnail,
+    getAssetThumbnail: walletMock.getAssetThumbnail,
   },
 }))
 
@@ -89,6 +89,7 @@ const transaction: WalletTransaction = {
 function storeState(): Record<string, unknown> {
   return {
     accounts: { activeId: null, profiles: [] },
+    assetCache: { revision: 0, pages: new Map() },
     isCreated: true,
     address: `0:${'22'.repeat(32)}`,
     balance: '5000000000',
@@ -126,13 +127,13 @@ describe('wallet transaction navigation', () => {
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     walletMock.state = storeState()
-    walletMock.getJettons.mockReset()
+    walletMock.getJettons.mockReset().mockResolvedValue({ status: 'disabled' })
     walletMock.nftDns.mockReset()
     walletMock.changeNftDns.mockReset()
     walletMock.getSwapAssets.mockReset().mockResolvedValue([])
-    walletMock.getNfts.mockReset()
+    walletMock.getNfts.mockReset().mockResolvedValue({ status: 'disabled' })
     walletMock.getWonDnsAuctions.mockReset()
-    walletMock.getNftThumbnail.mockReset()
+    walletMock.getAssetThumbnail.mockReset()
     walletMock.cancelCreation.mockClear()
     walletMock.takeCreatedWalletBackup.mockReset()
     walletMenu.show.mockClear()
@@ -418,7 +419,7 @@ describe('wallet transaction navigation', () => {
     expect(detail?.textContent).toContain('+1TESTJET')
   })
 
-  it('loads the active wallet jettons on tab selection and keeps exact balances', async () => {
+  it('preloads jettons, reuses the first page and keeps exact balances', async () => {
     const { WalletPage } = await import('../WalletPage')
     walletMock.getJettons
       .mockResolvedValueOnce({
@@ -436,13 +437,13 @@ describe('wallet transaction navigation', () => {
       })
       .mockResolvedValueOnce({ status: 'ready', jettons: [], nextOffset: null })
     await act(async () => root.render(<WalletPage />))
-    expect(walletMock.getJettons).not.toHaveBeenCalled()
+    expect(walletMock.getJettons).toHaveBeenCalledWith({ offset: 0, session: 1, background: true })
 
     const [transactionsTab, jettonsTab] = container.querySelectorAll<HTMLButtonElement>('button[role="tab"]')
     expect(transactionsTab.getAttribute('aria-selected')).toBe('true')
     await act(async () => jettonsTab.click())
     expect(jettonsTab.getAttribute('aria-selected')).toBe('true')
-    expect(walletMock.getJettons).toHaveBeenCalledWith(0)
+    expect(walletMock.getJettons).toHaveBeenCalledOnce()
     expect(container.textContent).toContain('9007199254740993.123456 TESTJET')
 
     const more = Array.from(container.querySelectorAll('button')).find(
@@ -450,11 +451,86 @@ describe('wallet transaction navigation', () => {
     )
     expect(more).toBeDefined()
     await act(async () => more?.click())
-    expect(walletMock.getJettons).toHaveBeenCalledWith(50)
+    expect(walletMock.getJettons).toHaveBeenCalledWith({ offset: 50, session: 1, background: false })
     expect(container.querySelector('[title="Test Jetton"]')?.textContent).toBe('TESTJET')
 
     await act(async () => transactionsTab.click())
     expect(container.textContent).toContain('history.types.send')
+  })
+
+  it('shows warm balances during refresh and never blocks rows on token logos', async () => {
+    const { WalletAssetList } = await import('../WalletAssetList')
+    const page = (balance: string) => ({
+      status: 'ready',
+      nextOffset: null,
+      jettons: [{ master: 'A', symbol: 'TEST', balance, decimals: 0, thumbnailKey: 'A-logo' }],
+    })
+    let finishRefresh!: (value: unknown) => void
+    let finishLogo!: (value: string) => void
+    walletMock.getJettons.mockResolvedValueOnce(page('25')).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishRefresh = resolve
+      })
+    )
+    walletMock.getAssetThumbnail.mockReturnValue(
+      new Promise<string>((resolve) => {
+        finishLogo = resolve
+      })
+    )
+    const list = <WalletAssetList kind="jettons" active refresh={0} />
+    await act(async () => root.render(list))
+    expect(container.textContent).toContain('25 TEST')
+    expect(container.querySelector('img')).toBeNull()
+    await act(async () => root.render(null))
+    await act(async () => root.render(list))
+    expect(walletMock.getJettons).toHaveBeenCalledTimes(2)
+    expect(container.textContent).toContain('25 TEST')
+    expect(container.textContent).not.toContain('jettons.loading')
+    await act(async () => finishRefresh(page('30')))
+    expect(container.textContent).toContain('30 TEST')
+    await act(async () => finishLogo('data:image/png;base64,AQID'))
+    expect(container.querySelector('img')?.getAttribute('src')).toEqual('data:image/png;base64,AQID')
+  })
+
+  it('ignores late asset responses and stops refreshing hidden pages', async () => {
+    vi.useFakeTimers()
+    try {
+      const { WalletAssetList } = await import('../WalletAssetList')
+      let finish!: (value: unknown) => void
+      const page = (symbol: string) => ({
+        status: 'ready',
+        nextOffset: null,
+        jettons: [{ master: 'A', symbol, balance: '1', decimals: 0 }],
+      })
+      walletMock.getJettons
+        .mockReturnValueOnce(
+          new Promise((resolve) => {
+            finish = resolve
+          })
+        )
+        .mockResolvedValueOnce(page('NEW'))
+        .mockResolvedValue(page('UPDATED'))
+      const render = (active: boolean) =>
+        act(async () => root.render(<WalletAssetList active={active} kind="jettons" refresh={0} />))
+      await render(true)
+      walletMock.state.assetCache = { revision: 1, pages: new Map() }
+      walletMock.state.sessionRevision = 2
+      await render(true)
+      await act(async () => finish(page('OLD')))
+      expect(container.textContent).toContain('NEW')
+      expect(container.textContent).not.toContain('OLD')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000)
+      })
+      expect(container.textContent).toContain('UPDATED')
+      await render(false)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000)
+      })
+      expect(walletMock.getJettons).toHaveBeenCalledTimes(3)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('shows the DNS name and bid or refund label in history', async () => {
@@ -495,19 +571,21 @@ describe('wallet transaction navigation', () => {
         resolveAuctions = resolve
       })
     )
-    walletMock.getNftThumbnail.mockReturnValue(
+    walletMock.getAssetThumbnail.mockReturnValue(
       new Promise<string>((resolve) => {
         resolveThumbnail = resolve
       })
     )
     walletMock.getNfts.mockResolvedValue({
       status: 'ready',
-      session: 7,
+      session: 1,
       nfts: [{ ...nft, thumbnailKey: 'image' }, domain],
       nextOffset: null,
     })
     await act(async () => root.render(<WalletPage />))
-    expect(walletMock.getNfts).not.toHaveBeenCalled()
+    expect(walletMock.getNfts).toHaveBeenCalledWith({ offset: 0, session: 1, background: true })
+    expect(walletMock.getAssetThumbnail).not.toHaveBeenCalled()
+    expect(walletMock.getWonDnsAuctions).not.toHaveBeenCalled()
     const receipt = Array.from(container.querySelectorAll('button')).find((button) =>
       button.textContent?.includes('nfts.received')
     )
@@ -517,11 +595,11 @@ describe('wallet transaction navigation', () => {
     const tabs = container.querySelectorAll<HTMLButtonElement>('button[role="tab"]')
     expect(tabs).toHaveLength(3)
     await act(async () => tabs[2].click())
-    expect(walletMock.getNfts).toHaveBeenCalledWith(0)
+    expect(walletMock.getNfts).toHaveBeenCalledOnce()
     const panel = container.querySelector('[role="tabpanel"]:not([hidden])')!
     const item = panel.querySelector('li')
-    expect(walletMock.getWonDnsAuctions).toHaveBeenCalledWith(7)
-    expect(walletMock.getNftThumbnail).toHaveBeenCalledWith('image')
+    expect(walletMock.getWonDnsAuctions).toHaveBeenCalledWith(1)
+    expect(walletMock.getAssetThumbnail).toHaveBeenCalledWith('image')
     expect(panel.querySelector('.ton-dns-artwork text')?.textContent).toBe('alice.ton')
     expect(item?.querySelector('img')).toBeNull()
     expect(item?.textContent).toContain(nft.name)
@@ -529,14 +607,14 @@ describe('wallet transaction navigation', () => {
     await act(async () => resolveThumbnail('data:image/png;base64,AQID'))
     expect(item?.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,AQID')
     await act(async () =>
-      resolveAuctions({ status: 'ready', session: 7, nfts: [domain, { ...domain, address: 'won', name: 'other.ton' }] })
+      resolveAuctions({ status: 'ready', session: 1, nfts: [domain, { ...domain, address: 'won', name: 'other.ton' }] })
     )
     expect(panel.querySelectorAll('li')).toHaveLength(3)
     expect(panel.textContent).toContain('other.ton')
   })
 
   it('renders local artwork by label length only for TON DNS NFTs', async () => {
-    const { AssetThumbnail } = await import('../WalletAssetList')
+    const { AssetThumbnail } = await import('../AssetThumbnail')
     const names = ['abcd.ton', 'alice.ton', 'abcdefgh.ton', 'abcdefghijk.ton', 'a'.repeat(126) + '.ton']
     await act(async () =>
       root.render(

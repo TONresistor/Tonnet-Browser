@@ -1130,6 +1130,48 @@ describe('IPC Handlers', () => {
     })
   })
 
+  it('promotes a shared jetton prefetch and returns balances before requesting logos', async () => {
+    const { walletManager, tonIndexerClient } = mockRegistry
+    const addressRaw = '0:' + '11'.repeat(32)
+    vi.mocked(walletManager.getState).mockReturnValue({ ...walletManager.getState(), addressRaw })
+    vi.mocked(tonIndexerClient.isEnabled).mockReturnValue(true)
+    const page = deferred<Awaited<ReturnType<typeof tonIndexerClient.getJettonWallets>>>()
+    const getJettons = vi.fn<typeof tonIndexerClient.getJettonWallets>().mockReturnValue(page.promise)
+    tonIndexerClient.getJettonWallets = getJettons
+    const list = mockHandlers.get(IPC_CHANNELS.WALLET_GET_JETTONS)!
+    const thumbnail = mockHandlers.get(IPC_CHANNELS.WALLET_GET_ASSET_THUMBNAIL)!
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(new Uint8Array([1]), { headers: { 'content-type': 'image/png' } }))
+    try {
+      const query = { offset: 0, session: 1, background: true }
+      const warm = list(createMockEvent(), query)
+      expect(getJettons.mock.calls[0][4]?.priority).toBeLessThan(0)
+      const visible = list(createMockEvent(), { ...query, background: false })
+      expect(getJettons.mock.calls[0][4]?.priority).toBeGreaterThan(0)
+      expect(getJettons).toHaveBeenCalledOnce()
+      page.resolve({
+        jettons: [{ master: addressRaw, balance: '100', logoUrl: 'https://proxy.toncenter.com/jetton.png' }],
+        nextOffset: null,
+      })
+      const [before, after] = await Promise.all([warm, visible])
+      expect(before).toEqual(after)
+      const [item] = after.jettons
+      expect(item.balance).toBe('100')
+      expect(item).not.toHaveProperty('logoUrl')
+      expect(fetch).not.toHaveBeenCalled()
+      expect(await thumbnail(createMockEvent(), item.thumbnailKey)).toBe('data:image/png;base64,AQ==')
+      vi.mocked(walletManager.getSessionRevision).mockReturnValue(2)
+      expect(await thumbnail(createMockEvent(), item.thumbnailKey)).toMatchObject({
+        error: { code: 'IDENTITY_CHANGED' },
+      })
+      expect(await list(createMockEvent(), query)).toMatchObject({ error: { code: 'IDENTITY_CHANGED' } })
+      expect(getJettons).toHaveBeenCalledOnce()
+    } finally {
+      fetch.mockRestore()
+    }
+  })
+
   it('keeps DNS images local and limits deferred thumbnails and auctions to the requesting wallet', async () => {
     const addressRaw = '0:' + '11'.repeat(32)
     const previewUrl = 'https://proxy.toncenter.com/example.png'
@@ -1148,7 +1190,7 @@ describe('IPC Handlers', () => {
       .mockResolvedValue(new Response(new Uint8Array([1]), { headers: { 'content-type': 'image/png' } }))
     try {
       const list = mockHandlers.get(IPC_CHANNELS.WALLET_GET_NFTS)!
-      const thumbnail = mockHandlers.get(IPC_CHANNELS.WALLET_GET_NFT_THUMBNAIL)!
+      const thumbnail = mockHandlers.get(IPC_CHANNELS.WALLET_GET_ASSET_THUMBNAIL)!
       const { nfts, session } = await list(createMockEvent(), 0)
       expect(nfts[0].thumbnailKey).toBeUndefined()
       expect(fetch).not.toHaveBeenCalled()

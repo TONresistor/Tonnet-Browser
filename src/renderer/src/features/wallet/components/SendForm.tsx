@@ -17,7 +17,7 @@ import { isValidTonAddress, isValidRecipientInput, TX_FEE_RESERVE_NANO, utf8Byte
 import { useTranslation } from 'react-i18next'
 import { Toggle } from '@/features/settings/components/shared/Toggle'
 import { SendActionIcon } from '@/features/wallet/components/SendActionIcon'
-import { AssetThumbnail } from './WalletAssetList'
+import { AssetThumbnail } from './AssetThumbnail'
 import { SecureLockIcon } from '@/components/ui/SecureLockIcon'
 
 type ResolveState =
