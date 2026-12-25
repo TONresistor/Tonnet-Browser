@@ -17,6 +17,38 @@ function tx(p: Partial<WalletTransaction>): WalletTransaction {
 const LIMIT = 500
 
 describe('mergeHistory', () => {
+  it('consumes matching local entries in order, including ones added during the merge', () => {
+    const first = tx({ id: 'first', type: 'x402', x402Domain: 'first.ton' })
+    const second = tx({ id: 'second', type: 'x402', x402Domain: 'second.ton', timestamp: 1_200_000 })
+    const merged = mergeHistory(
+      [first],
+      [
+        second,
+        tx({ hash: 'A', timestamp: 1_100_000 }),
+        tx({ hash: 'B', timestamp: 1_100_001 }),
+        tx({ hash: 'C', timestamp: 1_100_002 }),
+      ],
+      LIMIT
+    )
+    expect(merged.map((item) => [item.hash, item.x402Domain])).toEqual([
+      ['C', undefined],
+      ['B', 'second.ton'],
+      ['A', 'first.ton'],
+    ])
+  })
+
+  it('matches by operation ID across a large confirmed history without stealing a similar local payment', () => {
+    const incoming = Array.from({ length: 10_000 }, (_, index) =>
+      tx({ id: String(index), hash: String(index), operationId: String(index), timestamp: index })
+    )
+    const local = tx({ id: 'local', operationId: '9999', type: 'x402', x402Domain: 'last.ton' })
+    const unrelated = tx({ id: 'other', operationId: 'other', status: 'pending' })
+    const merged = mergeHistory([local, unrelated], incoming, LIMIT)
+    expect(merged).toHaveLength(LIMIT)
+    expect(merged[0]).toEqual(unrelated)
+    expect(merged[1]).toMatchObject({ hash: '9999', x402Domain: 'last.ton' })
+  })
+
   it('dedups a confirmed x402 local tx against its on-chain counterpart and carries the label', () => {
     const local = tx({
       id: 'u1',

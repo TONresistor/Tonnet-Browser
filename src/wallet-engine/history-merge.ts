@@ -94,9 +94,15 @@ export function mergeHistory(
   cacheLimit: number
 ): WalletTransaction[] {
   const byKey = new Map<string, WalletTransaction>()
-  for (const tx of cached) byKey.set(historyKey(tx), { ...tx })
-
+  // Only entries without a chain hash can be superseded. Keep their insertion
+  // order so two identical payments still consume one local match at a time.
+  const candidates = new Map<string, WalletTransaction>()
   const supersededLocalKeys = new Set<string>()
+  function remember(key: string, tx: WalletTransaction): void {
+    byKey.set(key, tx)
+    if (!tx.hash && !supersededLocalKeys.has(key)) candidates.set(key, tx)
+  }
+  for (const tx of cached) remember(historyKey(tx), { ...tx })
 
   for (const on of onChain) {
     const onCopy: WalletTransaction = { ...on }
@@ -104,6 +110,7 @@ export function mergeHistory(
 
     if (on.type === 'receive' && on.reserveKeyRegistration) {
       byKey.delete(onKey)
+      candidates.delete(onKey)
       continue
     }
 
@@ -112,15 +119,16 @@ export function mergeHistory(
     if (exact) carryLocalMetadata(exact, onCopy)
 
     // Content-match a local optimistic (i:) tx of a different key.
-    for (const [k, local] of byKey) {
-      if (!k.startsWith('i:') || supersededLocalKeys.has(k) || k === onKey) continue
+    for (const [k, local] of candidates) {
+      if (k === onKey) continue
       if (!(local.operationId && local.operationId === onCopy.operationId) && !contentMatch(local, onCopy)) continue
       carryLocalMetadata(local, onCopy)
       supersededLocalKeys.add(k)
+      candidates.delete(k)
       break // one local per on-chain tx
     }
 
-    byKey.set(onKey, onCopy)
+    remember(onKey, onCopy)
   }
 
   for (const k of supersededLocalKeys) byKey.delete(k)
