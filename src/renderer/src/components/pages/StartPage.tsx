@@ -3,6 +3,7 @@
  * Quick access to search and popular sites.
  */
 
+import { SearchField } from '@/components/ui/SearchField'
 import { useState, FormEvent } from 'react'
 import { browserClient } from '@/features/browser/client'
 import Lottie from 'lottie-react'
@@ -32,26 +33,23 @@ export function StartPage() {
       <p className="text-heading text-2xl font-bold mb-8">{t('start.subtitle')}</p>
 
       <form onSubmit={handleSearch} className="w-full max-w-[700px] px-5">
-        <div className="flex items-center rounded-full p-1.5 transition-all duration-300 glass-surface">
-          <span className="px-4">
-            <img src={tonIcon} alt="TON" className="w-6 h-6" />
-          </span>
-          <input
-            type="text"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            className="flex-1 bg-transparent border-none text-foreground text-lg py-4 pr-5 outline-none placeholder:text-muted-foreground/50"
-            placeholder={t('start.searchPlaceholder')}
-            autoFocus
-          />
+        <SearchField
+          prominent
+          leading={<img src={tonIcon} alt="" className="size-5 shrink-0" />}
+          type="text"
+          value={searchInput}
+          onChange={(e) => setSearchInput(e.target.value)}
+          placeholder={t('start.searchPlaceholder')}
+          autoFocus
+        >
           <button
             type="submit"
-            className="w-14 h-14 flex items-center justify-center rounded-full text-2xl font-medium transition-all duration-200 hover:scale-105 bg-primary text-identity-foreground backdrop-blur-[10px] shadow-[var(--glass-shadow)]"
+            className="size-11 shrink-0 flex items-center justify-center rounded-full text-2xl font-medium transition-all duration-200 hover:scale-105 bg-primary text-identity-foreground backdrop-blur-[10px] shadow-[var(--glass-shadow)]"
             aria-label={t('start.searchButton')}
           >
             →
           </button>
-        </div>
+        </SearchField>
       </form>
     </div>
   )

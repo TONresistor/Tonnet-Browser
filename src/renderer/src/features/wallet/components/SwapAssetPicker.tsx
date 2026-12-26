@@ -1,9 +1,9 @@
+import { SearchField } from '@/components/ui/SearchField'
 import { useEffect, useId, useRef, useState, type Ref } from 'react'
-import { ChevronDown, Coins, Search, X } from 'lucide-react'
+import { ChevronDown, Coins, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { AppIcon } from '@/components/ui/AppIcon'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { formatJettonBalance } from '@/lib/ton-utils'
 import { GRAM_ASSET, type SwapAsset } from '@shared/wallet-swap'
 import { walletClient } from '../client'
@@ -168,25 +168,18 @@ export function SwapAssetList({ asset, side, nativeBalance, onChange }: SwapAsse
   return (
     <>
       <div className="shrink-0 border-b border-border px-3 py-3">
-        <div className="relative">
-          <Search
-            className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <Input
-            ref={search}
-            type="search"
-            className="pl-9"
-            aria-label={t('swap.searchAssets')}
-            placeholder={t('swap.searchAssets')}
-            value={query}
-            maxLength={100}
-            onChange={(event) => {
-              setAnimateRows(false)
-              setQuery(event.target.value)
-            }}
-          />
-        </div>
+        <SearchField
+          ref={search}
+          type="search"
+          aria-label={t('swap.searchAssets')}
+          placeholder={t('swap.searchAssets')}
+          value={query}
+          maxLength={100}
+          onChange={(event) => {
+            setAnimateRows(false)
+            setQuery(event.target.value)
+          }}
+        />
       </div>
       <ul className="min-h-0 flex-1 overflow-y-auto p-1.5">
         {options.map(({ item, balance }, index) => (

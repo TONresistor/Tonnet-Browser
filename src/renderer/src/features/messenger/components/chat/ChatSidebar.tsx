@@ -1,8 +1,9 @@
+import { SearchField } from '@/components/ui/SearchField'
 import { type ReactNode, memo, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isMessengerReference } from '../../domain'
 import { messengerClient } from '../../client'
-import { Search, SquarePen, X } from 'lucide-react'
+import { SquarePen, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { OwnChatIdentity } from '@shared/types'
 import type { FollowedRoom } from './useFollowedRooms'
@@ -333,22 +334,18 @@ function ChatSidebar({
               </button>
             </div>
             <div className="px-3 pb-2">
-              <div className="flex h-9 items-center gap-2 rounded-full border border-border-subtle bg-elevation-2 px-3 focus-within:border-ring focus-within:ring-1 focus-within:ring-ring">
-                <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
-                <input
-                  value={query}
-                  onChange={(e) => {
-                    resetLookup()
-                    setQuery(e.target.value)
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) void resolve()
-                  }}
-                  placeholder={tab === 'messages' ? t('dmSearch.placeholder') : t('messengerSidebar.search')}
-                  aria-label={t('messengerSidebar.searchChats')}
-                  className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
-                />
-              </div>
+              <SearchField
+                value={query}
+                onChange={(e) => {
+                  resetLookup()
+                  setQuery(e.target.value)
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) void resolve()
+                }}
+                placeholder={tab === 'messages' ? t('dmSearch.placeholder') : t('messengerSidebar.search')}
+                aria-label={t('messengerSidebar.searchChats')}
+              />
               {canResolve && (
                 <button
                   type="button"

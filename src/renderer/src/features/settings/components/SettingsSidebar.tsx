@@ -7,8 +7,9 @@
  * surlignée (layout master-detail).
  */
 
+import { SearchField } from '@/components/ui/SearchField'
 import { useRef } from 'react'
-import { ChevronRight, Search } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import { AppIcon } from '@/components/ui/AppIcon'
 import { cn } from '@/lib/utils'
 import { getSettingsSectionLabel, SECTIONS } from './constants'
@@ -61,28 +62,22 @@ export function SettingsSidebar({
         </h2>
       </div>
 
-      <div className="relative mx-3 mb-3 shrink-0">
-        <Search
-          aria-hidden="true"
-          className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-        />
-        <input
-          type="search"
-          value={search}
-          onChange={(event) => onSearchChange(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return
-            if (event.key === 'Enter') onSearchSubmit()
-            if (event.key === 'Escape' && search) {
-              event.preventDefault()
-              onSearchChange('')
-            }
-          }}
-          placeholder={t('search.placeholder')}
-          aria-label={t('search.placeholder')}
-          className="h-8 w-full rounded-field border border-border-subtle bg-elevation-2 pl-8 pr-2 text-sm text-foreground outline-hidden placeholder:text-muted-foreground focus:border-muted-foreground"
-        />
-      </div>
+      <SearchField
+        className="mx-3 mb-3 shrink-0"
+        type="search"
+        value={search}
+        onChange={(event) => onSearchChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return
+          if (event.key === 'Enter') onSearchSubmit()
+          if (event.key === 'Escape' && search) {
+            event.preventDefault()
+            onSearchChange('')
+          }
+        }}
+        placeholder={t('search.placeholder')}
+        aria-label={t('search.placeholder')}
+      />
 
       {/* Grouped inset list */}
       <div

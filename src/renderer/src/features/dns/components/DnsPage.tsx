@@ -1,5 +1,6 @@
+import { SearchField } from '@/components/ui/SearchField'
 import { useState, useCallback, useEffect, memo } from 'react'
-import { Search, LoaderCircle, Copy, Check, ExternalLink, ArrowRight } from 'lucide-react'
+import { LoaderCircle, Copy, Check, ExternalLink, ArrowRight } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { DnsListing } from '@shared/ipc-contract/wallet'
 import tonLogo from '@/assets/ton.svg'
@@ -417,21 +418,16 @@ function DnsPage() {
           {t('title')}
         </h1>
         <form
-          className={cn(
-            'flex w-full items-center rounded-full bg-card focus-within:ring-2 focus-within:ring-ring',
-            compact ? 'ml-auto h-10 max-w-72 gap-2 pl-3.5 pr-1 text-sm' : 'h-12 max-w-md gap-3 pl-4 pr-1.5'
-          )}
+          className={cn('w-full', compact ? 'ml-auto max-w-72' : 'max-w-md')}
           onSubmit={(event) => {
             event.preventDefault()
             search()
           }}
         >
-          <Search className={cn('shrink-0 text-muted-foreground', compact ? 'size-4' : 'size-5')} />
-          <input
+          <SearchField
             aria-label={t('searchPlaceholder')}
             placeholder={t('searchPlaceholder')}
             spellCheck={false}
-            className="min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-muted-foreground"
             value={query}
             onChange={(event) => {
               setQuery(event.target.value)
@@ -442,18 +438,20 @@ function DnsPage() {
               setLoading(false)
               setFailed(false)
             }}
-          />
-          <button
-            type="submit"
-            aria-label={t('search')}
-            disabled={!query.trim() || loading}
-            className={cn(
-              'grid shrink-0 place-items-center rounded-full bg-primary text-primary-foreground disabled:opacity-50',
-              compact ? 'size-8' : 'size-9'
-            )}
+            prominent={!compact}
           >
-            {loading ? <LoaderCircle className="size-4 animate-spin" /> : <ArrowRight className="size-4" />}
-          </button>
+            <button
+              type="submit"
+              aria-label={t('search')}
+              disabled={!query.trim() || loading}
+              className={cn(
+                'grid shrink-0 place-items-center rounded-full bg-primary text-primary-foreground disabled:opacity-50',
+                compact ? 'size-7' : 'size-11'
+              )}
+            >
+              {loading ? <LoaderCircle className="size-4 animate-spin" /> : <ArrowRight className="size-4" />}
+            </button>
+          </SearchField>
         </form>
         {!compact && !failed && <p className="text-center text-sm text-muted-foreground">{t('empty')}</p>}
         {failed && !compact && (

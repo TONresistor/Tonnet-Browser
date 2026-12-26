@@ -3,6 +3,7 @@
  * Full bookmark manager with folder tree, drag & drop, search, and editing.
  */
 
+import { SearchField } from '@/components/ui/SearchField'
 import { memo, useState, useMemo, useRef, useEffect, useCallback } from 'react'
 import { UI_NOTIFICATION_TIMEOUT_MS } from '@shared/constants'
 import {
@@ -17,7 +18,7 @@ import {
 } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable'
-import { RotateCcw, Search, Plus, Download, GripVertical } from 'lucide-react'
+import { RotateCcw, Plus, Download, GripVertical } from 'lucide-react'
 import { useBookmarksStore } from '@/features/bookmarks/store'
 import { useAddBrowserTab, useNavigateActiveBrowserTab } from '@/features/browser/navigation'
 import { useTranslation } from 'react-i18next'
@@ -322,16 +323,12 @@ export const BookmarksPage = memo(function BookmarksPage() {
         {/* Main content */}
         <div className="flex min-w-0 flex-1 flex-col overflow-auto">
           <div className="px-6 pb-3 pt-5">
-            <div className="relative">
-              <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <input
-                type="text"
-                placeholder={t('bookmarks.searchPlaceholder')}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                className="h-10 w-full rounded-full bg-surface pl-10 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-              />
-            </div>
+            <SearchField
+              type="text"
+              placeholder={t('bookmarks.searchPlaceholder')}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
           </div>
 
           <div className="flex-1 px-6 pb-6">

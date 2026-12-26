@@ -6,9 +6,10 @@
  * liste compacte à droite.
  */
 
+import { SearchField } from '@/components/ui/SearchField'
 import { useState, useEffect, useCallback, memo, type PointerEvent, type ReactNode } from 'react'
 import { createLogger } from '@/logger'
-import { Check, Copy, FolderOpen, HardDrive, Search, Trash2 } from 'lucide-react'
+import { Check, Copy, FolderOpen, HardDrive, Trash2 } from 'lucide-react'
 
 const log = createLogger('storage')
 import { useTranslation } from 'react-i18next'
@@ -184,20 +185,17 @@ export function StoragePage() {
 
       {/* Main content */}
       <div className="flex min-w-0 flex-1 flex-col overflow-auto">
-        <div className="flex items-center justify-between gap-4 px-5 pb-2 pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 pb-2 pt-4">
           <h2 className="text-[17px] font-semibold text-heading">
             {t('storage.bagsTitle', { defaultValue: 'Bags' })}
             <span className="ml-1.5 font-medium text-muted-foreground tabular-nums">({filteredBags.length})</span>
           </h2>
-          <div className="flex w-64 items-center gap-2 rounded-full border border-border-subtle bg-card px-3 py-1.5">
-            <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-            <input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={t('storage.searchBags')}
-              className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
-            />
-          </div>
+          <SearchField
+            className="w-64 max-w-full"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={t('storage.searchBags')}
+          />
         </div>
 
         <div className="flex-1 px-5 pb-4">

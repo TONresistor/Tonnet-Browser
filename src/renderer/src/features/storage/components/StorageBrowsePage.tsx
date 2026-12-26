@@ -7,9 +7,9 @@
  * ./storage/bag-files so it stays shared and tested.
  */
 
+import { SearchField } from '@/components/ui/SearchField'
 import { useState, useEffect, useCallback, useMemo, memo } from 'react'
 import {
-  Search,
   Copy,
   Check,
   Folder,
@@ -200,15 +200,12 @@ export function StorageBrowsePage({ bagId }: { bagId: string }) {
             </div>
 
             {/* Search */}
-            <div className="mb-4 flex h-9 items-center gap-2 rounded-full border border-border-subtle bg-card px-3.5">
-              <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={t('storage.browse.searchFiles', { defaultValue: 'Search files' })}
-                className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
-              />
-            </div>
+            <SearchField
+              className="mb-4"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t('storage.browse.searchFiles', { defaultValue: 'Search files' })}
+            />
 
             {/* Breadcrumb */}
             <div className="mb-2 flex flex-wrap items-center gap-1 px-1 text-[13px]">

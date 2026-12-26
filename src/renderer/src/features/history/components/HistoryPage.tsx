@@ -3,10 +3,11 @@
  * Display and manage browsing history with 2 privacy modes.
  */
 
+import { SearchField } from '@/components/ui/SearchField'
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { createLogger } from '@/logger'
 import { UI_COPY_FEEDBACK_MS } from '@shared/constants'
-import { Search, Trash2, Clock, ExternalLink, History, TriangleAlert, Copy, Check } from 'lucide-react'
+import { Trash2, Clock, ExternalLink, History, TriangleAlert, Copy, Check } from 'lucide-react'
 import { useConfirmAction } from '@/hooks/useConfirmAction'
 
 import { useTranslation } from 'react-i18next'
@@ -194,16 +195,13 @@ export function HistoryPage() {
           </div>
 
           {/* Search */}
-          <div className="relative mb-3">
-            <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              type="text"
-              placeholder={t('history.search')}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              className="h-10 w-full rounded-full bg-surface pl-10 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-            />
-          </div>
+          <SearchField
+            className="mb-3"
+            type="text"
+            placeholder={t('history.search')}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
 
           {/* Filter + clear */}
           <div className="mb-5 flex flex-wrap items-center justify-between gap-2">

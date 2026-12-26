@@ -183,16 +183,33 @@
     }
 
     #root.find-mode {
-      border-radius: 12px;
+      border-radius: 24px;
       overflow: hidden;
     }
 
     .find-container {
-      height: 46px;
+      height: 36px;
+      margin: 5px;
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      background: var(--surface-hover);
       display: flex;
       align-items: center;
-      gap: 6px;
-      padding: 6px 8px 6px 12px;
+      gap: 8px;
+      padding: 0 4px 0 12px;
+      font-size: 14px;
+    }
+
+    .find-container:focus-within {
+      border-color: var(--text-secondary);
+    }
+
+    .find-container::before {
+      content: '';
+      flex: 0 0 16px;
+      height: 16px;
+      background: var(--text-secondary);
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m17 17 4 4'/%3E%3C/svg%3E") center / contain no-repeat;
     }
 
     .find-input {
@@ -208,7 +225,7 @@
     }
 
     .find-input::placeholder {
-      color: var(--text-muted);
+      color: var(--text-secondary);
     }
 
     .find-count {

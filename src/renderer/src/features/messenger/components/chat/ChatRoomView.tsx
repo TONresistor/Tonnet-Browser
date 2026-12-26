@@ -1,3 +1,4 @@
+import { SearchField } from '@/components/ui/SearchField'
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, AlertTriangle, LogOut, Pin, PinOff, RotateCcw, Search, Settings2, Trash2, X } from 'lucide-react'
 import type { ChatPendingOperation, ChatRoomState } from '@shared/ipc-contract/chat'
@@ -293,16 +294,14 @@ function ChatRoomView({
             </div>
           </div>
           {searchOpen && (
-            <div className="mx-3 mt-2 flex items-center gap-2 rounded-full border border-border-subtle bg-elevation-1 px-3 py-1.5 shadow-panel">
-              <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
-              <input
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={t('search')}
-                aria-label={t('search')}
-                autoFocus
-                className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/50"
-              />
+            <SearchField
+              className="mx-3 mt-2"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={t('search')}
+              aria-label={t('search')}
+              autoFocus
+            >
               <button
                 type="button"
                 onClick={closeSearch}
@@ -311,7 +310,7 @@ function ChatRoomView({
               >
                 <X className="h-4 w-4" />
               </button>
-            </div>
+            </SearchField>
           )}
 
           {error && (
