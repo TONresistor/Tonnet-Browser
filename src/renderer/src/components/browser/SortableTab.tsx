@@ -67,9 +67,11 @@ export const SortableTab = memo(function SortableTab({
       tabIndex={isActive ? 0 : -1}
       className={`no-drag group flex items-center gap-2 px-2.5 py-1.5 ${isVertical ? 'rounded-lg w-full' : 'rounded-full min-w-[100px] max-w-[200px] flex-[1_1_200px]'} cursor-pointer transition-all duration-200 border ${
         isActive
-          ? 'bg-card border-border-subtle text-heading'
+          ? isNarrow
+            ? 'bg-primary/20 border-primary/50 text-heading'
+            : 'bg-card border-border-subtle text-heading'
           : 'border-transparent text-chrome-foreground hover:bg-elevation-2'
-      } ${isNarrow ? 'justify-center' : ''}`}
+      } ${isNarrow ? 'relative h-10 shrink-0 justify-center' : ''}`}
       onClick={(_e) => {
         // Only activate if not dragging
         if (!isDragging) {
@@ -81,49 +83,23 @@ export const SortableTab = memo(function SortableTab({
       aria-label={`Tab: ${tab.title || t('tabs.newTab')}. Press space to start dragging.`}
       title={tab.title || t('tabs.newTab')}
     >
-      {/* Favicon with optional close overlay in narrow mode */}
-      {isNarrow ? (
-        <div className="relative w-5 h-5 flex-shrink-0">
-          <Favicon
-            src={tab.favicon}
-            className="w-5 h-5 object-contain transition-opacity group-hover:opacity-0"
-            fallbackClassName="w-5 h-5 text-icon/60 transition-opacity group-hover:opacity-0"
-          />
-          {/* Close button overlay */}
-          <button
-            className="absolute inset-0 opacity-0 group-hover:opacity-100 focus:opacity-100 rounded-full text-icon transition-opacity flex items-center justify-center bg-surface-active"
-            aria-label={`Close ${tab.title || t('tabs.closeTab')}`}
-            tabIndex={0}
-            onClick={(e) => onClose(e, tab.id)}
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      ) : (
-        <>
-          {/* Standard favicon */}
-          <Favicon
-            src={tab.favicon}
-            className="w-5 h-5 flex-shrink-0 object-contain"
-            fallbackClassName="w-5 h-5 flex-shrink-0 text-icon/60"
-          />
-        </>
-      )}
-
-      {/* Title - Hidden in narrow mode */}
+      <Favicon
+        src={tab.favicon}
+        className="w-5 h-5 flex-shrink-0 object-contain"
+        fallbackClassName="w-5 h-5 flex-shrink-0 text-icon/60"
+      />
       {showTitle && <span className="min-w-0 truncate text-sm flex-1">{tab.title || t('tabs.newTab')}</span>}
-
-      {/* Close button - Standard position (only in non-narrow mode) */}
-      {!isNarrow && (
-        <button
-          className="shrink-0 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-surface-active rounded-full p-0.5 text-icon transition-opacity"
-          aria-label={`Close ${tab.title || t('tabs.closeTab')}`}
-          tabIndex={0}
-          onClick={(e) => onClose(e, tab.id)}
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
-      )}
+      <button
+        className={`shrink-0 opacity-0 group-hover:opacity-100 focus:opacity-100 rounded-full p-0.5 text-icon transition-opacity ${
+          isNarrow
+            ? 'absolute -top-1 -right-1 bg-elevation-2 hover:bg-elevation-3 pointer-events-none group-hover:pointer-events-auto'
+            : 'hover:bg-surface-active'
+        }`}
+        aria-label={`Close ${tab.title || t('tabs.closeTab')}`}
+        onClick={(e) => onClose(e, tab.id)}
+      >
+        <X className="h-3.5 w-3.5" />
+      </button>
     </div>
   )
 })

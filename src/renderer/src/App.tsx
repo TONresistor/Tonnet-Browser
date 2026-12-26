@@ -40,7 +40,7 @@ import { resolveInternalRoute } from '@/app-shell/internal-routes'
 import { InternalRouteContent } from '@/app-shell/InternalRouteContent'
 import { useApplicationBootstrap } from '@/app-shell/useApplicationBootstrap'
 import { appShellClient } from '@/app-shell/client'
-import { TON_WALLET_PAGE, WALLET_SYSTEM_STORAGE_RETRY_TOKEN } from '@shared/constants'
+import { TON_WALLET_PAGE, UI_DIMENSIONS, WALLET_SYSTEM_STORAGE_RETRY_TOKEN } from '@shared/constants'
 
 const log = createLogger('app')
 
@@ -62,6 +62,12 @@ function App() {
 
   // Track current sidebar width in real-time during resize
   const [currentSidebarWidth, setCurrentSidebarWidth] = useState(savedSidebarWidth)
+  const [compactTabs, setCompactTabs] = useState(() => window.innerWidth < UI_DIMENSIONS.COMPACT_TABS_BELOW)
+  useLayoutEffect(() => {
+    const onResize = () => setCompactTabs(window.innerWidth < UI_DIMENSIONS.COMPACT_TABS_BELOW)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
   const [walletSidebarOpen, setWalletSidebarOpen] = useState(false)
   const [walletSidebarWidth, setWalletSidebarWidth] = useState(350)
   const [cocoonSidebarOpen, setCocoonSidebarOpen] = useState(false)
@@ -167,7 +173,7 @@ function App() {
         <div className="no-drag">
           <NavigationButtons />
         </div>
-        <div className="no-drag flex-1">
+        <div className="no-drag min-w-0 flex-1">
           <AddressBar />
         </div>
         <div className="flex items-center gap-1">
@@ -246,8 +252,8 @@ function App() {
         {isVertical && proxyConnected && (
           <ResizablePanel
             defaultWidth={savedSidebarWidth}
-            minWidth={64}
-            maxWidth={400}
+            minWidth={UI_DIMENSIONS.COMPACT_SIDEBAR_WIDTH}
+            maxWidth={compactTabs ? UI_DIMENSIONS.COMPACT_SIDEBAR_WIDTH : 400}
             onResize={(width) => {
               // Update local state immediately for real-time UI updates
               setCurrentSidebarWidth(width)
@@ -266,7 +272,7 @@ function App() {
             }}
             className="flex flex-col bg-background border-r border-border"
           >
-            <TabBar sidebarWidth={currentSidebarWidth} />
+            <TabBar sidebarWidth={compactTabs ? UI_DIMENSIONS.COMPACT_SIDEBAR_WIDTH : currentSidebarWidth} />
           </ResizablePanel>
         )}
 

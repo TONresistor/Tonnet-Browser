@@ -299,17 +299,13 @@ export const AddressBar = memo(function AddressBar() {
   }, [isBookmarked, bookmarks, currentUrl, removeBookmark, tabs, activeTabId, addBookmark])
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      className="relative flex items-center gap-2 flex-1 min-w-[400px] no-drag"
-      role="search"
-    >
+    <form onSubmit={handleSubmit} className="relative flex items-center gap-2 flex-1 min-w-0 no-drag" role="search">
       {chainDisabledError && (
         <div className="absolute top-full left-0 right-0 mt-1 z-20 text-xs text-destructive-foreground bg-destructive/80 rounded-md px-3 py-1">
           {chainDisabledError}
         </div>
       )}
-      <div ref={containerRef} className="relative flex-1">
+      <div ref={containerRef} className="relative min-w-0 flex-1">
         <div className="relative flex items-center rounded-full glass-surface focus-within:outline-2 focus-within:outline-primary focus-within:outline-offset-0">
           {/* TON site badge */}
           {isTonSite && !isLoading ? (
@@ -352,7 +348,7 @@ export const AddressBar = memo(function AddressBar() {
             onKeyDown={handleKeyDown}
             onContextMenu={handleInputContextMenu}
             className={cn(
-              'h-8 bg-transparent border-0 rounded-full text-chrome-foreground placeholder:text-chrome-foreground shadow-none focus:ring-0 focus:outline-none focus-visible:ring-0 focus-visible:outline-none',
+              'h-8 min-w-0 bg-transparent border-0 rounded-full text-chrome-foreground placeholder:text-chrome-foreground shadow-none focus:ring-0 focus:outline-none focus-visible:ring-0 focus-visible:outline-none',
               showTipButton || show402 ? 'pr-2' : 'pr-10',
               isTonSite && !isLoading ? 'pl-24' : 'pl-10'
             )}

@@ -98,7 +98,9 @@ function setPageBounds(
     chromeHeight += BOOKMARKS_HEIGHT
   }
 
-  const x = isVertical ? sidebarWidth : 0
+  const verticalWidth =
+    bounds.width < UI_DIMENSIONS.COMPACT_TABS_BELOW ? UI_DIMENSIONS.COMPACT_SIDEBAR_WIDTH : sidebarWidth
+  const x = isVertical ? verticalWidth : 0
   view.setBounds({
     x,
     y: chromeHeight,

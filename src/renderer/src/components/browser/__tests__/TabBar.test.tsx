@@ -157,6 +157,20 @@ describe('horizontal tab overflow', () => {
     expect(wheel.defaultPrevented).toBe(false)
   })
 
+  it('keeps compact tabs selectable and restores the titles when expanded', async () => {
+    usePreferencesStore.setState({ saved: { ...usePreferencesStore.getState().saved, tabOrientation: 'vertical' } })
+    await act(async () => root.render(<TabBar sidebarWidth={64} />))
+    const tab = container.querySelector<HTMLElement>('[role="tab"][title="Page 1"]')!
+    expect(tab.textContent).not.toContain('Page 1')
+    await act(async () => tab.click())
+    expect(useTabsStore.getState().setActiveTab).toHaveBeenCalledWith('tab-1')
+    expect(useTabsStore.getState().closeTab).not.toHaveBeenCalled()
+    await act(async () => tab.querySelector('button')!.click())
+    expect(useTabsStore.getState().closeTab).toHaveBeenCalledWith('tab-1')
+    await act(async () => root.render(<TabBar sidebarWidth={240} />))
+    expect(tab.textContent).toContain('Page 1')
+  })
+
   it('places add directly after the tabs without scroll controls when they fit', async () => {
     useTabsStore.setState({ tabs: makeTabs(2), activeTabId: 'tab-0' })
     await act(async () => root.render(<TabBar />))

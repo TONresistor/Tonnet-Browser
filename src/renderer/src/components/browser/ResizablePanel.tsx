@@ -27,6 +27,7 @@ export function ResizablePanel({
   const [width, setWidth] = useState(defaultWidth)
   const [isResizing, setIsResizing] = useState(false)
   const panelRef = useRef<HTMLDivElement>(null)
+  const fixed = minWidth === maxWidth
 
   // Apply GPU optimization hints during resize
   useEffect(() => {
@@ -48,6 +49,10 @@ export function ResizablePanel({
   }, [defaultWidth])
 
   useEffect(() => {
+    if (fixed) {
+      setIsResizing(false)
+      return
+    }
     if (!isResizing) return
 
     let rafId: number | null = null
@@ -112,7 +117,7 @@ export function ResizablePanel({
         cancelAnimationFrame(rafId)
       }
     }
-  }, [isResizing, minWidth, maxWidth, onResize, side])
+  }, [fixed, isResizing, minWidth, maxWidth, onResize, side])
 
   const handleMouseDown = (e: React.MouseEvent) => {
     e.preventDefault()
@@ -120,11 +125,12 @@ export function ResizablePanel({
   }
 
   return (
-    <div ref={panelRef} className={`relative ${className}`} style={{ width: `${width}px`, flexShrink: 0 }}>
+    <div ref={panelRef} className={`relative ${className}`} style={{ width: fixed ? minWidth : width, flexShrink: 0 }}>
       {children}
 
       {/* Resize handle */}
       <div
+        hidden={fixed}
         className={`absolute top-0 bottom-0 w-1 cursor-ew-resize hover:bg-primary/50 transition-colors group ${
           side === 'right' ? 'left-0' : 'right-0'
         }`}

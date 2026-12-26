@@ -15,7 +15,7 @@ vi.mock('../../settings', () => ({ getSetting: vi.fn() }))
 const { TABBAR_HEIGHT, NAVBAR_HEIGHT, BOOKMARKS_HEIGHT, STATUSBAR_HEIGHT } = UI_DIMENSIONS
 
 function createLayout() {
-  const contentBounds = { x: 0, y: 0, width: 1000, height: 700 }
+  const contentBounds = { x: 0, y: 0, width: 1200, height: 700 }
   const win = { getContentBounds: () => contentBounds } as BrowserWindow
   const setBounds = vi.fn()
   const view = { setBounds } as unknown as WebContentsView
@@ -76,11 +76,11 @@ describe('status bar space in tab view bounds', () => {
     vi.mocked(getSetting).mockReturnValue(appearance)
 
     updateSidebarBounds(view, win, 180, 0)
-    expect(setBounds).toHaveBeenLastCalledWith({ x: 180, y: top, width: 820, height: 700 - top })
+    expect(setBounds).toHaveBeenLastCalledWith({ x: 180, y: top, width: 1020, height: 700 - top })
 
     updateViewBounds(view, win, 0, { ...appearance, showStatusBar: true })
     updateSidebarBounds(view, win, 200, 0)
-    expect(setBounds).toHaveBeenLastCalledWith({ x: 200, y: top, width: 800, height: 700 - top - STATUSBAR_HEIGHT })
+    expect(setBounds).toHaveBeenLastCalledWith({ x: 200, y: top, width: 1000, height: 700 - top - STATUSBAR_HEIGHT })
   })
 
   it.each([0, 350])('uses the live left width with a right panel width of %i', (rightPanelWidth) => {
@@ -97,13 +97,30 @@ describe('status bar space in tab view bounds', () => {
     expect(setBounds).toHaveBeenLastCalledWith({
       x: 310,
       y: NAVBAR_HEIGHT,
-      width: 1000 - 310 - rightPanelWidth,
+      width: 1200 - 310 - rightPanelWidth,
       height: 700 - NAVBAR_HEIGHT,
     })
 
     const duringDrag = setBounds.mock.lastCall
     updateViewBounds(view, win, rightPanelWidth, { ...appearance, sidebarWidth: 310 })
     expect(setBounds.mock.lastCall).toEqual(duringDrag)
+  })
+
+  it('reserves only the icon rail in small windows and restores the saved width on expansion', () => {
+    const { view, win, contentBounds, setBounds } = createLayout()
+    const appearance = AppearanceSettingsSchema.parse({ tabOrientation: 'vertical', sidebarWidth: 310 })
+    vi.mocked(getSetting).mockReturnValue(appearance)
+    contentBounds.width = 800
+    updateViewBounds(view, win, 350)
+    expect(setBounds).toHaveBeenLastCalledWith(expect.objectContaining({ x: 64, width: 386 }))
+    updateSidebarBounds(view, win, 280, 350)
+    expect(setBounds).toHaveBeenLastCalledWith(expect.objectContaining({ x: 64, width: 386 }))
+    contentBounds.width = UI_DIMENSIONS.COMPACT_TABS_BELOW
+    updateViewBounds(view, win, 350)
+    expect(setBounds).toHaveBeenLastCalledWith(expect.objectContaining({ x: 310, width: contentBounds.width - 660 }))
+    contentBounds.width = 800
+    updateViewBounds(view, win, 0, { ...appearance, tabOrientation: 'horizontal' })
+    expect(setBounds).toHaveBeenLastCalledWith(expect.objectContaining({ x: 0, width: 800 }))
   })
 
   it('ignores a vertical tab resize in horizontal layout', () => {
