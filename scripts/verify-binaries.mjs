@@ -121,7 +121,8 @@ for (const binary of config.binaries) {
         .update(fs.readFileSync(path.join(root, binary.patch)))
         .digest('hex')}`
     : ''
-  const expectedMarker = `${binary.version}@${binary.commit}/${arch === 'universal' ? 'universal' : arch === 'x64' ? 'amd64' : arch}${patchSuffix}`
+  const targetArch = arch === 'x64' ? 'amd64' : arch
+  const expectedMarker = `${binary.version}@${binary.commit}/${targetArch}+go${config.go_version}${patchSuffix}`
 
   if (!fs.existsSync(binaryPath)) {
     missing.push(path.relative(root, binaryPath))

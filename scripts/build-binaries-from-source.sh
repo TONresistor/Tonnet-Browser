@@ -127,9 +127,9 @@ for i in $(seq 0 $((BINARY_COUNT - 1))); do
     PATCH_SUFFIX="+patch.$PATCH_HASH"
   fi
 
-  # Check if already built at this version and architecture.
+  # Check if already built at this version, architecture and Go toolchain.
   VERSION_FILE="$DEST_DIR/.${NAME}.version"
-  VERSION_MARKER="$VERSION@$EXPECTED_COMMIT/$TARGET_ARCH$PATCH_SUFFIX"
+  VERSION_MARKER="$VERSION@$EXPECTED_COMMIT/$TARGET_ARCH+$ACTUAL_GO_VERSION$PATCH_SUFFIX"
   if [ -f "$VERSION_FILE" ] && [ "$(cat "$VERSION_FILE")" = "$VERSION_MARKER" ] && [ -f "$DEST_DIR/${NAME}${EXT}" ]; then
     echo "Already built $NAME $VERSION_MARKER, skipping"
     continue

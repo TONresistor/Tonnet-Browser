@@ -1,11 +1,12 @@
 {
-  "go_version": "1.26.11",
+  "go_version": "1.26.12",
   "binaries": [
     {
       "name": "tonutils-proxy",
       "repo": "TONresistor/Tonutils-Proxy",
       "version": "v1.14.0",
       "commit": "e5aeab46551d558c35691c1f9991b0c257239c9d",
+      "patch": "scripts/tonutils-proxy-x-net.patch",
       "entry_point": "./cmd/proxy-cli/",
       "ldflags": "-s -w -X main.GitCommit=${VERSION}"
     },
@@ -23,6 +24,7 @@
       "repo": "TONresistor/tonnet-messenger",
       "version": "v0.5.0",
       "commit": "2b115dce6c5e7d4a2af4b7bb466f83a10748317d",
+      "patch": "scripts/tonnet-messenger-x-net.patch",
       "entry_point": "./cmd/tonnet-messenger",
       "ldflags": "-s -w -X 'github.com/TONresistor/tonnet-messenger/internal/clientcli.Version=${VERSION}'"
     },
